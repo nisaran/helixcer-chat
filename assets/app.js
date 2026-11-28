@@ -1648,6 +1648,76 @@
       return { ok: true, deleted: true, item: clone(item) };
     }
 
+    async mergeContacts({ contactIds = [], primaryContactId = "", displayName = "" } = {}) {
+      await smallDelay(120);
+      const ids = [...new Set(asItems(contactIds).map(String).filter(Boolean))];
+      if (ids.length < 2) throw new Error("Select at least two contacts to merge.");
+      const contacts = ids.map((contactId) => this.data.contacts.find((contact) => contact.contactId === contactId));
+      if (contacts.some((contact) => !contact)) throw new Error("One or more contacts were not found.");
+      const survivorId = primaryContactId && ids.includes(primaryContactId) ? primaryContactId : ids[0];
+      const survivor = contacts.find((contact) => contact.contactId === survivorId);
+      const losers = contacts.filter((contact) => contact.contactId !== survivorId);
+      const mergedTags = [...new Set(contacts.flatMap((contact) => asItems(contact.tags).map(String)))].slice(0, 20);
+      survivor.displayName = displayName || survivor.displayName;
+      survivor.company = survivor.company || losers.map((contact) => contact.company).find(Boolean) || "";
+      survivor.tags = mergedTags;
+      survivor.platformIds = { ...(survivor.platformIds || {}) };
+      survivor.identities = asItems(survivor.identities);
+      for (const loser of losers) {
+        for (const [platform, profileId] of Object.entries(loser.platformIds || {})) {
+          if (!survivor.platformIds[platform] && profileId) survivor.platformIds[platform] = profileId;
+        }
+        for (const identity of asItems(loser.identities)) {
+          if (!survivor.identities.some((item) => item.identityId === identity.identityId
+            || (item.platform === identity.platform && item.profileId === identity.profileId))) {
+            survivor.identities.push(clone(identity));
+          }
+        }
+      }
+      const removedConversationIds = [];
+      const removedConversationIdsByContact = {};
+      let conversationId = "";
+      const survivorConversation = this.data.conversations.find((conversation) => conversation.contactId === survivorId);
+      if (survivorConversation) conversationId = survivorConversation.conversationId;
+      for (const loser of losers) {
+        removedConversationIdsByContact[loser.contactId] = [];
+        const loserConversations = this.data.conversations.filter((conversation) => conversation.contactId === loser.contactId);
+        for (const conversation of loserConversations) {
+          if (!conversationId) {
+            conversation.contactId = survivorId;
+            conversationId = conversation.conversationId;
+            continue;
+          }
+          const messages = this.data.messages[conversation.conversationId] || [];
+          this.data.messages[conversationId] = [...(this.data.messages[conversationId] || []), ...messages]
+            .sort((left, right) => String(left.timestamp).localeCompare(String(right.timestamp)));
+          delete this.data.messages[conversation.conversationId];
+          removedConversationIds.push(conversation.conversationId);
+          removedConversationIdsByContact[loser.contactId].push(conversation.conversationId);
+          this.data.conversations = this.data.conversations.filter((item) => item.conversationId !== conversation.conversationId);
+        }
+        this.data.contacts = this.data.contacts.filter((contact) => contact.contactId !== loser.contactId);
+      }
+      if (conversationId) {
+        const conversation = this.data.conversations.find((item) => item.conversationId === conversationId);
+        if (conversation) {
+          conversation.contactId = survivorId;
+          conversation.subject = survivor.displayName;
+          this.emit({ type: "conversation.updated", conversationId, conversation: clone(conversation) });
+        }
+      }
+      this.emit({ type: "contact.updated", contactId: survivorId, item: clone(survivor) });
+      return {
+        ok: true,
+        contactId: survivorId,
+        mergedContactIds: losers.map((contact) => contact.contactId),
+        conversationId,
+        removedConversationIds,
+        removedConversationIdsByContact,
+        item: clone(survivor),
+      };
+    }
+
     async createChannel(payload) {
       await smallDelay(140);
       const channel = {
@@ -2250,6 +2320,12 @@
       return this.isDemo
         ? this.demo.deleteContact(contactId)
         : this.request(`/api/contacts/${encodeURIComponent(contactId)}`, { method: "DELETE" });
+    }
+
+    mergeContacts(payload) {
+      return this.isDemo
+        ? this.demo.mergeContacts(payload)
+        : this.request("/api/contacts/merge", { method: "POST", body: JSON.stringify(payload) });
     }
 
     getPushConfig() {
@@ -6625,19 +6701,30 @@
     return contacts.map((contact) => String(contact.contactId || "")).filter(Boolean);
   }
 
+  function canSelectContacts() {
+    return hasPermission("contacts.edit") || hasPermission("contacts.delete");
+  }
+
   function renderContactBulkBar(contacts = state.contacts) {
     const bar = $("contactBulkBar");
     const toggle = $("contactSelectToggle");
     const selectAll = $("contactSelectAll");
     const countNode = $("contactSelectedCount");
     const deleteButton = $("contactBulkDelete");
+    const mergeButton = $("contactBulkMerge");
+    const headingMerge = $("contactMergeHeading");
+    const canSelect = canSelectContacts();
     if (toggle) {
-      toggle.hidden = !hasPermission("contacts.delete");
+      toggle.hidden = !canSelect;
       toggle.setAttribute("aria-pressed", String(state.contactSelectMode));
       toggle.classList.toggle("is-active", state.contactSelectMode);
     }
+    if (headingMerge) {
+      headingMerge.hidden = !hasPermission("contacts.edit");
+      headingMerge.disabled = state.bulkActionBusy;
+    }
     if (!bar) return;
-    bar.hidden = !state.contactSelectMode || !hasPermission("contacts.delete");
+    bar.hidden = !state.contactSelectMode || !canSelect;
     if (!state.contactSelectMode) return;
     const visibleIds = visibleContactIds(contacts);
     const selectedVisible = visibleIds.filter((id) => state.selectedContactIds.has(id));
@@ -6658,11 +6745,18 @@
       if (copy) copy.textContent = allSelected ? "Clear all" : "Select all";
     }
     if (countNode) countNode.textContent = selectedCount === 1 ? "1 selected" : `${selectedCount} selected`;
-    if (deleteButton) deleteButton.disabled = state.bulkActionBusy || !selectedCount;
+    if (mergeButton) {
+      mergeButton.hidden = !hasPermission("contacts.edit");
+      mergeButton.disabled = state.bulkActionBusy || selectedCount < 2;
+    }
+    if (deleteButton) {
+      deleteButton.hidden = !hasPermission("contacts.delete");
+      deleteButton.disabled = state.bulkActionBusy || !selectedCount;
+    }
   }
 
   function setContactSelectMode(enabled) {
-    if (!hasPermission("contacts.delete")) {
+    if (!canSelectContacts()) {
       state.contactSelectMode = false;
       state.selectedContactIds = new Set();
       renderContacts();
@@ -17619,6 +17713,123 @@
     }
   }
 
+  async function beginContactMergeFlow() {
+    if (!hasPermission("contacts.edit") || state.bulkActionBusy) return;
+    if (!state.contactSelectMode) {
+      setContactSelectMode(true);
+      showToast("Select contacts", "Select 2 or more contacts, then choose Merge again.");
+      return;
+    }
+    await bulkMergeContacts();
+  }
+
+  async function bulkMergeContacts() {
+    const ids = [...state.selectedContactIds];
+    if (!hasPermission("contacts.edit") || state.bulkActionBusy) return;
+    if (ids.length < 2) {
+      showToast("Select more contacts", "Choose at least two contacts to merge into one chat.", true);
+      return;
+    }
+    const selected = ids
+      .map((contactId) => state.contacts.find((contact) => contact.contactId === contactId))
+      .filter(Boolean);
+    const primary = selected[0];
+    const confirmed = await requestConfirmation({
+      eyebrow: "Merge contacts",
+      title: `Merge ${ids.length} contacts?`,
+      message: `All selected contacts become one person${primary?.displayName ? ` (“${primary.displayName}”)` : ""}. Their messages move into a single chat, and platform IDs are combined.`,
+      note: "Reply routing stays on each message’s original channel. Duplicate contacts are removed after the chat is merged.",
+      confirmLabel: `Merge ${ids.length} contacts`,
+      danger: false,
+    });
+    if (!confirmed) return;
+    state.bulkActionBusy = true;
+    renderContactBulkBar();
+    try {
+      const result = await state.api.mergeContacts({
+        contactIds: ids,
+        primaryContactId: primary?.contactId || ids[0],
+      });
+      const survivorId = String(result.contactId || primary?.contactId || ids[0]);
+      const mergedIds = new Set(asItems(result.mergedContactIds).map(String));
+      const removedConversationIds = new Set(asItems(result.removedConversationIds).map(String));
+      const survivorConversationId = String(result.conversationId || "");
+
+      for (const conversationId of removedConversationIds) {
+        const moving = state.messages.get(conversationId) || [];
+        if (survivorConversationId && moving.length) {
+          const existing = state.messages.get(survivorConversationId) || [];
+          state.messages.set(survivorConversationId, [...existing, ...moving]
+            .sort((left, right) => String(left.timestamp).localeCompare(String(right.timestamp))));
+        }
+        state.messages.delete(conversationId);
+        state.conversationRevisions.delete(conversationId);
+      }
+
+      state.contacts = state.contacts.filter((contact) => !mergedIds.has(contact.contactId));
+      if (result.item) {
+        const normalized = normalizeContact(result.item);
+        const index = state.contacts.findIndex((contact) => contact.contactId === survivorId);
+        if (index >= 0) state.contacts[index] = { ...state.contacts[index], ...normalized };
+        else state.contacts.unshift(normalized);
+      }
+
+      const keptConversations = [];
+      const seenConversationIds = new Set();
+      for (const conversation of state.conversations) {
+        if (removedConversationIds.has(conversation.conversationId)) continue;
+        let next = conversation;
+        if (mergedIds.has(conversation.contactId) || conversation.contactId === survivorId) {
+          next = {
+            ...conversation,
+            contactId: survivorId,
+            conversationId: survivorConversationId || conversation.conversationId,
+            subject: result.item?.displayName || conversation.subject,
+          };
+        }
+        if (seenConversationIds.has(next.conversationId)) continue;
+        seenConversationIds.add(next.conversationId);
+        keptConversations.push(next);
+      }
+      state.conversations = keptConversations;
+      if (survivorConversationId && result.conversation) {
+        const index = state.conversations.findIndex((conversation) => conversation.conversationId === survivorConversationId);
+        const incoming = normalizeConversation({
+          ...(index >= 0 ? state.conversations[index] : {}),
+          ...result.conversation,
+          conversationId: survivorConversationId,
+          contactId: survivorId,
+        });
+        if (index >= 0) state.conversations[index] = incoming;
+        else state.conversations.unshift(incoming);
+      }
+
+      if (mergedIds.has(state.selectedContactId) || state.selectedContactId === survivorId) {
+        closeContactEditor();
+      }
+      if (removedConversationIds.has(state.selectedConversationId)) {
+        if (survivorConversationId) await selectConversation(survivorConversationId, { updateUrl: true });
+        else clearSelectedConversation({ updateUrl: false });
+      } else if (state.selectedConversationId === survivorConversationId) {
+        await refreshMessages(survivorConversationId);
+      }
+
+      state.selectedContactIds = new Set();
+      state.contactSelectMode = false;
+      state.contactListCatalogue = null;
+      renderCounts();
+      renderChannels();
+      renderConversationList();
+      renderContacts();
+      showToast("Contacts merged", "Chats and platform IDs are now on one contact.");
+    } catch (error) {
+      showToast("Could not merge contacts", error?.message || "Try again.", true);
+    } finally {
+      state.bulkActionBusy = false;
+      renderContactBulkBar();
+    }
+  }
+
   function contactFor(conversation) {
     return state.contacts.find((contact) => contact.contactId === conversation.contactId) || null;
   }
@@ -18293,6 +18504,8 @@
           "bulk-delete-conversations": () => { bulkDeleteConversations().catch(() => {}); },
           "toggle-contact-select": () => setContactSelectMode(!state.contactSelectMode),
           "bulk-delete-contacts": () => { bulkDeleteContacts().catch(() => {}); },
+          "bulk-merge-contacts": () => { bulkMergeContacts().catch(() => {}); },
+          "merge-contacts": () => { beginContactMergeFlow().catch(() => {}); },
           "open-channel": () => openChannelDialog(),
           "close-channel-dialog": () => $("channelDialog").close(),
           "delete-channel": deleteEditingChannel,

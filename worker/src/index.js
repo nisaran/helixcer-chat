@@ -1188,6 +1188,33 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (['/api/contacts/export', '/api/contacts/export.csv'].includes(url.pathname) && request.method === 'GET') {
       return withCors(await exportContactsCsv(env, workspaceId), cors);
     }
+    if (url.pathname === '/api/contacts/merge' && request.method === 'POST') {
+      requirePermission(principal, 'contacts.edit');
+      const result = await mergeContacts(env, workspaceId, await readJson(request), principal);
+      for (const contactId of result.mergedContactIds) {
+        await broadcast(env, workspaceId, {
+          type: 'contact.deleted',
+          contactId,
+          conversationIds: result.removedConversationIdsByContact[contactId] || []
+        });
+      }
+      await broadcast(env, workspaceId, {
+        type: 'contact.updated',
+        contactId: result.contactId,
+        conversationId: result.conversationId || undefined
+      });
+      if (result.conversationId) {
+        await broadcast(env, workspaceId, {
+          type: 'conversation.updated',
+          conversationId: result.conversationId,
+          conversation: result.conversation || undefined
+        });
+      }
+      for (const conversationId of result.removedConversationIds) {
+        await broadcast(env, workspaceId, { type: 'conversation.deleted', conversationId });
+      }
+      return withCors(json(result), cors);
+    }
     if (url.pathname === '/api/contacts' && request.method === 'POST') {
       requirePermission(principal, 'contacts.create');
       const result = await createContact(env, workspaceId, await readJson(request), principal);
@@ -7765,6 +7792,337 @@ async function updateContact(env, workspaceId, contactId, payload, principal) {
     identitiesUpdated: flatMutation?.identityIds?.length || (Array.isArray(payload.identities) ? payload.identities.length : 0)
   });
   return getContactDetail(env, workspaceId, id);
+}
+
+function conversationStatusRank(status) {
+  if (status === 'open') return 2;
+  if (status === 'pending') return 1;
+  return 0;
+}
+
+function preferConversationStatus(...statuses) {
+  let best = 'closed';
+  for (const status of statuses) {
+    if (conversationStatusRank(status) > conversationStatusRank(best)) best = status;
+  }
+  return best;
+}
+
+async function foldContactIdentityInto(env, workspaceId, keepIdentityId, dropIdentityId, now) {
+  if (!keepIdentityId || !dropIdentityId || keepIdentityId === dropIdentityId) return;
+  const statements = [
+    env.DB.prepare(`UPDATE messages SET identity_id=?3
+      WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, dropIdentityId, keepIdentityId),
+    env.DB.prepare(`UPDATE conversations SET identity_id=?3
+      WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, dropIdentityId, keepIdentityId),
+    env.DB.prepare(`DELETE FROM contact_platform_ids WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, dropIdentityId)
+  ];
+  const dropBindings = await env.DB.prepare(`SELECT binding_id,channel_id,scoped_profile_id,active,
+      last_seen_at,last_inbound_at,last_outbound_at,last_conversation_id,metadata_json
+    FROM channel_identity_bindings
+    WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, dropIdentityId).all();
+  for (const binding of dropBindings.results || []) {
+    const existing = await env.DB.prepare(`SELECT binding_id,active,last_seen_at,last_inbound_at,last_outbound_at,
+        last_conversation_id
+      FROM channel_identity_bindings
+      WHERE workspace_id=?1 AND identity_id=?2 AND channel_id=?3 AND scoped_profile_id=?4
+      ORDER BY active DESC, last_seen_at DESC LIMIT 1`)
+      .bind(workspaceId, keepIdentityId, binding.channel_id, binding.scoped_profile_id).first();
+    if (existing) {
+      statements.push(
+        env.DB.prepare(`UPDATE channel_identity_bindings
+          SET last_seen_at=CASE WHEN last_seen_at<?3 THEN ?3 ELSE last_seen_at END,
+              last_inbound_at=CASE WHEN ?4='' THEN last_inbound_at
+                WHEN last_inbound_at='' OR last_inbound_at<?4 THEN ?4 ELSE last_inbound_at END,
+              last_outbound_at=CASE WHEN ?5='' THEN last_outbound_at
+                WHEN last_outbound_at='' OR last_outbound_at<?5 THEN ?5 ELSE last_outbound_at END,
+              last_conversation_id=CASE WHEN ?6='' THEN last_conversation_id ELSE ?6 END,
+              updated_at=?7
+          WHERE workspace_id=?1 AND binding_id=?2`)
+          .bind(workspaceId, existing.binding_id, binding.last_seen_at || now,
+            binding.last_inbound_at || '', binding.last_outbound_at || '',
+            binding.last_conversation_id || '', now),
+        env.DB.prepare(`DELETE FROM channel_identities WHERE workspace_id=?1 AND identity_id=?2`)
+          .bind(workspaceId, binding.binding_id),
+        env.DB.prepare(`DELETE FROM channel_identity_bindings WHERE workspace_id=?1 AND binding_id=?2`)
+          .bind(workspaceId, binding.binding_id)
+      );
+      continue;
+    }
+    const channelConflict = await env.DB.prepare(`SELECT binding_id,identity_id FROM channel_identity_bindings
+      WHERE workspace_id=?1 AND channel_id=?2 AND scoped_profile_id=?3 AND active=1 AND identity_id<>?4 LIMIT 1`)
+      .bind(workspaceId, binding.channel_id, binding.scoped_profile_id, dropIdentityId).first();
+    if (channelConflict && channelConflict.identity_id !== keepIdentityId) {
+      throw httpError(409,
+        'These contacts cannot be merged because the same channel profile is already assigned to another identity.');
+    }
+    statements.push(
+      env.DB.prepare(`UPDATE channel_identity_bindings SET active=0,updated_at=?4
+        WHERE workspace_id=?1 AND identity_id=?2 AND channel_id=?3 AND active=1 AND binding_id<>?5`)
+        .bind(workspaceId, keepIdentityId, binding.channel_id, now, binding.binding_id),
+      env.DB.prepare(`UPDATE channel_identity_bindings SET identity_id=?3,active=?4,updated_at=?5
+        WHERE workspace_id=?1 AND binding_id=?2`)
+        .bind(workspaceId, binding.binding_id, keepIdentityId, Number(binding.active) ? 1 : 0, now)
+    );
+  }
+  statements.push(
+    env.DB.prepare(`DELETE FROM channel_identities WHERE workspace_id=?1 AND identity_id IN
+      (SELECT binding_id FROM channel_identity_bindings WHERE workspace_id=?1 AND identity_id=?2)`)
+      .bind(workspaceId, dropIdentityId),
+    env.DB.prepare(`DELETE FROM channel_identity_bindings WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, dropIdentityId),
+    env.DB.prepare(`DELETE FROM contact_identities WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, dropIdentityId)
+  );
+  await env.DB.batch(statements);
+}
+
+async function mergeContacts(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Contact merge must be a JSON object.');
+  rejectUnknownKeys(payload, new Set(['contactIds', 'primaryContactId', 'displayName', 'name']), 'contact merge');
+  if (!Array.isArray(payload.contactIds) || payload.contactIds.length < 2) {
+    throw httpError(400, 'Select at least two contacts to merge.');
+  }
+  if (payload.contactIds.length > 25) throw httpError(400, 'Merge at most 25 contacts at a time.');
+  if (payload.displayName !== undefined && payload.name !== undefined
+      && String(payload.displayName).trim() !== String(payload.name).trim()) {
+    throw httpError(400, 'Display name and name must match when both are supplied.');
+  }
+  const contactIds = [...new Set(payload.contactIds.map((value) => cleanId(value, 'Contact ID')))];
+  if (contactIds.length < 2) throw httpError(400, 'Select at least two distinct contacts to merge.');
+  const placeholders = contactIds.map((_, index) => `?${index + 2}`).join(',');
+  const contactsResult = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json,updated_at,created_at
+    FROM contacts WHERE workspace_id=?1 AND contact_id IN (${placeholders})`)
+    .bind(workspaceId, ...contactIds).all();
+  const contacts = contactsResult.results || [];
+  if (contacts.length !== contactIds.length) throw httpError(404, 'One or more contacts were not found.');
+
+  const conversationsResult = await env.DB.prepare(`SELECT conversation_id,contact_id,status,unread_count,
+      last_message_at,created_at,updated_at,channel_id,identity_id,subject,assigned_to,tags_json
+    FROM conversations WHERE workspace_id=?1 AND contact_id IN (${placeholders})
+    ORDER BY last_message_at DESC, updated_at DESC, created_at DESC, conversation_id DESC`)
+    .bind(workspaceId, ...contactIds).all();
+  const conversations = conversationsResult.results || [];
+  const conversationByContact = new Map();
+  for (const row of conversations) {
+    if (!conversationByContact.has(row.contact_id)) conversationByContact.set(row.contact_id, row);
+  }
+
+  let survivorId = payload.primaryContactId === undefined
+    ? ''
+    : cleanId(payload.primaryContactId, 'Primary contact ID');
+  if (survivorId && !contactIds.includes(survivorId)) {
+    throw httpError(400, 'Primary contact must be one of the selected contacts.');
+  }
+  if (!survivorId) {
+    const ranked = [...contacts].sort((left, right) => {
+      const leftConversation = conversationByContact.get(left.contact_id);
+      const rightConversation = conversationByContact.get(right.contact_id);
+      const leftActive = leftConversation?.last_message_at || left.updated_at || left.created_at || '';
+      const rightActive = rightConversation?.last_message_at || right.updated_at || right.created_at || '';
+      if (leftActive !== rightActive) return leftActive < rightActive ? 1 : -1;
+      return String(left.contact_id).localeCompare(String(right.contact_id));
+    });
+    survivorId = ranked[0].contact_id;
+  }
+  const survivor = contacts.find((row) => row.contact_id === survivorId);
+  const loserIds = contactIds.filter((id) => id !== survivorId);
+  const now = new Date().toISOString();
+  const suppliedName = payload.displayName === undefined ? payload.name : payload.displayName;
+  const displayName = suppliedName === undefined
+    ? survivor.display_name
+    : cleanRequired(suppliedName, 'Display name', 120);
+  const company = String(survivor.company || '').trim()
+    || contacts.map((row) => String(row.company || '').trim()).find(Boolean)
+    || '';
+  const mergedTags = validateContactTags([
+    ...storedContactTags(survivor.tags_json),
+    ...contacts.flatMap((row) => storedContactTags(row.tags_json))
+  ]);
+
+  const identitiesResult = await env.DB.prepare(`SELECT identity_id,contact_id,platform,profile_id,metadata_json,
+      created_at,updated_at
+    FROM contact_identities WHERE workspace_id=?1 AND contact_id IN (${placeholders})
+    ORDER BY created_at, identity_id`)
+    .bind(workspaceId, ...contactIds).all();
+  const identities = identitiesResult.results || [];
+  const survivorIdentityByKey = new Map();
+  for (const identity of identities) {
+    if (identity.contact_id !== survivorId) continue;
+    survivorIdentityByKey.set(`${identity.platform}\0${identity.profile_id}`, identity.identity_id);
+  }
+
+  for (const identity of identities) {
+    if (identity.contact_id === survivorId) continue;
+    const key = `${identity.platform}\0${identity.profile_id}`;
+    const existingId = survivorIdentityByKey.get(key);
+    if (existingId) {
+      await foldContactIdentityInto(env, workspaceId, existingId, identity.identity_id, now);
+      continue;
+    }
+    await env.DB.prepare(`UPDATE contact_identities SET contact_id=?3,updated_at=?4
+      WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, identity.identity_id, survivorId, now).run();
+    survivorIdentityByKey.set(key, identity.identity_id);
+  }
+
+  await env.DB.prepare(`UPDATE channel_identities SET contact_id=?2
+    WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 3}`).join(',')})`)
+    .bind(workspaceId, survivorId, ...loserIds).run();
+
+  // Rebuild flat platform IDs: keep survivor's existing flat IDs, then fill gaps
+  // from moved identities. Overlapping platforms stay on the survivor's choice.
+  const flatExisting = await env.DB.prepare(`SELECT platform,identity_id,profile_id FROM contact_platform_ids
+    WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, survivorId).all();
+  const flatPlatforms = new Set((flatExisting.results || []).map((row) => String(row.platform)));
+  await env.DB.prepare(`DELETE FROM contact_platform_ids
+    WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 2}`).join(',')})`)
+    .bind(workspaceId, ...loserIds).run();
+  const movedIdentities = await env.DB.prepare(`SELECT identity_id,platform,profile_id,created_at,updated_at,metadata_json
+    FROM contact_identities WHERE workspace_id=?1 AND contact_id=?2
+    ORDER BY CASE WHEN json_extract(metadata_json,'$.isPrimary')=1 THEN 0 ELSE 1 END,
+      updated_at DESC, created_at, identity_id`)
+    .bind(workspaceId, survivorId).all();
+  for (const identity of movedIdentities.results || []) {
+    if (!CONTACT_ID_PLATFORM_SET.has(identity.platform) || flatPlatforms.has(identity.platform)) continue;
+    await env.DB.prepare(`INSERT OR IGNORE INTO contact_platform_ids
+        (workspace_id,contact_id,platform,profile_id,identity_id,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?6)`)
+      .bind(workspaceId, survivorId, identity.platform, identity.profile_id, identity.identity_id, now).run();
+    flatPlatforms.add(identity.platform);
+  }
+
+  const allConversations = await env.DB.prepare(`SELECT conversation_id,contact_id,status,unread_count,
+      last_message_at,created_at,updated_at,channel_id,identity_id,subject,assigned_to,tags_json
+    FROM conversations WHERE workspace_id=?1 AND contact_id IN (${placeholders})
+    ORDER BY last_message_at DESC, updated_at DESC, created_at DESC, conversation_id DESC`)
+    .bind(workspaceId, ...contactIds).all();
+  const threadRows = allConversations.results || [];
+  const removedConversationIds = [];
+  const removedConversationIdsByContact = Object.fromEntries(loserIds.map((id) => [id, []]));
+  let canonicalConversationId = '';
+  let conversationView = null;
+
+  if (threadRows.length) {
+    const survivorThread = threadRows.find((row) => row.contact_id === survivorId) || null;
+    const canonical = survivorThread || threadRows[0];
+    canonicalConversationId = canonical.conversation_id;
+    const duplicates = threadRows.filter((row) => row.conversation_id !== canonicalConversationId);
+    const unreadTotal = threadRows.reduce((sum, row) => sum + Number(row.unread_count || 0), 0);
+    const createdAt = threadRows.reduce((min, row) => (!min || row.created_at < min ? row.created_at : min), '');
+    const updatedAt = threadRows.reduce((max, row) => (!max || row.updated_at > max ? row.updated_at : max), now);
+    const lastMessageAt = threadRows.reduce((max, row) => (!max || row.last_message_at > max ? row.last_message_at : max),
+      canonical.last_message_at || now);
+    const status = preferConversationStatus(...threadRows.map((row) => row.status));
+    const assignedTo = canonical.assigned_to
+      || duplicates.find((row) => row.assigned_to)?.assigned_to
+      || '';
+
+    if (canonical.contact_id !== survivorId) {
+      await env.DB.prepare(`UPDATE conversations SET contact_id=?3,updated_at=?4
+        WHERE workspace_id=?1 AND conversation_id=?2`)
+        .bind(workspaceId, canonicalConversationId, survivorId, now).run();
+    }
+
+    if (duplicates.length) {
+      const duplicateIds = duplicates.map((row) => row.conversation_id);
+      const inFrom = (offset) => duplicateIds.map((_, index) => `?${index + offset}`).join(',');
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE messages SET conversation_id=?2,contact_id=?3
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(4)})`)
+          .bind(workspaceId, canonicalConversationId, survivorId, ...duplicateIds),
+        env.DB.prepare(`UPDATE channel_identity_bindings SET last_conversation_id=?2,updated_at=?3
+          WHERE workspace_id=?1 AND last_conversation_id IN (${inFrom(4)})`)
+          .bind(workspaceId, canonicalConversationId, now, ...duplicateIds),
+        env.DB.prepare(`UPDATE identity_migration_issues SET conversation_id=?2
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(3)})`)
+          .bind(workspaceId, canonicalConversationId, ...duplicateIds),
+        env.DB.prepare(`UPDATE automation_send_log SET conversation_id=?2
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(3)})`)
+          .bind(workspaceId, canonicalConversationId, ...duplicateIds),
+        env.DB.prepare(`UPDATE campaign_recipients SET conversation_id=?2,contact_id=?3,updated_at=?4
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(5)})`)
+          .bind(workspaceId, canonicalConversationId, survivorId, now, ...duplicateIds),
+        env.DB.prepare(`DELETE FROM conversations
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(2)})`)
+          .bind(workspaceId, ...duplicateIds)
+      ]);
+      for (const row of duplicates) {
+        removedConversationIds.push(row.conversation_id);
+        if (removedConversationIdsByContact[row.contact_id]) {
+          removedConversationIdsByContact[row.contact_id].push(row.conversation_id);
+        }
+      }
+    }
+
+    await env.DB.prepare(`UPDATE messages SET contact_id=?3
+      WHERE workspace_id=?1 AND conversation_id=?2 AND contact_id<>?3`)
+      .bind(workspaceId, canonicalConversationId, survivorId).run();
+
+    const latestRoute = await env.DB.prepare(`SELECT channel_id,identity_id FROM messages
+      WHERE workspace_id=?1 AND conversation_id=?2
+      ORDER BY timestamp DESC, message_id DESC LIMIT 1`)
+      .bind(workspaceId, canonicalConversationId).first();
+
+    await env.DB.prepare(`UPDATE conversations
+      SET contact_id=?3, subject=?4, tags_json=?5, status=?6, unread_count=?7,
+          created_at=?8, updated_at=?9, last_message_at=?10, assigned_to=?11,
+          channel_id=COALESCE(NULLIF(?12,''),channel_id),
+          identity_id=COALESCE(NULLIF(?13,''),identity_id)
+      WHERE workspace_id=?1 AND conversation_id=?2`)
+      .bind(workspaceId, canonicalConversationId, survivorId, displayName, JSON.stringify(mergedTags),
+        status, unreadTotal, createdAt || canonical.created_at, updatedAt, lastMessageAt, assignedTo,
+        latestRoute?.channel_id || '', latestRoute?.identity_id || '').run();
+
+    conversationView = {
+      conversationId: canonicalConversationId,
+      contactId: survivorId,
+      status,
+      unreadCount: unreadTotal,
+      lastMessageAt,
+      subject: displayName,
+      assignedTo
+    };
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE contacts SET display_name=?3,company=?4,tags_json=?5,updated_at=?6
+      WHERE workspace_id=?1 AND contact_id=?2`)
+      .bind(workspaceId, survivorId, displayName, company, JSON.stringify(mergedTags), now),
+    env.DB.prepare(`UPDATE channel_identities SET display_name=?3
+      WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, survivorId, displayName),
+    env.DB.prepare(`UPDATE contact_identities SET display_name=CASE
+        WHEN display_name='' OR display_name=?3 THEN ?4 ELSE display_name END, updated_at=?5
+      WHERE workspace_id=?1 AND contact_id=?2`)
+      .bind(workspaceId, survivorId, survivor.display_name, displayName, now),
+    env.DB.prepare(`UPDATE campaign_recipients SET contact_id=?2,updated_at=?3
+      WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 4}`).join(',')})`)
+      .bind(workspaceId, survivorId, now, ...loserIds),
+    env.DB.prepare(`DELETE FROM contacts
+      WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 2}`).join(',')})`)
+      .bind(workspaceId, ...loserIds)
+  ]);
+
+  const item = await getContactDetail(env, workspaceId, survivorId);
+  const messageCount = await env.DB.prepare(`SELECT COUNT(*) AS count FROM messages
+    WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, survivorId).first();
+  await audit(env, principal, 'merge', 'contact', survivorId, {
+    mergedContactIds: loserIds,
+    conversationId: canonicalConversationId || '',
+    removedConversationIds,
+    messageCount: Number(messageCount?.count || 0)
+  });
+  return {
+    ok: true,
+    contactId: survivorId,
+    mergedContactIds: loserIds,
+    conversationId: canonicalConversationId || '',
+    removedConversationIds,
+    removedConversationIdsByContact,
+    conversation: conversationView,
+    item
+  };
 }
 
 async function deleteContact(env, workspaceId, contactId, principal) {
