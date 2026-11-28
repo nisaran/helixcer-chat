@@ -4984,6 +4984,13 @@
     const style = channelStyle(channel);
     $("chatTitle").textContent = conversation.subject;
     $("chatAvatar").textContent = initials(conversation.subject);
+    const companyName = String(contact?.company || "").trim();
+    const chatCompany = $("chatCompany");
+    if (chatCompany) {
+      chatCompany.textContent = companyName;
+      chatCompany.hidden = !companyName;
+      chatCompany.title = companyName;
+    }
     $("chatChannel").textContent = channel?.name || style.label;
     $("chatChannelBadge").title = style.label;
     const channelProfileId = conversation.channelProfileId || activeIdentity?.profileId || contact?.channelProfileId || "";
