@@ -441,6 +441,7 @@
         <div class="route-heading contacts-heading">
           <div><h2 id="contactsTitle">Contacts</h2></div>
           <div class="route-heading-actions">
+            <button class="secondary-button" type="button" data-action="merge-contacts" data-permission="contacts.edit" id="contactMergeHeading">Merge</button>
             <button class="secondary-button" type="button" data-action="export-contacts">Export contacts</button>
             <button class="primary-button" type="button" data-action="new-contact" data-permission="contacts.create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add contact</button>
           </div>
@@ -454,7 +455,7 @@
                   <label class="sr-only" for="contactSearch">Search contacts</label>
                   <input id="contactSearch" type="search" placeholder="Search contacts…">
                 </div>
-                <button class="icon-button select-mode-toggle" id="contactSelectToggle" type="button" data-action="toggle-contact-select" data-permission="contacts.delete" aria-pressed="false" aria-label="Select contacts" title="Select contacts">
+                <button class="icon-button select-mode-toggle" id="contactSelectToggle" type="button" data-action="toggle-contact-select" aria-pressed="false" aria-label="Select contacts" title="Select contacts">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M7.2 8.4 8.5 9.7 10.8 7.4"/>
                     <path d="M12.2 8.6h4.2"/>
@@ -479,7 +480,8 @@
               <label class="bulk-select-all"><input type="checkbox" id="contactSelectAll"><span>Select all</span></label>
               <span class="subtle" id="contactSelectedCount">0 selected</span>
               <div class="bulk-action-buttons">
-                <button class="danger-button compact-button" type="button" data-action="bulk-delete-contacts" id="contactBulkDelete">Delete</button>
+                <button class="secondary-button compact-button" type="button" data-action="bulk-merge-contacts" id="contactBulkMerge" data-permission="contacts.edit">Merge</button>
+                <button class="danger-button compact-button" type="button" data-action="bulk-delete-contacts" id="contactBulkDelete" data-permission="contacts.delete">Delete</button>
               </div>
             </div>
             <div class="contact-table-wrap" id="contactTableWrap">
