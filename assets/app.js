@@ -874,11 +874,25 @@
       const item = this.data.roles.find((role) => role.roleKey === roleKey);
       if (!item) throw new Error("Role not found.");
       if (item.isLocked || item.roleKey === "owner") throw new Error("The owner role permissions cannot be changed.");
+      const previousPermissions = JSON.stringify(normalizeRolePermissions(item.permissions, item.roleKey));
       if (payload.name !== undefined) item.name = String(payload.name || "").trim() || item.name;
       if (payload.description !== undefined) item.description = String(payload.description || "").trim();
       if (payload.permissions !== undefined) item.permissions = normalizeRolePermissions(payload.permissions, item.roleKey);
       item.updatedAt = new Date().toISOString();
-      return { ok: true, item: clone(item) };
+      const permissionsChanged = previousPermissions !== JSON.stringify(item.permissions);
+      const membershipIds = permissionsChanged
+        ? this.data.team.members
+          .filter((member) => member.role === roleKey && member.status !== "disabled")
+          .map((member) => member.membershipId)
+          .filter(Boolean)
+        : [];
+      return {
+        ok: true,
+        permissionsChanged,
+        signedOutCount: membershipIds.length,
+        membershipIds,
+        item: clone(item),
+      };
     }
 
     async deleteRole(roleKey) {
@@ -10712,7 +10726,13 @@
       state.roles.items = state.roles.items.map((role) => role.roleKey === item.roleKey ? item : role);
       selectRoleDraft(item.roleKey, { force: true });
       renderRolesPage();
-      showToast("Role saved", `${item.name} permissions are up to date.`);
+      const signedOutCount = Number(result.signedOutCount || 0);
+      showToast(
+        "Role saved",
+        signedOutCount > 0
+          ? `${item.name} updated. ${signedOutCount} member${signedOutCount === 1 ? "" : "s"} with this role were signed out.`
+          : `${item.name} permissions are up to date.`
+      );
     } catch (error) {
       showToast("Role was not saved", error.message, true);
     } finally {

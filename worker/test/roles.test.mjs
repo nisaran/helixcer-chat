@@ -8,6 +8,7 @@ import {
   hasPermission,
   listWorkspaceRoles,
   normalizePermissions,
+  revokeSessionsForWorkspaceRole,
   updateWorkspaceRole
 } from '../src/roles.js';
 import { handleRequest } from '../src/index.js';
@@ -175,6 +176,76 @@ test('workspace roles can be listed, customized, and created', async () => {
   assert.equal(created.item.roleKey, 'supervisor');
   const again = await listWorkspaceRoles({ DB }, principal);
   assert.ok(again.items.some((role) => role.roleKey === 'supervisor'));
+});
+
+test('saving role permissions signs out only members of that role in the workspace', async () => {
+  const { database, DB, principal, workspaceId } = await fixture();
+  const now = new Date().toISOString();
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES (?1,?2,?3,?4,'',1,?5,?5,?5)`)
+    .run('user-agent', 'sub-agent', 'agent@example.com', 'Agent', now);
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES (?1,?2,?3,?4,'',1,?5,?5,?5)`)
+    .run('user-admin', 'sub-admin', 'admin@example.com', 'Admin', now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES (?1,?2,?3,'agent','active',?4,?4,'[]')`)
+    .run('mem-agent', workspaceId, 'user-agent', now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES (?1,?2,?3,'admin','active',?4,?4,'[]')`)
+    .run('mem-admin', workspaceId, 'user-admin', now);
+  database.prepare(`INSERT INTO sessions
+      (session_id,token_hash,user_id,workspace_id,expires_at,last_seen_at,created_at,session_type)
+    VALUES (?1,?2,?3,?4,?5,?4,?4,'browser')`)
+    .run('session-agent', await hashToken('agent-token'), 'user-agent', workspaceId, '2099-01-01T00:00:00.000Z');
+  database.prepare(`INSERT INTO sessions
+      (session_id,token_hash,user_id,workspace_id,expires_at,last_seen_at,created_at,session_type)
+    VALUES (?1,?2,?3,?4,?5,?4,?4,'browser')`)
+    .run('session-admin', await hashToken('admin-token'), 'user-admin', workspaceId, '2099-01-01T00:00:00.000Z');
+  database.prepare(`INSERT INTO sessions
+      (session_id,token_hash,user_id,workspace_id,expires_at,last_seen_at,created_at,session_type)
+    VALUES (?1,?2,?3,?4,?5,?4,?4,'mobile')`)
+    .run('session-agent-mobile', await hashToken('agent-mobile-token'), 'user-agent', workspaceId, '2099-01-01T00:00:00.000Z');
+  database.prepare(`INSERT INTO mobile_push_devices
+      (push_device_id,workspace_id,membership_id,session_id,device_id,app_id,platform,registration_token,created_at,updated_at)
+    VALUES (?1,?2,?3,?4,?5,'com.helixcer.chat','android','push-token',?6,?6)`)
+    .run('push-agent', workspaceId, 'mem-agent', 'session-agent-mobile', 'device-agent', now);
+
+  const renamedOnly = await updateWorkspaceRole({ DB }, principal, 'agent', {
+    name: 'Support agent',
+    description: 'Handles assigned chats'
+  });
+  assert.equal(renamedOnly.permissionsChanged, false);
+  assert.equal(renamedOnly.signedOutCount, 0);
+  assert.equal(database.prepare('SELECT count(*) AS count FROM sessions WHERE user_id=? AND revoked_at IS NULL')
+    .get('user-agent').count, 2);
+
+  const updated = await updateWorkspaceRole({ DB }, principal, 'agent', {
+    permissions: {
+      ...defaultPermissionsForRole('agent'),
+      chats: { view: 'assigned', reply: 'assigned', assign: false, delete: false }
+    }
+  });
+  assert.equal(updated.permissionsChanged, true);
+  assert.equal(updated.signedOutCount, 1);
+  assert.deepEqual(updated.membershipIds, ['mem-agent']);
+  assert.equal(database.prepare('SELECT count(*) AS count FROM sessions WHERE user_id=? AND revoked_at IS NOT NULL')
+    .get('user-agent').count, 2);
+  assert.equal(database.prepare('SELECT count(*) AS count FROM sessions WHERE user_id=? AND revoked_at IS NULL')
+    .get('user-admin').count, 1);
+  assert.equal(database.prepare('SELECT count(*) AS count FROM sessions WHERE user_id=? AND revoked_at IS NULL')
+    .get('user-owner').count, 1);
+  assert.equal(database.prepare('SELECT count(*) AS count FROM mobile_push_devices WHERE membership_id=?')
+    .get('mem-agent').count, 0);
+
+  const again = await revokeSessionsForWorkspaceRole({ DB }, workspaceId, 'admin');
+  assert.equal(again.signedOutCount, 1);
+  assert.deepEqual(again.membershipIds, ['mem-admin']);
+  assert.equal(database.prepare('SELECT count(*) AS count FROM sessions WHERE user_id=? AND revoked_at IS NOT NULL')
+    .get('user-admin').count, 1);
 });
 
 test('roles API returns permission catalog for signed-in owners', async () => {

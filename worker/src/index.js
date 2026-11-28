@@ -798,6 +798,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (roleMatch && request.method === 'PATCH') {
       const result = await updateWorkspaceRole(env, principal, decodeURIComponent(roleMatch[1]), await readJson(request));
       await broadcast(env, workspaceId, { type: 'roles.updated' });
+      for (const membershipId of result.membershipIds || []) {
+        await disconnectRealtime(env, workspaceId, { membershipId });
+      }
       return withCors(json(result), cors);
     }
     if (roleMatch && request.method === 'DELETE') {
