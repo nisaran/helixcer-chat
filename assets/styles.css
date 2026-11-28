@@ -2614,8 +2614,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .setting-copy small { color: #84908d; font-size: 10px; }
 .setting-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border-radius: 13px; background: var(--brand-soft); color: var(--brand); }
 .setting-icon svg { width: 20px; height: 20px; }
-.switch-control { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; cursor: pointer; }
-.switch-control input { position: absolute; opacity: 0; pointer-events: none; }
+.switch-control { position: relative; display: flex; align-items: center; gap: 9px; flex: 0 0 auto; cursor: pointer; }
+.switch-control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
 .switch-control > span { position: relative; width: 42px; height: 24px; border-radius: 999px; background: #cdd2ce; transition: background .18s ease; }
 .switch-control > span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 2px 5px rgba(20,29,26,.2); transition: transform .18s ease; }
 .switch-control input:checked + span { background: var(--green); }
@@ -3626,6 +3634,12 @@ dialog.attachment-preview-dialog.is-pdf-preview { width: min(1500px, calc(100vw 
 @media (max-width: 640px) { dialog.attachment-preview-dialog.is-pdf-preview { width: 100vw; height: 100dvh; max-height: 100dvh; } .is-pdf-preview .attachment-preview-card { padding: 10px; } .is-pdf-preview #attachmentPreviewTitle { font-size: 15px; } }
 
 /* Roles workspace */
+.roles-route.content-route {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
 .roles-route .route-heading { max-width: 1440px; margin-bottom: 18px; align-items: center; }
 .roles-route .route-heading h2 { font-size: 28px; letter-spacing: -.8px; margin: 0 0 7px; }
 .roles-route .route-heading p:not(.eyebrow) { font-size: 13px; margin: 0; }
@@ -3636,15 +3650,28 @@ dialog.attachment-preview-dialog.is-pdf-preview { width: min(1500px, calc(100vw 
 .roles-stat-icon.is-custom { color:#249b76; background:#e8f7f0; }
 .roles-overview strong { display:block; font-size:23px; line-height:1.2; color:var(--ink); }
 .roles-overview small { display:block; margin-top:4px; color:#778399; font-size:11px; }
-.roles-route .roles-layout { max-width:1440px; margin:0 auto; grid-template-columns:280px minmax(0,1fr); gap:20px; }
+.roles-route .roles-layout {
+  max-width:1440px;
+  margin:0 auto;
+  grid-template-columns:280px minmax(0,1fr);
+  gap:20px;
+  align-items: start;
+  min-height: min-content;
+}
 .roles-route .surface { width:100%; max-width:none; margin:0; border-color:#e3e5ef; box-shadow:0 3px 16px #26335204; border-radius:16px; }
-.roles-list-surface { position:sticky; top:16px; }
+.roles-list-surface {
+  position:sticky;
+  top:16px;
+  align-self: start;
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
+}
 .roles-list-surface .surface-toolbar { padding:18px 16px 12px; border-bottom:0; }
 .roles-list-surface .surface-toolbar > div { display:flex; width:100%; justify-content:space-between; align-items:center; gap:10px; }
 .roles-list-surface .surface-toolbar strong { font-size:13px; }
 .roles-search { padding:0 12px 10px; }
 .roles-search .text-field { min-height:38px; background:#f8f9fc; font-size:12px; }
-.roles-route .roles-list { padding:0 10px 12px; gap:6px; max-height:calc(100dvh - 310px); min-height:100px; }
+.roles-route .roles-list { padding:0 10px 12px; gap:6px; max-height:none; min-height:100px; }
 .roles-route .role-list-item { display:flex; align-items:flex-start; gap:11px; padding:13px 10px; border-radius:11px; transition:background .15s,border-color .15s; }
 .roles-route .role-list-item.is-active { background:#f5f1ff; border-color:#cdbbff; box-shadow:inset 3px 0 #713aff; }
 .role-list-icon { display:grid; place-items:center; width:34px; height:34px; flex:0 0 34px; border:1px solid #e7e5ee; border-radius:10px; background:#f5f5fa; color:#7b8193; font-size:10px; font-weight:750; }
@@ -3656,7 +3683,12 @@ dialog.attachment-preview-dialog.is-pdf-preview { width: min(1500px, calc(100vw 
 .roles-route .role-kind-badge { display:inline-flex; width:fit-content; align-items:center; padding:3px 7px; border:1px solid #e6e0f3; border-radius:6px; background:#f8f5ff; color:#7655ae; font-size:9px; line-height:1.2; font-weight:650; white-space:nowrap; }
 .roles-route .role-kind-badge.is-system { color:#6d7b8e; background:#f6f8fb; border-color:#e5e9ef; }
 .roles-route .role-member-count { font-size:10px; color:#8a93a4; }
-.roles-route .roles-editor-surface { overflow:visible; }
+.roles-route .roles-editor-surface {
+  overflow: visible;
+  height: auto;
+  max-height: none;
+  min-height: min-content;
+}
 .roles-editor-toolbar { position:sticky; top:0; z-index:5; background:#fff; border-radius:16px 16px 0 0; padding:18px 22px; gap:16px; align-items:center; box-shadow:0 1px #e9eaf2; }
 .roles-editor-toolbar > div:first-child { display:grid; gap:5px; min-width:0; }
 .role-editor-title-row { display:flex; align-items:center; flex-wrap:wrap; gap:9px; }
@@ -3686,7 +3718,7 @@ dialog.attachment-preview-dialog.is-pdf-preview { width: min(1500px, calc(100vw 
 .roles-route .role-locked-note { padding:12px 14px; font-size:11px; line-height:1.6; border-color:#f1e5be; background:#fffaf0; color:#9a7b35; }
 .roles-search-empty { padding:12px; color:#8a94a5; font-size:12px; text-align:center; }
 @media (max-width:1200px) { .roles-route .roles-layout { grid-template-columns:240px minmax(0,1fr); gap:16px; } .roles-route .roles-permission-matrix { grid-template-columns:1fr; } }
-@media (max-width:800px) { .roles-route .roles-layout { grid-template-columns:1fr; } .roles-list-surface { position:static; } .roles-route .roles-list { max-height:230px; } .roles-overview > div { padding:12px; gap:9px; } .roles-stat-icon { width:32px; height:32px; font-size:20px; } .roles-overview strong { font-size:19px; } .roles-editor-toolbar { flex-wrap:wrap; } }
+@media (max-width:800px) { .roles-route .roles-layout { grid-template-columns:1fr; } .roles-list-surface { position:static; max-height:none; } .roles-route .roles-list { max-height:230px; overflow:auto; } .roles-overview > div { padding:12px; gap:9px; } .roles-stat-icon { width:32px; height:32px; font-size:20px; } .roles-overview strong { font-size:19px; } .roles-editor-toolbar { flex-wrap:wrap; } }
 @media (max-width:540px) { .roles-overview { gap:7px; } .roles-overview > div { padding:11px 8px; gap:7px; } .roles-stat-icon { display:none; } .roles-overview small { font-size:10px; } .roles-route .roles-editor-form { padding:15px; } .roles-editor-toolbar { padding:15px; } .roles-editor-actions { width:100%; justify-content:flex-end; } .roles-save-state { margin-right:auto; } .roles-editor-identity { grid-template-columns:1fr; gap:12px; } .roles-permissions-head { align-items:stretch; flex-direction:column; gap:10px; } .roles-permissions-head .text-field { max-width:none; } .roles-route .role-permission-row { gap:8px; } .roles-route .role-permission-control .compact-select { width:136px; } }
 
 .roles-route .roles-editor-identity .form-span { grid-column: auto; }

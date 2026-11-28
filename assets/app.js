@@ -10542,6 +10542,8 @@
     const matrix = $("rolesPermissionMatrix");
     const emptyHint = $("rolesEmptyHint");
     if (!list || !matrix) return;
+    const route = $("rolesRoute");
+    const preservedScrollTop = route?.scrollTop || 0;
     $("rolesCount").textContent = `${state.roles.items.length} role${state.roles.items.length === 1 ? "" : "s"}`;
     list.replaceChildren();
     const query = String($("roleListSearch")?.value || "").trim().toLocaleLowerCase();
@@ -10634,6 +10636,7 @@
       matrix.append(section);
     });
     applyRolePermissionSearch();
+    if (route) route.scrollTop = preservedScrollTop;
   }
 
   function updateRoleSaveState() {
@@ -10663,6 +10666,19 @@
     $("saveRoleButton").disabled = Boolean(state.roles.draft?.isLocked) || state.roles.saving;
   }
 
+  function syncRolePermissionControls(permissions) {
+    document.querySelectorAll("#rolesPermissionMatrix [data-permission-group][data-permission-field]").forEach((control) => {
+      const group = control.dataset.permissionGroup;
+      const field = control.dataset.permissionField;
+      const value = permissions?.[group]?.[field];
+      if (control.type === "checkbox") {
+        control.checked = Boolean(value);
+        return;
+      }
+      if (String(control.value) !== String(value ?? "")) control.value = value ?? "";
+    });
+  }
+
   function updateRoleDraftFromControls(target) {
     if (!state.roles.draft || !target?.dataset?.permissionGroup) return;
     const group = target.dataset.permissionGroup;
@@ -10672,7 +10688,9 @@
     else state.roles.draft.permissions[group][field] = target.value;
     state.roles.draft.permissions = normalizeRolePermissions(state.roles.draft.permissions, state.roles.draft.roleKey);
     markRoleDraftDirty();
-    renderRolesPage();
+    // Update cascaded fields in place. Rebuilding the whole roles page on every
+    // toggle collapses scroll height mid-edit and leaves the layout clipped.
+    syncRolePermissionControls(state.roles.draft.permissions);
   }
 
   async function saveSelectedRole() {
