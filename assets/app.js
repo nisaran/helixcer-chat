@@ -5211,6 +5211,64 @@
     return attachmentPreviewLabel(message.messageType || generatedType, attachment || { type: generatedType || "" });
   }
 
+  function safeMessageHttpUrl(value) {
+    try {
+      const parsed = new URL(String(value || "").trim());
+      if (!["http:", "https:"].includes(parsed.protocol)) return "";
+      return parsed.href;
+    } catch {
+      return "";
+    }
+  }
+
+  function splitTrailingUrlPunctuation(raw) {
+    let url = String(raw || "");
+    let trailing = "";
+    while (url.length > 8 && /[.,;:!?]$/.test(url)) {
+      trailing = url.slice(-1) + trailing;
+      url = url.slice(0, -1);
+    }
+    while (url.endsWith(")") && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) {
+      trailing = `)${trailing}`;
+      url = url.slice(0, -1);
+    }
+    while (url.endsWith("]") && (url.match(/\[/g) || []).length < (url.match(/\]/g) || []).length) {
+      trailing = `]${trailing}`;
+      url = url.slice(0, -1);
+    }
+    return { url, trailing };
+  }
+
+  function appendTextWithLinks(host, value) {
+    const text = String(value || "");
+    if (!text) return host;
+    const pattern = /\bhttps?:\/\/[^\s<>"']+/gi;
+    let cursor = 0;
+    for (const match of text.matchAll(pattern)) {
+      const index = Number(match.index || 0);
+      if (index > cursor) host.append(document.createTextNode(text.slice(cursor, index)));
+      const { url: rawUrl, trailing } = splitTrailingUrlPunctuation(match[0]);
+      const href = safeMessageHttpUrl(rawUrl);
+      if (href) {
+        const link = document.createElement("a");
+        link.className = "message-text-link";
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = rawUrl;
+        host.append(link);
+      } else {
+        host.append(document.createTextNode(match[0]));
+        cursor = index + match[0].length;
+        continue;
+      }
+      if (trailing) host.append(document.createTextNode(trailing));
+      cursor = index + match[0].length;
+    }
+    if (cursor < text.length) host.append(document.createTextNode(text.slice(cursor)));
+    return host;
+  }
+
   function appendWhatsAppFormattedText(host, value) {
     const text = String(value || "");
     const pattern = /```([\s\S]*?)```|\*([^*\n]+)\*|_([^_\n]+)_|~([^~\n]+)~/g;
@@ -5223,7 +5281,7 @@
       const content = match.slice(1).find((item) => item !== undefined) || "";
       const touchesWord = !isCode && ((before && /[\p{L}\p{N}]/u.test(before)) || (after && /[\p{L}\p{N}]/u.test(after)));
       if (!content.trim() || touchesWord) continue;
-      if (index > cursor) host.append(document.createTextNode(text.slice(cursor, index)));
+      if (index > cursor) appendTextWithLinks(host, text.slice(cursor, index));
       const tag = isCode ? "code" : match[2] !== undefined ? "strong" : match[3] !== undefined ? "em" : "s";
       const formatted = document.createElement(tag);
       if (isCode) formatted.textContent = content;
@@ -5231,7 +5289,7 @@
       host.append(formatted);
       cursor = index + match[0].length;
     }
-    if (cursor < text.length) host.append(document.createTextNode(text.slice(cursor)));
+    if (cursor < text.length) appendTextWithLinks(host, text.slice(cursor));
     return host;
   }
 
@@ -5241,8 +5299,7 @@
 
   function appendChannelFormattedText(host, value, conversation) {
     if (isWhatsAppConversation(conversation)) return appendWhatsAppFormattedText(host, value);
-    host.append(document.createTextNode(String(value || "")));
-    return host;
+    return appendTextWithLinks(host, value);
   }
 
   function channelPlainText(value, conversation) {
