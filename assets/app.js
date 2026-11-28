@@ -206,6 +206,9 @@
     platformNotificationsOpen: false,
     platformNotificationsLoading: false,
     confirmationResolve: null,
+    confirmationKeepOpen: false,
+    confirmationBusy: false,
+    confirmationLabel: "Delete",
     loading: true,
   };
   let whatsappReplyCountdownTimer = null;
@@ -17381,16 +17384,58 @@
     }
   }
 
-  function finishConfirmation(confirmed, { close = true } = {}) {
-    const resolve = state.confirmationResolve;
-    state.confirmationResolve = null;
+  function setConfirmationBusy(busy, label = state.confirmationLabel || "Working…") {
+    state.confirmationBusy = Boolean(busy);
     const dialog = $("confirmationDialog");
-    if (close && dialog.open) dialog.close();
+    const submit = $("confirmationSubmit");
+    const cancel = dialog?.querySelector('[data-action="cancel-confirmation"]');
+    if (cancel) cancel.disabled = state.confirmationBusy;
+    if (!submit) return;
+    submit.disabled = state.confirmationBusy;
+    submit.classList.toggle("is-busy", state.confirmationBusy);
+    submit.setAttribute("aria-busy", state.confirmationBusy ? "true" : "false");
+    submit.replaceChildren();
+    if (state.confirmationBusy) {
+      const spinner = document.createElement("span");
+      spinner.className = "confirmation-submit-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      submit.append(spinner, document.createTextNode(label || "Working…"));
+    } else {
+      submit.textContent = label || state.confirmationLabel || "Confirm";
+    }
+  }
+
+  function closeConfirmation() {
+    setConfirmationBusy(false, state.confirmationLabel || "Confirm");
+    state.confirmationKeepOpen = false;
+    const dialog = $("confirmationDialog");
+    if (dialog?.open) dialog.close();
+  }
+
+  function finishConfirmation(confirmed, { close = true } = {}) {
+    if (state.confirmationBusy && !confirmed) return;
+    const resolve = state.confirmationResolve;
+    const keepOpen = Boolean(confirmed && state.confirmationKeepOpen);
+    state.confirmationResolve = null;
+    if (!keepOpen) state.confirmationKeepOpen = false;
+    const dialog = $("confirmationDialog");
+    if (close && !keepOpen && dialog.open) dialog.close();
     if (resolve) resolve(Boolean(confirmed));
   }
 
-  function requestConfirmation({ eyebrow = "Confirm deletion", title, message, note = "", confirmLabel = "Delete", danger = true }) {
+  function requestConfirmation({
+    eyebrow = "Confirm deletion",
+    title,
+    message,
+    note = "",
+    confirmLabel = "Delete",
+    danger = true,
+    keepOpenOnConfirm = false,
+  } = {}) {
     if (state.confirmationResolve) finishConfirmation(false);
+    state.confirmationKeepOpen = Boolean(keepOpenOnConfirm);
+    state.confirmationLabel = confirmLabel;
+    setConfirmationBusy(false, confirmLabel);
     $("confirmationEyebrow").textContent = eyebrow;
     $("confirmationTitle").textContent = title;
     $("confirmationMessage").textContent = message;
@@ -17398,6 +17443,8 @@
     noteEl.textContent = note;
     noteEl.hidden = !note;
     noteEl.classList.toggle("is-info", !danger && Boolean(note));
+    const symbol = $("confirmationDialog")?.querySelector(".confirmation-symbol");
+    if (symbol) symbol.classList.toggle("is-info", !danger);
     const submit = $("confirmationSubmit");
     submit.textContent = confirmLabel;
     submit.classList.toggle("danger-button", danger);
@@ -17752,9 +17799,11 @@
       note: "Reply routing stays on each message’s original channel. Duplicate contacts are removed after the chat is merged.",
       confirmLabel: `Merge ${ids.length} contacts`,
       danger: false,
+      keepOpenOnConfirm: true,
     });
     if (!confirmed) return;
     state.bulkActionBusy = true;
+    setConfirmationBusy(true, "Merging…");
     renderContactBulkBar();
     try {
       const result = await state.api.mergeContacts({
@@ -17832,8 +17881,10 @@
       renderChannels();
       renderConversationList();
       renderContacts();
+      closeConfirmation();
       showToast("Contacts merged", "Chats and platform IDs are now on one contact.");
     } catch (error) {
+      setConfirmationBusy(false, state.confirmationLabel || `Merge ${ids.length} contacts`);
       showToast("Could not merge contacts", error?.message || "Try again.", true);
     } finally {
       state.bulkActionBusy = false;
@@ -18581,7 +18632,10 @@
           "copy-api-base": () => copyDeveloperApiValue($("developerApiBase").textContent, "API base URL copied"),
           "copy-api-key": () => copyDeveloperApiValue($("apiKeyOutput").value, "API key copied"),
           "copy-workspace-id": () => copyDeveloperApiValue($("workspaceId").value, "Workspace ID copied"),
-          "cancel-confirmation": () => finishConfirmation(false),
+          "cancel-confirmation": () => {
+            if (state.confirmationBusy) return;
+            finishConfirmation(false);
+          },
         };
         actions[actionButton.dataset.action]?.();
       }
@@ -19336,9 +19390,21 @@
       createRoleFromForm(event.currentTarget).catch(() => {});
     });
     $("apiKeyForm").addEventListener("submit", (event) => { event.preventDefault(); createDeveloperApiKey(event.currentTarget); });
-    $("confirmationForm").addEventListener("submit", (event) => { event.preventDefault(); finishConfirmation(true); });
-    $("confirmationDialog").addEventListener("cancel", (event) => { event.preventDefault(); finishConfirmation(false); });
+    $("confirmationForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (state.confirmationBusy) return;
+      finishConfirmation(true);
+    });
+    $("confirmationDialog").addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (state.confirmationBusy) return;
+      finishConfirmation(false);
+    });
     $("confirmationDialog").addEventListener("close", () => {
+      if (state.confirmationBusy) {
+        state.confirmationBusy = false;
+        state.confirmationKeepOpen = false;
+      }
       if (state.confirmationResolve) finishConfirmation(false, { close: false });
     });
     $("inviteRole").addEventListener("change", updateInviteRoleHelp);
