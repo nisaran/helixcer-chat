@@ -2925,7 +2925,23 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .confirmation-card h2 { margin: 7px 0 0; font-family: var(--font-sans); font-size: 24px; letter-spacing: -.5px; }
 .confirmation-card > .modal-copy { margin: 10px 0 0; }
 .confirmation-symbol { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #fff0ec; color: #b54731; }
+.confirmation-symbol.is-info { background: #eef4ff; color: var(--brand); }
 .confirmation-symbol svg { width: 21px; height: 21px; }
+.confirmation-modal .primary-button.is-busy,
+.confirmation-modal .danger-button.is-busy {
+  opacity: 1;
+  gap: 8px;
+}
+.confirmation-submit-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+  flex: 0 0 auto;
+}
 .confirmation-note {
   border: 1px solid #f0d2c9; border-radius: 10px; background: #fff7f4; color: #854333;
   margin: 13px 0 0; padding: 10px 11px; font-size: 10px; font-weight: 650; line-height: 1.55; white-space: pre-line;
