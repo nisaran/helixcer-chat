@@ -192,7 +192,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-11-28-google-azp-contacts-platform';
+const API_VERSION = '2026-11-29-conversation-company';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -6209,6 +6209,7 @@ async function listConversations(env, workspaceId, url, options = {}) {
   }
   const result = await env.DB.prepare(`SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
       c.subject,c.last_message_at,c.unread_count,c.tags_json,ch.name AS channel_name,ch.connector_type,ch.provider_type,
+      COALESCE(ct.company,'') AS company,
       COALESCE(b.scoped_profile_id,CASE WHEN c.identity_id='' THEN (SELECT legacy.channel_profile_id FROM channel_identities legacy
         WHERE legacy.workspace_id=c.workspace_id AND legacy.contact_id=c.contact_id AND legacy.channel_id=c.channel_id
         ORDER BY legacy.created_at LIMIT 1) ELSE '' END,'') AS channel_profile_id,
@@ -6221,6 +6222,7 @@ async function listConversations(env, workspaceId, url, options = {}) {
       (SELECT MAX(timestamp) FROM messages inbound WHERE inbound.workspace_id=c.workspace_id
         AND inbound.conversation_id=c.conversation_id AND inbound.direction='inbound') AS last_inbound_at
     FROM conversations c JOIN channels ch ON ch.channel_id=c.channel_id
+    LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.contact_id=c.contact_id
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=c.workspace_id AND b.identity_id=c.identity_id
       AND b.channel_id=c.channel_id AND b.active=1
     WHERE c.workspace_id=?1 AND ch.workspace_id=?1 AND (?2='' OR c.status=?2)
@@ -6367,7 +6369,8 @@ function conversationListItem(row) {
     conversationId: row.conversation_id, contactId: row.contact_id, channelId: row.channel_id,
     contactIdentityId: row.identity_id || '', identityId: row.identity_id || '',
     channelName: row.channel_name, connectorType, status: row.status, assignedTo: row.assigned_to,
-    subject: row.subject, lastMessageAt: row.last_message_at, unreadCount: Number(row.unread_count || 0),
+    subject: row.subject, company: String(row.company || '').slice(0, 160),
+    lastMessageAt: row.last_message_at, unreadCount: Number(row.unread_count || 0),
     tags: safeJsonParse(row.tags_json, []), lastMessage: row.last_message || '',
     lastMessageType: row.last_message_type || '',
     channelProfileId: row.channel_profile_id || '',
@@ -6394,6 +6397,7 @@ async function getConversation(env, workspaceId, conversationId) {
 async function getConversationItem(env, workspaceId, conversationId) {
   const row = await env.DB.prepare(`SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
       c.subject,c.last_message_at,c.unread_count,c.tags_json,ch.name AS channel_name,ch.connector_type,ch.provider_type,
+      COALESCE(ct.company,'') AS company,
       COALESCE(b.scoped_profile_id,CASE WHEN c.identity_id='' THEN (SELECT legacy.channel_profile_id FROM channel_identities legacy
         WHERE legacy.workspace_id=c.workspace_id AND legacy.contact_id=c.contact_id AND legacy.channel_id=c.channel_id
         ORDER BY legacy.created_at LIMIT 1) ELSE '' END,'') AS channel_profile_id,
@@ -6406,6 +6410,7 @@ async function getConversationItem(env, workspaceId, conversationId) {
       (SELECT MAX(timestamp) FROM messages inbound WHERE inbound.workspace_id=c.workspace_id
         AND inbound.conversation_id=c.conversation_id AND inbound.direction='inbound') AS last_inbound_at
     FROM conversations c JOIN channels ch ON ch.channel_id=c.channel_id AND ch.workspace_id=c.workspace_id
+    LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.contact_id=c.contact_id
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=c.workspace_id AND b.identity_id=c.identity_id
       AND b.channel_id=c.channel_id AND b.active=1
     WHERE c.workspace_id=?1 AND c.conversation_id=?2 LIMIT 1`).bind(workspaceId, conversationId).first();
