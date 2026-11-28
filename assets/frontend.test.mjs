@@ -410,10 +410,15 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
 test("chat renders WhatsApp formatting and template actions without unsafe HTML", () => {
   assert.match(app, /response\.item\.messageType = "template"/);
   assert.match(app, /function appendWhatsAppFormattedText\(host, value\)/);
-  assert.match(app, /document\.createTextNode\(text\.slice\(cursor, index\)\)/);
+  assert.match(app, /function appendTextWithLinks\(host, value\)/);
+  assert.match(app, /appendTextWithLinks\(host, text\.slice\(cursor, index\)\)/);
+  assert.match(app, /link\.target = "_blank"/);
+  assert.match(app, /link\.rel = "noopener noreferrer"/);
+  assert.match(app, /link\.className = "message-text-link"/);
   assert.match(app, /const tag = isCode \? "code" : match\[2\] !== undefined \? "strong"/);
   assert.match(app, /function appendChannelFormattedText\(host, value, conversation\)/);
   assert.match(app, /if \(isWhatsAppConversation\(conversation\)\) return appendWhatsAppFormattedText\(host, value\)/);
+  assert.match(app, /return appendTextWithLinks\(host, value\)/);
   assert.match(app, /function channelPlainText\(value, conversation\)/);
   assert.match(app, /isWhatsAppConversation\(conversation\) \? whatsAppPlainText\(text\) : text/);
   assert.match(app, /function templateMessagePresentation\(message, value\)/);
@@ -426,6 +431,7 @@ test("chat renders WhatsApp formatting and template actions without unsafe HTML"
   assert.match(app, /action\.rel = "noopener noreferrer"/);
   assert.match(app, /action\.setAttribute\("aria-disabled", "true"\)/);
   assert.match(styles, /a\.message-template-action\.is-link/);
+  assert.match(styles, /\.message-text-link\s*\{/);
   assert.match(app, /function whatsAppPlainText\(value\)/);
   assert.match(app, /function conversationPreviewText\(value, messageType, conversation\)/);
   assert.match(app, /const isTemplate = String\(messageType \|\| ""\)[\s\S]*?=== "template"/);
@@ -437,7 +443,7 @@ test("chat renders WhatsApp formatting and template actions without unsafe HTML"
   assert.match(app, /body: channelPlainText\(message\.text, conversation\)/);
   assert.match(app, /conversation\.lastMessageType = "template"/);
   assert.match(app, /conversation\.lastMessageType = String\(message\.messageType \|\| "text"\)/);
-  const messageRenderer = app.slice(app.indexOf("function appendWhatsAppFormattedText"), app.indexOf("function messageThreadNearBottom"));
+  const messageRenderer = app.slice(app.indexOf("function appendTextWithLinks"), app.indexOf("function messageThreadNearBottom"));
   assert.doesNotMatch(messageRenderer, /innerHTML|insertAdjacentHTML/);
   assert.match(styles, /\.message-template-actions\s*\{/);
   assert.match(styles, /\.message-template-action\s*\{/);
@@ -757,7 +763,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261128-automation-select-all/);
+  assert.match(html, /app\.js\?v=20261128-message-links/);
   assert.doesNotMatch(html, /id="contactLoadMore"|id="contactLoadMoreButton"|id="contactPageSize"/);
   assert.doesNotMatch(html, /eyebrow">Audience<|>One person record with one ID for each messaging platform/);
   assert.match(styles, /\.contacts-heading h2/);
@@ -1117,7 +1123,7 @@ test("new inbound messages below the viewport are counted on a jump-to-latest co
 
 test("attachment-only conversation previews use a human media type", () => {
   const start = app.indexOf("function attachmentPreviewLabel");
-  const end = app.indexOf("function appendWhatsAppFormattedText", start);
+  const end = app.indexOf("function safeMessageHttpUrl", start);
   const helpers = Function(`${app.slice(start, end)}\nreturn { attachmentPreviewLabel, conversationMessagePreview };`)();
   assert.equal(helpers.conversationMessagePreview({ messageType: "image", attachment: { type: "image" } }), "Photo");
   assert.equal(helpers.conversationMessagePreview({ messageType: "document", attachment: { mimeType: "application/pdf" } }), "Document");
@@ -1136,8 +1142,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261128-automation-select-all/);
-  assert.match(html, /assets\/styles\.css\?v=20261128-automation-select-all/);
+  assert.match(html, /assets\/app\.js\?v=20261128-message-links/);
+  assert.match(html, /assets\/styles\.css\?v=20261128-message-links/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
