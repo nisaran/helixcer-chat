@@ -6726,8 +6726,8 @@
       headingMerge.setAttribute("aria-pressed", String(state.contactSelectMode));
       const selectedCount = state.selectedContactIds.size;
       headingMerge.textContent = state.contactSelectMode && selectedCount >= 2
-        ? `Merge (${selectedCount})`
-        : "Merge";
+        ? `Merge Contacts (${selectedCount})`
+        : "Merge Contacts";
     }
     if (!bar) return;
     bar.hidden = !state.contactSelectMode || !canSelect;

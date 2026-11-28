@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261128-contacts-merge">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261128-merge-contacts-label">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261128-contacts-merge" defer></script>
+  <script src="./assets/app.js?v=20261128-merge-contacts-label" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -441,7 +441,7 @@
         <div class="route-heading contacts-heading">
           <div><h2 id="contactsTitle">Contacts</h2></div>
           <div class="route-heading-actions">
-            <button class="secondary-button" type="button" data-action="merge-contacts" data-permission="contacts.edit" id="contactMergeHeading">Merge</button>
+            <button class="secondary-button" type="button" data-action="merge-contacts" data-permission="contacts.edit" id="contactMergeHeading">Merge Contacts</button>
             <button class="secondary-button" type="button" data-action="export-contacts">Export contacts</button>
             <button class="primary-button" type="button" data-action="new-contact" data-permission="contacts.create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add contact</button>
           </div>
@@ -480,7 +480,7 @@
               <label class="bulk-select-all"><input type="checkbox" id="contactSelectAll"><span>Select all</span></label>
               <span class="subtle" id="contactSelectedCount">0 selected</span>
               <div class="bulk-action-buttons">
-                <button class="secondary-button compact-button" type="button" data-action="bulk-merge-contacts" id="contactBulkMerge" data-permission="contacts.edit">Merge</button>
+                <button class="secondary-button compact-button" type="button" data-action="bulk-merge-contacts" id="contactBulkMerge" data-permission="contacts.edit">Merge Contacts</button>
                 <button class="danger-button compact-button" type="button" data-action="bulk-delete-contacts" id="contactBulkDelete" data-permission="contacts.delete">Delete</button>
               </div>
             </div>
