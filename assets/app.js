@@ -6722,6 +6722,12 @@
     if (headingMerge) {
       headingMerge.hidden = !hasPermission("contacts.edit");
       headingMerge.disabled = state.bulkActionBusy;
+      headingMerge.classList.toggle("is-active", state.contactSelectMode);
+      headingMerge.setAttribute("aria-pressed", String(state.contactSelectMode));
+      const selectedCount = state.selectedContactIds.size;
+      headingMerge.textContent = state.contactSelectMode && selectedCount >= 2
+        ? `Merge (${selectedCount})`
+        : "Merge";
     }
     if (!bar) return;
     bar.hidden = !state.contactSelectMode || !canSelect;
@@ -17714,10 +17720,15 @@
   }
 
   async function beginContactMergeFlow() {
-    if (!hasPermission("contacts.edit") || state.bulkActionBusy) return;
+    if (!hasPermission("contacts.edit")) {
+      showToast("Merge unavailable", "You need permission to edit contacts.", true);
+      return;
+    }
+    if (state.bulkActionBusy) return;
     if (!state.contactSelectMode) {
       setContactSelectMode(true);
-      showToast("Select contacts", "Select 2 or more contacts, then choose Merge again.");
+      showToast("Select contacts to merge", "Tick 2 or more contacts, then click Merge again.");
+      $("contactSelectToggle")?.focus();
       return;
     }
     await bulkMergeContacts();

@@ -1211,6 +1211,11 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .contact-platform-add .compact-button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; white-space: nowrap; }
 .contact-platform-add .compact-button svg { width: 14px; height: 14px; }
 .route-heading-actions { display: flex; align-items: center; gap: 8px; }
+#contactMergeHeading.is-active {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  background: color-mix(in srgb, var(--brand) 8%, #fff);
+  color: var(--brand);
+}
 .contact-platform-id-list { display: grid; gap: 8px; }
 .contact-platform-id-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; align-items: center; gap: 9px; border: 1px solid var(--line); border-radius: 12px; background: #fafbf9; padding: 9px; }
 .contact-platform-id-field { min-width: 0; }
