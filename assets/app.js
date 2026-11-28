@@ -6708,6 +6708,27 @@
     return hasPermission("contacts.edit") || hasPermission("contacts.delete");
   }
 
+  function contactSelectAllState(contacts = state.contacts) {
+    const visibleIds = visibleContactIds(contacts);
+    const selectedVisible = visibleIds.filter((id) => state.selectedContactIds.has(id));
+    const selectedCount = state.selectedContactIds.size;
+    const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
+    return { visibleIds, selectedVisible, selectedCount, allSelected };
+  }
+
+  function syncContactSelectAllCheckbox(contacts = state.contacts) {
+    const selectAll = $("contactSelectAll");
+    if (!selectAll || !state.contactSelectMode) return;
+    const { visibleIds, selectedVisible, allSelected } = contactSelectAllState(contacts);
+    selectAll.disabled = state.bulkActionBusy || !visibleIds.length;
+    selectAll.checked = allSelected;
+    selectAll.indeterminate = false;
+    selectAll.setAttribute("aria-checked", allSelected ? "true" : selectedVisible.length ? "mixed" : "false");
+    const selectAllLabel = selectAll.closest("label");
+    const copy = selectAllLabel?.querySelector("span");
+    if (copy) copy.textContent = allSelected ? "Clear all" : "Select all";
+  }
+
   function renderContactBulkBar(contacts = state.contacts) {
     const bar = $("contactBulkBar");
     const toggle = $("contactSelectToggle");
@@ -6735,24 +6756,8 @@
     if (!bar) return;
     bar.hidden = !state.contactSelectMode || !canSelect;
     if (!state.contactSelectMode) return;
-    const visibleIds = visibleContactIds(contacts);
-    const selectedVisible = visibleIds.filter((id) => state.selectedContactIds.has(id));
-    const selectedCount = state.selectedContactIds.size;
-    const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
-    if (selectAll) {
-      // Keep the control enabled whenever rows exist. Indeterminate-looking
-      // native checkboxes can feel "disabled"; click handling selects/clears
-      // from selection state instead of trusting the toggled checked value.
-      selectAll.disabled = state.bulkActionBusy || !visibleIds.length;
-      selectAll.checked = allSelected;
-      selectAll.indeterminate = false;
-      selectAll.setAttribute("aria-checked", allSelected ? "true" : selectedVisible.length ? "mixed" : "false");
-    }
-    const selectAllLabel = selectAll?.closest("label");
-    if (selectAllLabel) {
-      const copy = selectAllLabel.querySelector("span");
-      if (copy) copy.textContent = allSelected ? "Clear all" : "Select all";
-    }
+    const { selectedCount } = contactSelectAllState(contacts);
+    syncContactSelectAllCheckbox(contacts);
     if (countNode) countNode.textContent = selectedCount === 1 ? "1 selected" : `${selectedCount} selected`;
     if (mergeButton) {
       mergeButton.hidden = !hasPermission("contacts.edit");
@@ -6762,6 +6767,30 @@
       deleteButton.hidden = !hasPermission("contacts.delete");
       deleteButton.disabled = state.bulkActionBusy || !selectedCount;
     }
+  }
+
+  function updateContactSelectionUI(contacts = state.contacts) {
+    renderContactBulkBar(contacts);
+    if (!state.contactSelectMode) return;
+    const tbody = $("contactTableBody");
+    if (!tbody) return;
+    for (const row of tbody.querySelectorAll("tr[data-contact-id]")) {
+      const contactId = row.dataset.contactId;
+      const checked = state.selectedContactIds.has(contactId);
+      row.classList.toggle("is-checked", checked);
+      const check = row.querySelector(".contact-row-check");
+      if (check) check.checked = checked;
+      const name = row.querySelector(".contact-cell strong")?.textContent || "contact";
+      row.setAttribute("aria-label", `${checked ? "Deselect" : "Select"} ${name}`);
+    }
+    // Native checkbox clicks can undo checked after our handler; re-assert once.
+    const allSelected = contactSelectAllState(contacts).allSelected;
+    requestAnimationFrame(() => {
+      const selectAll = $("contactSelectAll");
+      if (!selectAll || !state.contactSelectMode) return;
+      selectAll.checked = allSelected;
+      selectAll.indeterminate = false;
+    });
   }
 
   function setContactSelectMode(enabled) {
@@ -6784,7 +6813,7 @@
     if (shouldSelect) next.add(contactId);
     else next.delete(contactId);
     state.selectedContactIds = next;
-    renderContacts();
+    updateContactSelectionUI();
   }
 
   function setContactSelectAll(checked) {
@@ -6794,7 +6823,7 @@
       else next.delete(id);
     });
     state.selectedContactIds = next;
-    renderContacts();
+    updateContactSelectionUI();
   }
 
   function toggleContactSelectAll() {
@@ -6802,7 +6831,17 @@
     const visibleIds = visibleContactIds();
     if (!visibleIds.length) return;
     const allSelected = visibleIds.every((id) => state.selectedContactIds.has(id));
-    setContactSelectAll(!allSelected);
+    const nextChecked = !allSelected;
+    const selectAll = $("contactSelectAll");
+    // Paint the intended master-checkbox state immediately, before row updates.
+    if (selectAll) {
+      selectAll.checked = nextChecked;
+      selectAll.indeterminate = false;
+      selectAll.setAttribute("aria-checked", nextChecked ? "true" : "false");
+      const copy = selectAll.closest("label")?.querySelector("span");
+      if (copy) copy.textContent = nextChecked ? "Clear all" : "Select all";
+    }
+    setContactSelectAll(nextChecked);
   }
 
   function contactListFiltersActive() {
@@ -18692,8 +18731,14 @@
       toggleInboxSelectAll();
     });
     $("contactSelectAll")?.addEventListener("click", (event) => {
+      // Keep this a controlled checkbox: ignore the native toggle and drive
+      // checked state from selection so the mark does not lag or flicker.
       event.preventDefault();
       toggleContactSelectAll();
+    });
+    $("contactSelectAll")?.addEventListener("change", (event) => {
+      event.preventDefault();
+      syncContactSelectAllCheckbox();
     });
     $("conversationList").addEventListener("scroll", () => {
       // Resume auto-load after a tab-focus pause once the user scrolls again.
