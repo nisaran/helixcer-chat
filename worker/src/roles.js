@@ -398,6 +398,35 @@ export async function createWorkspaceRole(env, principal, payload = {}) {
   return { ok: true, item: roleView(row) };
 }
 
+export async function revokeSessionsForWorkspaceRole(env, workspaceId, roleKey, revokedAt = new Date().toISOString()) {
+  const workspace = String(workspaceId || '').trim();
+  const key = String(roleKey || '').trim();
+  if (!workspace || !key) {
+    return { signedOutCount: 0, membershipIds: [] };
+  }
+  const members = await env.DB.prepare(`SELECT membership_id, user_id FROM memberships
+    WHERE workspace_id=?1 AND role=?2 AND status='active'`)
+    .bind(workspace, key).all();
+  const membershipIds = (members.results || []).map((row) => String(row.membership_id || '')).filter(Boolean);
+  if (!membershipIds.length) {
+    return { signedOutCount: 0, membershipIds: [] };
+  }
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM mobile_push_devices WHERE session_id IN (
+      SELECT s.session_id FROM sessions s
+      INNER JOIN memberships m ON m.user_id=s.user_id AND m.workspace_id=s.workspace_id
+      WHERE s.workspace_id=?1 AND s.revoked_at IS NULL AND m.role=?2 AND m.status='active'
+    )`).bind(workspace, key),
+    env.DB.prepare(`UPDATE sessions SET revoked_at=?3
+      WHERE workspace_id=?1 AND revoked_at IS NULL
+        AND user_id IN (
+          SELECT user_id FROM memberships
+          WHERE workspace_id=?1 AND role=?2 AND status='active'
+        )`).bind(workspace, key, revokedAt)
+  ]);
+  return { signedOutCount: membershipIds.length, membershipIds };
+}
+
 export async function updateWorkspaceRole(env, principal, roleKey, payload = {}) {
   requirePermission(principal, 'roles.manage');
   const workspaceId = principal.workspace.workspaceId;
@@ -411,17 +440,25 @@ export async function updateWorkspaceRole(env, principal, roleKey, payload = {})
   }
   const name = payload.name === undefined ? row.name : cleanRoleName(payload.name);
   const description = payload.description === undefined ? (row.description || '') : cleanRoleDescription(payload.description);
+  const previousPermissions = normalizePermissions(JSON.parse(row.permissions_json || '{}'), key);
   const permissions = payload.permissions === undefined
-    ? normalizePermissions(JSON.parse(row.permissions_json || '{}'), key)
+    ? previousPermissions
     : normalizePermissions(payload.permissions, key);
+  const permissionsChanged = JSON.stringify(previousPermissions) !== JSON.stringify(permissions);
   const now = new Date().toISOString();
   await env.DB.prepare(`UPDATE workspace_roles SET name=?3,description=?4,permissions_json=?5,updated_at=?6
     WHERE workspace_id=?1 AND role_key=?2`)
     .bind(workspaceId, key, name, description, JSON.stringify(permissions), now).run();
+  const signedOut = permissionsChanged
+    ? await revokeSessionsForWorkspaceRole(env, workspaceId, key, now)
+    : { signedOutCount: 0, membershipIds: [] };
   const memberCount = await env.DB.prepare(`SELECT COUNT(*) AS count FROM memberships
     WHERE workspace_id=?1 AND role=?2`).bind(workspaceId, key).first();
   return {
     ok: true,
+    permissionsChanged,
+    signedOutCount: signedOut.signedOutCount,
+    membershipIds: signedOut.membershipIds,
     item: roleView({
       ...row,
       name,

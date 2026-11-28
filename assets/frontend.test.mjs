@@ -763,12 +763,13 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261128-roles-toggle/);
+  assert.match(html, /app\.js\?v=20261128-role-signout/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
   assert.match(app, /function syncRolePermissionControls\(/);
   assert.match(app, /Update cascaded fields in place/);
+  assert.match(app, /members with this role were signed out/);
   assert.match(styles, /\.roles-route\.content-route\s*\{/);
   assert.match(styles, /\.switch-control\s*\{[^}]*position:\s*relative/i);
   assert.doesNotMatch(html, /id="contactLoadMore"|id="contactLoadMoreButton"|id="contactPageSize"/);
@@ -1149,8 +1150,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261128-roles-toggle/);
-  assert.match(html, /assets\/styles\.css\?v=20261128-roles-toggle/);
+  assert.match(html, /assets\/app\.js\?v=20261128-role-signout/);
+  assert.match(html, /assets\/styles\.css\?v=20261128-role-signout/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
