@@ -384,7 +384,10 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(html, /id="templateDialog"/);
   assert.match(html, /id="paymentDialog"/);
   assert.match(html, /id="paymentButton"/);
+  assert.match(html, /id="composerMoreMenu"[^>]*role="menu"/);
+  assert.match(html, /data-action="toggle-composer-more"/);
   assert.match(html, /data-action="open-payment"/);
+  assert.match(html, /class="composer-more-item-icon payment-icon"/);
   assert.match(app, /openPaymentDialog/);
   assert.match(app, /sendCurrentPaymentRequest/);
   assert.match(app, /getPaymentConfigurations|\/payment-configurations/);
@@ -698,7 +701,12 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(instagramLogo, /stroke-width="2\.35"/);
   assert.match(instagramLogo, /instagram-gradient/);
   assert.match(styles, /\.composer-route-menu\s*\{/);
-  assert.match(styles, /\.template-button\s*\{[^}]*height:\s*34px;[^}]*min-height:\s*34px/);
+  assert.match(styles, /\.template-button\s*\{[^}]*border-radius:\s*50%;[^}]*background:\s*#177a55/);
+  assert.match(html, /class="composer-icon template-button"[^>]*>T</);
+  assert.match(styles, /\.composer-more-menu\s*\{/);
+  assert.match(styles, /\.composer-more-item-icon\.payment-icon\s*\{/);
+  assert.match(app, /function toggleComposerMoreMenu/);
+  assert.match(app, /"toggle-composer-more": \(\) => toggleComposerMoreMenu\(\)/);
   assert.match(styles, /\.composer-route-button\s*\{[^}]*height:\s*34px/);
   assert.match(app, /function unifiedConversations\(\)/);
   assert.match(app, /const key = conversation\.contactId \|\| `conversation:/);
@@ -772,7 +780,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261129-chat-notes/);
+  assert.match(html, /app\.js\?v=20261129-composer-more/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);

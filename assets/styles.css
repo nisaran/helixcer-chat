@@ -1120,10 +1120,93 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
   background: #f2f4f1;
   outline: 0;
 }
-.template-button { height: 34px; min-height: 34px; border: 1px solid #cce2d7; border-radius: 10px; background: #eff9f4; color: var(--green); padding: 0 10px; font-size: 10px; font-weight: 800; }
-.template-button:hover { border-color: #9fcbb6; background: #e4f5ec; }
-.payment-button { border-color: #d7e3f4; background: #eef4fc; color: #1d4f91; }
-.payment-button:hover { border-color: #b7cbe6; background: #e3eefb; }
+.template-button {
+  width: 31px;
+  height: 31px;
+  min-height: 31px;
+  border: 0;
+  border-radius: 50%;
+  background: #177a55;
+  color: #fff;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 1;
+}
+.template-button:hover {
+  background: #126447;
+  color: #fff;
+}
+.template-button:disabled {
+  opacity: .42;
+}
+.composer-more-wrap { position: relative; flex: 0 0 auto; }
+.composer-more-button svg { width: 18px; height: 18px; }
+.composer-more-menu {
+  position: absolute;
+  z-index: 56;
+  left: 0;
+  bottom: calc(100% + 8px);
+  display: grid;
+  gap: 2px;
+  min-width: 168px;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 28px));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 16px 44px rgba(20,29,26,.2);
+  padding: 6px;
+}
+.composer-more-menu[hidden] { display: none; }
+.composer-more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  padding: 8px 9px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.composer-more-item:hover,
+.composer-more-item:focus-visible {
+  background: #f2f4f1;
+  outline: 0;
+}
+.composer-more-item:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+.composer-more-item-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+.composer-more-item-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.composer-more-item-icon.payment-icon {
+  background: #eef4fc;
+  color: #1d4f91;
+}
+.composer-more-item-icon.payment-icon svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .attachment-status { border-top: 1px solid #edf0ed; color: var(--green); margin-top: 7px; padding: 8px 2px 1px; font-size: 10px; font-weight: 650; overflow-wrap: anywhere; }
 .attachment-status.is-error { color: #a33d2b; }
 .composer.is-window-closed .composer-box,
