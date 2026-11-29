@@ -59,6 +59,13 @@
     pendingAttachments: new Map(),
     templatesByConversation: new Map(),
     templateConversationId: null,
+    paymentAutoBodyText: "",
+    paymentChannelSettings: null,
+    paymentChannelSettingsChannelId: "",
+    paymentChannelSettingsLoading: false,
+    paymentChannelSettingsError: "",
+    paymentChannelConfigurations: [],
+    paymentChannelConfigurationsChannelId: "",
     whatsappTemplates: [],
     whatsappTemplateErrors: [],
     whatsappTemplateTruncatedChannels: [],
@@ -531,8 +538,8 @@
         { apiKeyId: "demo-api-key", name: "Order notifications", keyPrefix: "hxc_live_demo…", scopes: ["whatsapp:template:send", "messages:read", "contacts:write"], status: "active", createdAt: ago(1440), lastUsedAt: ago(8), expiresAt: "" },
       ],
       channels: [
-        { channelId: "wa-sales", name: "Sales WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012345", phoneNumberId: "123456789012346" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(120), webhookVerifiedAt: ago(118), lastWebhookAt: ago(3), verifiedName: "Helixcer Sales", verifiedPhoneNumber: "+91 98765 43210" } },
-        { channelId: "wa-service", name: "Service WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012347", phoneNumberId: "123456789012348" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(95), webhookVerifiedAt: ago(94), lastWebhookAt: ago(11), verifiedName: "Helixcer Service", verifiedPhoneNumber: "+91 91234 56780" } },
+        { channelId: "wa-sales", name: "Sales WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012345", phoneNumberId: "123456789012346", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", messageTemplate: "Hi {{contact.name}}, please pay {{payment.total_inr}} for {{payment.item_name}}. Order {{payment.order_id}}.", defaultProductId: "service_charge", products: [{ id: "service_charge", label: "Service Charge", amount: "100.00", quantity: 1, tax: "0.00" }, { id: "consultation", label: "Consultation", amount: "250.00", quantity: 1, tax: "18.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(120), webhookVerifiedAt: ago(118), lastWebhookAt: ago(3), verifiedName: "Helixcer Sales", verifiedPhoneNumber: "+91 98765 43210" } },
+        { channelId: "wa-service", name: "Service WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012347", phoneNumberId: "123456789012348", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", messageTemplate: "Please pay {{payment.total_inr}} for {{payment.item_name}}.", defaultProductId: "repair", products: [{ id: "repair", label: "Repair Service", amount: "420.00", quantity: 1, tax: "0.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(95), webhookVerifiedAt: ago(94), lastWebhookAt: ago(11), verifiedName: "Helixcer Service", verifiedPhoneNumber: "+91 91234 56780" } },
         { channelId: "telegram-support", name: "Support Bot", connectorType: "telegram", enabled: true, health: "connected", config: {}, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(160), webhookVerifiedAt: ago(158), lastWebhookAt: ago(18), verifiedName: "helixcer_support_bot" } },
         { channelId: "instagram-main", name: "Helixcer Instagram", connectorType: "instagram", enabled: true, health: "connected", config: { instagramAccountId: "17841400000000000", appId: "123456789012345", username: "helixcer", authMode: "unified_login" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(200), webhookVerifiedAt: ago(198), subscribedAppsAt: ago(198), lastWebhookAt: ago(57), verifiedName: "helixcer", verifiedUsername: "helixcer", verifiedProviderId: "17841400000000000", authMode: "unified_login", callbackPath: "/webhooks/instagram-app" } },
         { channelId: "messenger-main", name: "Helixcer Messenger", connectorType: "facebook_messenger", enabled: true, health: "connected", config: { pageId: "109876543210987", appId: "123456789012345", pageName: "Helixcer", apiVersion: "v26.0" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(190), webhookVerifiedAt: ago(188), lastWebhookAt: ago(42), verifiedName: "Helixcer" } },
@@ -1307,6 +1314,59 @@
       };
       this.data.whatsappTemplateMappings.push(item);
       return { item, sources: (await this.getWhatsAppTemplateMappings()).sources };
+    }
+
+    async getWhatsAppPaymentSettings(channelId) {
+      await smallDelay(80);
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      return {
+        channelId,
+        item: clone(channel.config?.paymentSettings || {
+          channelId,
+          defaultConfigurationName: "",
+          messageTemplate: "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+          defaultProductId: "",
+          products: [],
+        }),
+      };
+    }
+
+    async updateWhatsAppPaymentSettings(payload) {
+      await smallDelay(120);
+      const channelId = String(payload?.channelId || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      channel.config ||= {};
+      channel.config.paymentSettings = clone({
+        channelId,
+        defaultConfigurationName: String(payload?.defaultConfigurationName || "").trim(),
+        messageTemplate: String(payload?.messageTemplate || "").trim() || "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+        defaultProductId: String(payload?.defaultProductId || "").trim(),
+        products: asItems(payload?.products).map((item, index) => ({
+          id: String(item?.id || `product_${index + 1}`),
+          label: String(item?.label || "").trim(),
+          amount: String(item?.amount || "0.00").trim(),
+          quantity: Number(item?.quantity) || 1,
+          tax: String(item?.tax || "0.00").trim(),
+        })),
+      });
+      return { ok: true, channelId, item: clone(channel.config.paymentSettings) };
+    }
+
+    async listWhatsAppPaymentConfigurations(channelId) {
+      await smallDelay(80);
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      return {
+        channelId,
+        items: [
+          { configurationName: "Federal_3250_UPI", providerType: "upi_vpa", providerName: "upi_vpa", status: "Active", merchantVpa: "helixcer1@fbl" },
+          { configurationName: "Razorpay", providerType: "razorpay", providerName: "razorpay", status: "Needs_Testing", merchantVpa: "" },
+        ].filter((item) => item.status === "Active"),
+        allCount: 2,
+        activeCount: 1,
+      };
     }
 
     async getWhatsAppTemplates() {
@@ -2236,6 +2296,29 @@
           method: "PUT",
           body: JSON.stringify(payload),
         });
+    }
+
+    getWhatsAppPaymentSettings(channelId) {
+      const query = new URLSearchParams({ channelId: String(channelId || "") });
+      return this.isDemo
+        ? this.demo.getWhatsAppPaymentSettings(channelId)
+        : this.request(`/api/channel-data/whatsapp-payments?${query}`);
+    }
+
+    updateWhatsAppPaymentSettings(payload) {
+      return this.isDemo
+        ? this.demo.updateWhatsAppPaymentSettings(payload)
+        : this.request("/api/channel-data/whatsapp-payments", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
+    listWhatsAppPaymentConfigurations(channelId) {
+      const query = new URLSearchParams({ channelId: String(channelId || "") });
+      return this.isDemo
+        ? this.demo.listWhatsAppPaymentConfigurations(channelId)
+        : this.request(`/api/channel-data/whatsapp-payments/configurations?${query}`);
     }
 
     importChat(payload, { signal } = {}) {
@@ -3257,7 +3340,7 @@
     document.querySelectorAll("[data-owner-only]").forEach((node) => { node.hidden = !isOwner(); node.disabled = !isOwner(); });
     if ($("channelNavGroup")) $("channelNavGroup").hidden = !hasAnyChannelPermission();
     if ($("channelDataNavToggle")) {
-      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.import"));
+      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.manage") || hasPermission("channels.import"));
     }
     setWorkspaceFormBusy(state.workspaceProfileLoading);
     if (state.automationSettingsLoaded) setAutomationFormBusy(state.automationSettingsLoading);
@@ -3267,6 +3350,7 @@
     if (!hasPermission("campaigns.view")) blockedRoutes.push("campaigns");
     if (!hasPermission("channels.manage")) blockedRoutes.push("channels");
     if (!hasPermission("channels.templates")) blockedRoutes.push("whatsapp-templates");
+    if (!hasPermission("channels.manage")) blockedRoutes.push("whatsapp-payments");
     if (!hasPermission("channels.import")) blockedRoutes.push("import-chat");
     if (!hasPermission("developer.manage")) blockedRoutes.push("developer");
     if (!hasPermission("team.manage")) blockedRoutes.push("team");
@@ -11863,6 +11947,337 @@
     if ($("templateDialog").open) $("templateDialog").close();
   }
 
+  const PAYMENT_MESSAGE_VARIABLES = [
+    { token: "{{contact.name}}", label: "Contact name" },
+    { token: "{{contact.first_name}}", label: "Contact first name" },
+    { token: "{{contact.company}}", label: "Company" },
+    { token: "{{contact.phone}}", label: "Phone" },
+    { token: "{{payment.order_id}}", label: "Order ID" },
+    { token: "{{payment.item_name}}", label: "Product / service" },
+    { token: "{{payment.amount_inr}}", label: "Unit amount" },
+    { token: "{{payment.quantity}}", label: "Quantity" },
+    { token: "{{payment.tax_inr}}", label: "Tax" },
+    { token: "{{payment.total_inr}}", label: "Total" },
+  ];
+
+  function defaultWhatsAppPaymentSettings(channelId = "") {
+    return {
+      channelId,
+      defaultConfigurationName: "",
+      messageTemplate: "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+      defaultProductId: "",
+      products: [],
+    };
+  }
+
+  function normalizePaymentProduct(raw = {}, index = 0) {
+    return {
+      id: String(raw?.id || `product_${index + 1}`).trim() || `product_${index + 1}`,
+      label: String(raw?.label || "").trim(),
+      amount: String(raw?.amount ?? "").trim() || "0.00",
+      quantity: Math.max(1, Math.min(100, Number(raw?.quantity) || 1)),
+      tax: String(raw?.tax ?? "0").trim() || "0",
+    };
+  }
+
+  function normalizeWhatsAppPaymentSettings(raw = {}, channelId = "") {
+    const base = defaultWhatsAppPaymentSettings(channelId);
+    const products = asItems(raw?.products).map(normalizePaymentProduct).filter((item) => item.label);
+    const defaultProductId = String(raw?.defaultProductId || "").trim();
+    return {
+      channelId: String(raw?.channelId || channelId || ""),
+      defaultConfigurationName: String(raw?.defaultConfigurationName || "").trim(),
+      messageTemplate: String(raw?.messageTemplate || "").trim() || base.messageTemplate,
+      defaultProductId: products.some((item) => item.id === defaultProductId) ? defaultProductId : (products[0]?.id || ""),
+      products,
+    };
+  }
+
+  function whatsappPaymentChannels() {
+    return state.channels
+      .filter((channel) => channel.connectorType === "whatsapp_cloud")
+      .slice()
+      .sort((left, right) => String(left.name || "").localeCompare(String(right.name || ""), undefined, { sensitivity: "base" }));
+  }
+
+  function renderWhatsAppPaymentVariableList() {
+    const host = $("whatsappPaymentVariableList");
+    if (!host) return;
+    host.replaceChildren();
+    PAYMENT_MESSAGE_VARIABLES.forEach((entry) => {
+      const chip = element("button", "whatsapp-payment-variable-chip", entry.token);
+      chip.type = "button";
+      chip.title = entry.label;
+      chip.dataset.action = "insert-payment-variable";
+      chip.dataset.variableToken = entry.token;
+      host.append(chip);
+    });
+  }
+
+  function activeWhatsAppPaymentSettings() {
+    return normalizeWhatsAppPaymentSettings(state.paymentChannelSettings || {}, state.paymentChannelSettingsChannelId || "");
+  }
+
+  function renderWhatsAppPaymentProductList() {
+    const host = $("whatsappPaymentProductList");
+    const settings = activeWhatsAppPaymentSettings();
+    if (!host) return;
+    host.replaceChildren();
+    if (!settings.products.length) {
+      const empty = element("div", "template-library-empty");
+      empty.append(
+        element("strong", "", "No products or services yet"),
+        element("span", "", "Add at least one product or service so agents can choose it from the payment request form.")
+      );
+      host.append(empty);
+      return;
+    }
+    settings.products.forEach((product, index) => {
+      const card = element("div", "whatsapp-payment-product-card");
+      card.dataset.productId = product.id;
+      const grid = element("div", "whatsapp-payment-product-grid");
+      const fields = [
+        ["Product / service", "label", "text", product.label],
+        ["Amount", "amount", "text", product.amount],
+        ["Qty", "quantity", "number", String(product.quantity || 1)],
+        ["Tax", "tax", "text", product.tax],
+      ];
+      fields.forEach(([label, key, type, value]) => {
+        const field = element("label", "field-label");
+        field.append(label);
+        const input = document.createElement("input");
+        input.className = "text-field";
+        input.type = type;
+        input.value = value;
+        if (type === "number") {
+          input.min = "1";
+          input.max = "100";
+          input.step = "1";
+        } else {
+          input.inputMode = "decimal";
+        }
+        input.dataset.paymentProductField = key;
+        field.append(input);
+        grid.append(field);
+      });
+      const defaultField = element("label", "whatsapp-payment-radio");
+      const defaultInput = document.createElement("input");
+      defaultInput.type = "radio";
+      defaultInput.name = "whatsappPaymentDefaultProduct";
+      defaultInput.value = product.id;
+      defaultInput.checked = settings.defaultProductId === product.id;
+      defaultField.append(defaultInput, document.createTextNode("Default"));
+      const actions = element("div", "whatsapp-payment-product-card-actions");
+      const remove = element("button", "secondary-button", "Remove");
+      remove.type = "button";
+      remove.dataset.action = "remove-payment-product";
+      remove.dataset.productId = product.id;
+      remove.disabled = settings.products.length <= 1 && index === 0;
+      actions.append(remove);
+      grid.append(defaultField, actions);
+      card.append(grid);
+      host.append(card);
+    });
+  }
+
+  function renderWhatsAppPaymentConfigurationSelect() {
+    const select = $("whatsappPaymentConfigSelect");
+    const settings = activeWhatsAppPaymentSettings();
+    if (!select) return;
+    select.replaceChildren();
+    const items = asItems(state.paymentChannelConfigurations);
+    if (!items.length) {
+      select.append(new Option("No Active payment configurations", ""));
+      select.disabled = true;
+      return;
+    }
+    select.append(new Option("Select a payment configuration…", ""));
+    items.forEach((item) => {
+      const label = item.providerType || item.providerName
+        ? `${item.configurationName} · ${item.providerType || item.providerName}`
+        : item.configurationName;
+      select.append(new Option(label, item.configurationName));
+    });
+    select.disabled = false;
+    select.value = settings.defaultConfigurationName && items.some((item) => item.configurationName === settings.defaultConfigurationName)
+      ? settings.defaultConfigurationName
+      : "";
+  }
+
+  function setWhatsAppPaymentStatus(message, isError = false) {
+    const status = $("whatsappPaymentStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("is-error", Boolean(isError));
+  }
+
+  async function loadWhatsAppPaymentConfigurationsForChannel(channelId) {
+    if (!channelId) {
+      state.paymentChannelConfigurations = [];
+      state.paymentChannelConfigurationsChannelId = "";
+      renderWhatsAppPaymentConfigurationSelect();
+      return;
+    }
+    try {
+      const result = await state.api.listWhatsAppPaymentConfigurations(channelId);
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelConfigurations = asItems(result?.items);
+      state.paymentChannelConfigurationsChannelId = channelId;
+      renderWhatsAppPaymentConfigurationSelect();
+      setWhatsAppPaymentStatus(
+        state.paymentChannelConfigurations.length
+          ? `${state.paymentChannelConfigurations.length} Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} available for this channel.`
+          : "No Active payment configurations found for this channel. Activate one in WhatsApp Manager first."
+      );
+    } catch (error) {
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelConfigurations = [];
+      state.paymentChannelConfigurationsChannelId = channelId;
+      renderWhatsAppPaymentConfigurationSelect();
+      setWhatsAppPaymentStatus(`Payment configurations could not be loaded: ${error.message}`, true);
+    }
+  }
+
+  function populateWhatsAppPaymentChannelSelect(selectedChannelId = "") {
+    const select = $("whatsappPaymentChannelSelect");
+    if (!select) return;
+    const channels = whatsappPaymentChannels();
+    select.replaceChildren(new Option("Select a channel…", ""));
+    channels.forEach((channel) => select.append(new Option(channel.name, channel.channelId)));
+    select.value = selectedChannelId && channels.some((channel) => channel.channelId === selectedChannelId)
+      ? selectedChannelId
+      : (channels[0]?.channelId || "");
+  }
+
+  function fillWhatsAppPaymentForm(settings = activeWhatsAppPaymentSettings()) {
+    const messageField = $("whatsappPaymentMessageTemplate");
+    if (messageField) messageField.value = settings.messageTemplate || "Please pay {{payment.total_inr}} for {{payment.item_name}}.";
+    renderWhatsAppPaymentProductList();
+    renderWhatsAppPaymentConfigurationSelect();
+  }
+
+  async function loadWhatsAppPaymentSettings(channelId, { force = false } = {}) {
+    if (!channelId) {
+      state.paymentChannelSettings = defaultWhatsAppPaymentSettings("");
+      state.paymentChannelSettingsChannelId = "";
+      state.paymentChannelConfigurations = [];
+      populateWhatsAppPaymentChannelSelect("");
+      fillWhatsAppPaymentForm();
+      setWhatsAppPaymentStatus("Select a WhatsApp channel to load its payment setup.");
+      return;
+    }
+    if (!force && state.paymentChannelSettingsChannelId === channelId && state.paymentChannelSettings) {
+      populateWhatsAppPaymentChannelSelect(channelId);
+      fillWhatsAppPaymentForm(activeWhatsAppPaymentSettings());
+      loadWhatsAppPaymentConfigurationsForChannel(channelId).catch(() => {});
+      return;
+    }
+    state.paymentChannelSettingsChannelId = channelId;
+    setWhatsAppPaymentStatus("Loading payment setup…");
+    try {
+      const result = await state.api.getWhatsAppPaymentSettings(channelId);
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelSettings = normalizeWhatsAppPaymentSettings(result?.item || {}, channelId);
+      const channel = state.channels.find((item) => item.channelId === channelId);
+      if (channel) {
+        channel.config ||= {};
+        channel.config.paymentSettings = clone(state.paymentChannelSettings);
+      }
+      populateWhatsAppPaymentChannelSelect(channelId);
+      fillWhatsAppPaymentForm(state.paymentChannelSettings);
+      await loadWhatsAppPaymentConfigurationsForChannel(channelId);
+    } catch (error) {
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelSettings = defaultWhatsAppPaymentSettings(channelId);
+      populateWhatsAppPaymentChannelSelect(channelId);
+      fillWhatsAppPaymentForm(state.paymentChannelSettings);
+      setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+    }
+  }
+
+  function collectWhatsAppPaymentProductsFromDom() {
+    return [...document.querySelectorAll("#whatsappPaymentProductList .whatsapp-payment-product-card")].map((card, index) => ({
+      id: String(card.dataset.productId || `product_${index + 1}`),
+      label: String(card.querySelector('[data-payment-product-field="label"]')?.value || "").trim(),
+      amount: String(card.querySelector('[data-payment-product-field="amount"]')?.value || "").trim() || "0.00",
+      quantity: Number(card.querySelector('[data-payment-product-field="quantity"]')?.value || 1) || 1,
+      tax: String(card.querySelector('[data-payment-product-field="tax"]')?.value || "0").trim() || "0",
+    })).filter((item) => item.label);
+  }
+
+  function currentWhatsAppPaymentDefaultProductId() {
+    return document.querySelector('input[name="whatsappPaymentDefaultProduct"]:checked')?.value || "";
+  }
+
+  function addWhatsAppPaymentProduct() {
+    const settings = activeWhatsAppPaymentSettings();
+    settings.products.push(normalizePaymentProduct({
+      id: `product_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`,
+      label: "",
+      amount: "0.00",
+      quantity: 1,
+      tax: "0.00",
+    }, settings.products.length));
+    if (!settings.defaultProductId) settings.defaultProductId = settings.products[0]?.id || "";
+    state.paymentChannelSettings = settings;
+    renderWhatsAppPaymentProductList();
+  }
+
+  async function renderWhatsAppPaymentSettingsPage() {
+    renderWhatsAppPaymentVariableList();
+    const channels = whatsappPaymentChannels();
+    const channelId = state.paymentChannelSettingsChannelId || channels[0]?.channelId || "";
+    populateWhatsAppPaymentChannelSelect(channelId);
+    await loadWhatsAppPaymentSettings(channelId);
+  }
+
+  async function saveWhatsAppPaymentSettings() {
+    const channelId = String($("whatsappPaymentChannelSelect")?.value || "").trim();
+    if (!channelId) {
+      showToast("Choose a channel", "Select a WhatsApp channel before saving payment settings.", true);
+      return;
+    }
+    const products = collectWhatsAppPaymentProductsFromDom();
+    if (!products.length) {
+      showToast("Add a product or service", "Save at least one product or service for this WhatsApp channel.", true);
+      return;
+    }
+    const payload = {
+      channelId,
+      defaultConfigurationName: String($("whatsappPaymentConfigSelect")?.value || "").trim(),
+      messageTemplate: String($("whatsappPaymentMessageTemplate")?.value || "").trim() || "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+      defaultProductId: currentWhatsAppPaymentDefaultProductId() || products[0]?.id || "",
+      products,
+    };
+    const submit = $("whatsappPaymentSave");
+    const previous = submit?.textContent || "Save payment setup";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Saving…";
+    }
+    try {
+      const result = await state.api.updateWhatsAppPaymentSettings(payload);
+      state.paymentChannelSettings = normalizeWhatsAppPaymentSettings(result?.item || payload, channelId);
+      state.paymentChannelSettingsChannelId = channelId;
+      const channel = state.channels.find((item) => item.channelId === channelId);
+      if (channel) {
+        channel.config ||= {};
+        channel.config.paymentSettings = clone(state.paymentChannelSettings);
+      }
+      fillWhatsAppPaymentForm(state.paymentChannelSettings);
+      setWhatsAppPaymentStatus("Payment setup saved.");
+      showToast("Payment setup saved", "This WhatsApp channel now has saved payment defaults.");
+    } catch (error) {
+      setWhatsAppPaymentStatus(`Payment setup was not saved: ${error.message}`, true);
+      showToast("Payment setup was not saved", error.message, true);
+    } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = previous;
+      }
+    }
+  }
+
   function closePaymentDialog() {
     state.paymentConversationId = null;
     state.paymentConfigurations = [];
@@ -11879,6 +12294,89 @@
   function formatPaymentInr(rupees) {
     const value = Number(rupees) || 0;
     return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function paymentChannelSettingsForRoute(route = selectedComposerRoute(selectedConversation())) {
+    const channelId = String(route?.channelId || "").trim();
+    const channel = channelId ? channelFor(channelId) : null;
+    return normalizeWhatsAppPaymentSettings(channel?.config?.paymentSettings || {}, channelId);
+  }
+
+  function paymentProductCatalogue(route = selectedComposerRoute(selectedConversation())) {
+    return paymentChannelSettingsForRoute(route).products;
+  }
+
+  function paymentProductById(productId, route = selectedComposerRoute(selectedConversation())) {
+    return paymentProductCatalogue(route).find((item) => item.id === productId) || null;
+  }
+
+  function paymentTemplateContext(values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    const contact = conversation ? contactFor(conversation) : null;
+    const fullName = String(contact?.displayName || conversation?.subject || "").trim();
+    const firstName = fullName.split(/\s+/).filter(Boolean)[0] || fullName;
+    const phone = String(contact?.phone || contact?.channelProfileId || "").trim();
+    return {
+      "contact.name": fullName,
+      "contact.first_name": firstName,
+      "contact.company": String(contact?.company || "").trim(),
+      "contact.phone": phone,
+      "payment.order_id": String($("paymentOrderId")?.value || "").trim(),
+      "payment.item_name": values.itemName || "",
+      "payment.amount_inr": values.amount == null ? "" : formatPaymentInr(values.amount).replace(/^₹/, ""),
+      "payment.quantity": values.quantity == null ? "" : String(values.quantity),
+      "payment.tax_inr": values.tax == null ? "" : formatPaymentInr(values.tax).replace(/^₹/, ""),
+      "payment.total_inr": values.total == null ? "" : formatPaymentInr(values.total),
+      "channel.name": String(channelFor(route?.channelId || "").name || "").trim(),
+    };
+  }
+
+  function renderPaymentMessageTemplate(template, values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    const context = paymentTemplateContext(values, conversation, route);
+    return String(template || "").replace(/\{\{\s*([a-z0-9_.-]+)\s*\}\}/gi, (match, key) => {
+      const value = context[key];
+      return value !== undefined && value !== null && value !== "" ? String(value) : match;
+    });
+  }
+
+  function populatePaymentProductOptions(route = selectedComposerRoute(selectedConversation())) {
+    const select = $("paymentItemSelect");
+    if (!select) return;
+    const settings = paymentChannelSettingsForRoute(route);
+    const current = String(select.value || "").trim();
+    select.replaceChildren();
+    settings.products.forEach((product) => {
+      select.append(new Option(product.label, product.id));
+    });
+    select.append(new Option("Custom product / service", "custom"));
+    const defaultValue = settings.defaultProductId && settings.products.some((item) => item.id === settings.defaultProductId)
+      ? settings.defaultProductId
+      : (settings.products[0]?.id || "custom");
+    select.value = settings.products.some((item) => item.id === current) || current === "custom"
+      ? current
+      : defaultValue;
+  }
+
+  function applySelectedPaymentProduct(route = selectedComposerRoute(selectedConversation()), { forceBody = false } = {}) {
+    populatePaymentProductOptions(route);
+    const select = $("paymentItemSelect");
+    const selectedProduct = paymentProductById(select?.value || "", route);
+    const itemInput = $("paymentItemName");
+    const quantityInput = $("paymentQuantity");
+    const taxInput = $("paymentTax");
+    const amountInput = $("paymentAmount");
+    if (selectedProduct) {
+      if (itemInput) {
+        itemInput.value = selectedProduct.label;
+        itemInput.readOnly = true;
+      }
+      if (amountInput && (!String(amountInput.value || "").trim() || forceBody)) amountInput.value = selectedProduct.amount || "0.00";
+      if (quantityInput) quantityInput.value = String(selectedProduct.quantity || 1);
+      if (taxInput) taxInput.value = String(selectedProduct.tax || "0");
+    } else if (itemInput) {
+      itemInput.readOnly = false;
+      if (!String(itemInput.value || "").trim()) itemInput.value = "Service Charge";
+    }
+    syncPaymentFormDerivedFields({ forceBody });
   }
 
   function parsePaymentFormNumber(raw, { allowZero = false } = {}) {
@@ -11900,18 +12398,20 @@
     return { amount, tax, quantity, itemName, total };
   }
 
-  function paymentDefaultBodyText(values = paymentFormValues()) {
-    if (values.total == null) return `Please pay for ${values.itemName}.`;
-    return `Please pay ${formatPaymentInr(values.total)} for ${values.itemName}.`;
+  function paymentDefaultBodyText(values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    const template = paymentChannelSettingsForRoute(route).messageTemplate || "Please pay {{payment.total_inr}} for {{payment.item_name}}.";
+    return renderPaymentMessageTemplate(template, values, conversation, route);
   }
 
   function syncPaymentFormDerivedFields({ forceBody = false } = {}) {
+    const conversation = selectedConversation();
+    const route = selectedComposerRoute(conversation);
     const values = paymentFormValues();
     const totalField = $("paymentTotal");
     if (totalField) totalField.value = values.total == null ? "—" : formatPaymentInr(values.total);
     const body = $("paymentBodyText");
     if (body) {
-      const nextBody = paymentDefaultBodyText(values);
+      const nextBody = paymentDefaultBodyText(values, conversation, route);
       if (forceBody || !body.value.trim() || body.value === state.paymentAutoBodyText) {
         body.value = nextBody;
         state.paymentAutoBodyText = nextBody;
@@ -11940,13 +12440,14 @@
     const form = $("paymentForm");
     form?.reset();
     if ($("paymentOrderId")) $("paymentOrderId").value = buildPaymentOrderId();
+    populatePaymentProductOptions(route);
     if ($("paymentItemName")) $("paymentItemName").value = "Service Charge";
     if ($("paymentQuantity")) $("paymentQuantity").value = "1";
     if ($("paymentTax")) $("paymentTax").value = "0";
     if ($("paymentAmount")) $("paymentAmount").value = "";
     state.paymentAutoBodyText = "";
     state.paymentConversationId = conversation.conversationId;
-    syncPaymentFormDerivedFields({ forceBody: true });
+    applySelectedPaymentProduct(route, { forceBody: true });
     $("paymentDialog").showModal();
     loadConversationPaymentConfigurations(conversation.conversationId);
   }
@@ -11986,6 +12487,10 @@
         select.append(option);
       }
       select.disabled = false;
+      const defaultConfigurationName = paymentChannelSettingsForRoute(route).defaultConfigurationName;
+      if (defaultConfigurationName && items.some((item) => item.configurationName === defaultConfigurationName)) {
+        select.value = defaultConfigurationName;
+      }
       status.textContent = `${items.length} Active payment configuration${items.length === 1 ? "" : "s"} available.`;
       const refresh = element("button", "inline-retry", "Refresh");
       refresh.type = "button";
@@ -13263,7 +13768,7 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
 
-  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"];
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"];
   const INTEGRATION_DETAILS = {
     tallyprime: { label: "TallyPrime" },
   };
@@ -13357,6 +13862,7 @@
     if (state.currentUser) {
       if (!hasPermission("channels.manage") && route === "channels") route = "inbox";
       if (!hasPermission("channels.templates") && route === "whatsapp-templates") route = "inbox";
+      if (!hasPermission("channels.manage") && route === "whatsapp-payments") route = "inbox";
       if (!hasPermission("channels.import") && route === "import-chat") route = "inbox";
       if (!hasPermission("developer.manage") && route === "developer") route = "inbox";
       if (!hasPermission("team.manage") && route === "team") route = "inbox";
@@ -13393,21 +13899,21 @@
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    const channelSectionActive = ["channels", "whatsapp-templates", "import-chat"].includes(route);
+    const channelSectionActive = ["channels", "whatsapp-templates", "whatsapp-payments", "import-chat"].includes(route);
     $("channelNavToggle").classList.toggle("is-active", channelSectionActive);
     if (channelSectionActive) {
       $("channelNavToggle").setAttribute("aria-expanded", "true");
       $("channelNavChildren").hidden = false;
       $("channelNavGroup").classList.add("is-open");
     }
-    if (route === "whatsapp-templates" || route === "import-chat") {
+    if (route === "whatsapp-templates" || route === "whatsapp-payments" || route === "import-chat") {
       $("channelDataNavToggle").setAttribute("aria-expanded", "true");
       $("channelDataNavChildren").hidden = false;
     }
     const integrationSlug = integrationSlugFromRoute(route);
     const labels = {
       inbox: "Inbox", contacts: "Contacts", campaigns: "Campaign", channels: "Channels",
-      "whatsapp-templates": "WhatsApp Templates", "import-chat": "Import Chat",
+      "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
       integrations: "Integration",
       developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
       settings: "Settings", support: "Support",
@@ -13419,6 +13925,7 @@
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
+    if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (route === "campaigns") renderCampaignsPage();
     if (route === "roles") loadRoles().catch(() => {});
@@ -18927,6 +19434,24 @@
           toggleSidebarNavigation("channelDataNavToggle", "channelDataNavChildren");
           return;
         }
+        if (actionButton.dataset.action === "insert-payment-variable") {
+          const field = $("whatsappPaymentMessageTemplate");
+          if (!field) return;
+          const token = String(actionButton.dataset.variableToken || "");
+          const start = field.selectionStart ?? field.value.length;
+          const end = field.selectionEnd ?? field.value.length;
+          field.setRangeText(token, start, end, "end");
+          field.focus();
+          return;
+        }
+        if (actionButton.dataset.action === "remove-payment-product") {
+          const settings = activeWhatsAppPaymentSettings();
+          settings.products = settings.products.filter((item) => item.id !== actionButton.dataset.productId);
+          settings.defaultProductId = settings.products[0]?.id || "";
+          state.paymentChannelSettings = settings;
+          renderWhatsAppPaymentProductList();
+          return;
+        }
         if (actionButton.dataset.action === "toggle-template-filter") {
           toggleTemplateFilterMenu(actionButton.dataset.filterType);
           return;
@@ -19610,6 +20135,7 @@
     });
     $("refreshButton").addEventListener("click", () => state.route === "whatsapp-templates"
       ? loadWhatsAppTemplateLibrary({ refresh: true })
+      : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage()
       : state.route === "import-chat" ? renderImportChatPage()
       : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
       : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
@@ -19668,6 +20194,21 @@
     $("workspaceGstin").addEventListener("input", (event) => {
       event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
       event.target.setCustomValidity("");
+    });
+    $("whatsappPaymentsForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveWhatsAppPaymentSettings();
+    });
+    $("whatsappPaymentChannelSelect")?.addEventListener("change", (event) => {
+      loadWhatsAppPaymentSettings(event.target.value, { force: true }).catch((error) => {
+        setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+      });
+    });
+    $("whatsappPaymentAddProduct")?.addEventListener("click", addWhatsAppPaymentProduct);
+    $("whatsappPaymentReset")?.addEventListener("click", () => {
+      loadWhatsAppPaymentSettings($("whatsappPaymentChannelSelect")?.value || "", { force: true }).catch((error) => {
+        setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+      });
     });
     $("importChatForm").addEventListener("submit", runImportChat);
     $("campaignCreateForm")?.addEventListener("submit", submitCampaign);
@@ -20080,6 +20621,7 @@
       sendCurrentPaymentRequest(event.currentTarget);
     });
     $("paymentConfigSelect")?.addEventListener("change", syncPaymentSubmitState);
+    $("paymentItemSelect")?.addEventListener("change", () => applySelectedPaymentProduct());
     for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentItemName"]) {
       $(id)?.addEventListener("input", () => syncPaymentFormDerivedFields());
     }

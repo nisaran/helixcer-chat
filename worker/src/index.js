@@ -880,6 +880,30 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       }
       return withCors(json(result), cors);
     }
+    if (url.pathname === '/api/channel-data/whatsapp-payments' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+      return withCors(json(await getWorkspaceWhatsAppPaymentSettings(env, workspaceId, channelId)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-payments' && request.method === 'PUT') {
+      requirePermission(principal, 'channels.manage');
+      const result = await updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_payment_settings', result.channelId, {
+          defaultConfigurationName: result.item.defaultConfigurationName,
+          defaultProductId: result.item.defaultProductId,
+          productCount: result.item.products.length
+        });
+      } catch (error) {
+        console.error('whatsapp_payment_settings_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-payments/configurations' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+      return withCors(json(await listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId)), cors);
+    }
     if (url.pathname === '/api/channel-data/import-chat' && request.method === 'POST') {
       requirePermission(principal, 'channels.import');
       const result = await importChatHistory(env, workspaceId, principal, await readImportJson(request));
@@ -5909,9 +5933,13 @@ function logicalConnectorType(row) {
 function publicChannelConfig(connectorType, config = {}) {
   const definition = CONNECTOR_DEFINITIONS[connectorType];
   if (!definition) return {};
-  return Object.fromEntries(definition.configFields
+  const result = Object.fromEntries(definition.configFields
     .filter(key => config[key] !== undefined && config[key] !== null && config[key] !== '')
     .map(key => [key, config[key]]));
+  if (connectorType === 'whatsapp_cloud' && isPlainObject(config.paymentSettings)) {
+    result.paymentSettings = normalizeWhatsAppPaymentSettings('', config.paymentSettings);
+  }
+  return result;
 }
 
 function mergeChannelConfig(connectorType, previous = {}, supplied) {
@@ -10608,6 +10636,121 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
     })),
     allCount: rows.length,
     activeCount: active.length
+  };
+}
+
+function defaultWhatsAppPaymentMessageTemplate() {
+  return 'Please pay {{payment.total_inr}} for {{payment.item_name}}.';
+}
+
+function defaultWhatsAppPaymentSettings(channelId = '') {
+  return {
+    channelId,
+    defaultConfigurationName: '',
+    messageTemplate: defaultWhatsAppPaymentMessageTemplate(),
+    defaultProductId: '',
+    products: []
+  };
+}
+
+function sanitizeWhatsAppPaymentProduct(raw = {}, index = 0) {
+  if (!isPlainObject(raw)) throw httpError(400, `Product ${index + 1} is invalid.`);
+  const id = cleanOptionalText(raw.id || '', `Product ${index + 1} ID`, 64)
+    || `product_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const label = cleanOptionalText(raw.label, `Product ${index + 1} label`, 60);
+  if (!label) throw httpError(400, `Product ${index + 1} label is required.`);
+  const amount = cleanOptionalText(raw.amount, `Product ${index + 1} amount`, 32);
+  const quantityText = cleanOptionalText(raw.quantity, `Product ${index + 1} quantity`, 16);
+  const tax = cleanOptionalText(raw.tax, `Product ${index + 1} tax`, 32);
+  const quantity = quantityText ? Number(quantityText) : 1;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+    throw httpError(400, `Product ${index + 1} quantity must be between 1 and 100.`);
+  }
+  try {
+    parsePaymentAmountRupees(amount || '0.01', { label: `Product ${index + 1} amount` });
+    parsePaymentAmountRupees(tax || '0', { allowZero: true, label: `Product ${index + 1} tax` });
+  } catch (error) {
+    throw httpError(error.status || 400, error.message || `Product ${index + 1} is invalid.`);
+  }
+  return {
+    id,
+    label,
+    amount: amount || '0.00',
+    quantity,
+    tax: tax || '0.00'
+  };
+}
+
+function normalizeWhatsAppPaymentSettings(channelId = '', raw = {}) {
+  const base = defaultWhatsAppPaymentSettings(channelId);
+  if (!isPlainObject(raw)) return base;
+  const productsRaw = Array.isArray(raw.products) ? raw.products.slice(0, 100) : [];
+  const products = productsRaw.map((item, index) => sanitizeWhatsAppPaymentProduct(item, index));
+  const defaultProductId = cleanOptionalText(raw.defaultProductId, 'Default product ID', 64);
+  const selectedDefault = defaultProductId && products.some((item) => item.id === defaultProductId)
+    ? defaultProductId
+    : (products[0]?.id || '');
+  return {
+    channelId,
+    defaultConfigurationName: cleanOptionalText(raw.defaultConfigurationName, 'Default payment configuration', 60),
+    messageTemplate: cleanOptionalText(raw.messageTemplate, 'Message template', 1024) || defaultWhatsAppPaymentMessageTemplate(),
+    defaultProductId: selectedDefault,
+    products
+  };
+}
+
+async function loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId) {
+  const channel = await getChannel(env, channelId, '', workspaceId);
+  if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
+  if (channel.connectorType !== 'whatsapp_cloud') throw httpError(409, 'Payment settings are available only for WhatsApp channels.');
+  return channel;
+}
+
+async function getWorkspaceWhatsAppPaymentSettings(env, workspaceId, channelId) {
+  const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
+  return {
+    channelId: channel.channelId,
+    item: normalizeWhatsAppPaymentSettings(channel.channelId, channel.config?.paymentSettings || {})
+  };
+}
+
+async function listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId) {
+  const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
+  const credentials = await readChannelCredentials(env, channel);
+  let rows;
+  try {
+    rows = await fetchWhatsAppPaymentConfigurations(env, channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  }
+  const active = activePaymentConfigurations(rows);
+  return {
+    channelId: channel.channelId,
+    items: active.map((row) => ({
+      configurationName: row.configurationName,
+      providerType: row.providerType || row.providerName,
+      providerName: row.providerName || row.providerType,
+      status: row.status,
+      merchantVpa: row.merchantVpa || ''
+    })),
+    allCount: rows.length,
+    activeCount: active.length
+  };
+}
+
+async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'WhatsApp payment settings payload must be an object.');
+  rejectUnknownKeys(payload, new Set(['channelId', 'defaultConfigurationName', 'messageTemplate', 'defaultProductId', 'products']), 'WhatsApp payment settings');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
+  const next = normalizeWhatsAppPaymentSettings(channelId, payload);
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    paymentSettings: next
+  });
+  return {
+    ok: true,
+    channelId,
+    item: normalizeWhatsAppPaymentSettings(channelId, config.paymentSettings || next)
   };
 }
 

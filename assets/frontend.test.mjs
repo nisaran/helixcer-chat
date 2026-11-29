@@ -109,7 +109,7 @@ test("single workspace profile stores organisation, address, and GST details", (
   assert.match(app, /if \(data\.workspace\)[\s\S]*?state\.workspaceProfileLoaded = true/);
   assert.match(app, /const editable = editablePermission && state\.workspaceProfileLoaded/);
   assert.match(html, /Only workspace owners and admins can edit these details/);
-  assert.match(app, /const APP_ROUTES = \["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"\]/);
+  assert.match(app, /const APP_ROUTES = \["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"\]/);
   assert.match(styles, /\.workspace-form-grid \{[^}]*grid-template-columns: repeat\(2/);
   assert.match(styles, /\.workspace-profile-form \.text-field\[readonly\]/);
   assert.doesNotMatch(`${html}\n${app}`, /createWorkspace|deleteWorkspace|workspaceSwitcher/i);
@@ -255,17 +255,20 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(channelNav, /id="channelDataNavToggle"[^>]*aria-expanded="false"/);
   assert.match(channelNav, /id="channelDataNavChildren" hidden/);
   assert.match(channelNav, /data-route="whatsapp-templates"[\s\S]*?>WhatsApp Templates<\/span>/);
+  assert.match(channelNav, /data-route="whatsapp-payments"[\s\S]*?>WhatsApp Payment<\/span>/);
   assert.match(html, /id="whatsappTemplatesRoute" data-route-panel="whatsapp-templates"/);
+  assert.match(html, /id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments"/);
   assert.match(app, /"whatsapp-templates": "WhatsApp Templates"/);
   assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "channels"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.templates"\) && route === "whatsapp-templates"\)/);
+  assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "whatsapp-payments"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.import"\) && route === "import-chat"\)/);
   assert.match(app, /if \(!hasPermission\("developer\.manage"\) && route === "developer"\)/);
   assert.match(app, /if \(!hasPermission\("team\.manage"\) && route === "team"\)/);
   assert.match(app, /if \(!hasPermission\("roles\.manage"\) && route === "roles"\)/);
   assert.match(app, /if \(state\.currentUser\) \{[\s\S]*?if \(!hasPermission\("roles\.manage"\) && route === "roles"\)/);
   assert.match(app, /if \(channelSectionActive\)[\s\S]*?channelNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
-  assert.match(app, /if \(route === "whatsapp-templates" \|\| route === "import-chat"\)[\s\S]*?channelDataNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
+  assert.match(app, /if \(route === "whatsapp-templates" \|\| route === "whatsapp-payments" \|\| route === "import-chat"\)[\s\S]*?channelDataNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
   assert.match(styles, /\.nav-submenu/);
 });
 
@@ -385,6 +388,7 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(html, /id="paymentDialog"/);
   assert.match(html, /id="paymentButton"/);
   assert.match(html, /id="paymentOrderId"/);
+  assert.match(html, /id="paymentItemSelect"/);
   assert.match(html, /id="paymentQuantity"/);
   assert.match(html, /id="paymentTax"/);
   assert.match(html, /id="paymentTotal"[^>]*readonly/);
@@ -395,6 +399,9 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(html, /class="composer-more-item-icon payment-icon"/);
   assert.match(app, /openPaymentDialog/);
   assert.match(app, /sendCurrentPaymentRequest/);
+  assert.match(app, /renderPaymentMessageTemplate/);
+  assert.match(app, /applySelectedPaymentProduct/);
+  assert.match(app, /getWhatsAppPaymentSettings|\/api\/channel-data\/whatsapp-payments/);
   assert.match(app, /buildPaymentOrderId/);
   assert.match(app, /syncPaymentFormDerivedFields/);
   assert.match(app, /paymentDefaultBodyText/);
@@ -794,7 +801,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261129-modal-keyboard/);
+  assert.match(html, /app\.js\?v=20261129-whatsapp-payment-config/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1201,8 +1208,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261129-modal-keyboard/);
-  assert.match(html, /assets\/styles\.css\?v=20261129-modal-keyboard/);
+  assert.match(html, /assets\/app\.js\?v=20261129-whatsapp-payment-config/);
+  assert.match(html, /assets\/styles\.css\?v=20261129-whatsapp-payment-config/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
