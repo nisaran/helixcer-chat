@@ -363,8 +363,14 @@
       fields: [
         { key: "manage", label: "Manage channels", type: "boolean" },
         { key: "templates", label: "Manage WhatsApp templates", type: "boolean" },
+        { key: "payments", label: "Manage WhatsApp payments", type: "boolean" },
         { key: "import", label: "Import chat history", type: "boolean" },
       ],
+    },
+    {
+      key: "integrations",
+      label: "Integration",
+      fields: [{ key: "manage", label: "View and manage integrations", type: "boolean" }],
     },
     {
       key: "developer",
@@ -384,12 +390,25 @@
     {
       key: "workspace",
       label: "Workspace",
-      fields: [{ key: "edit", label: "Edit workspace profile", type: "boolean" }],
+      fields: [
+        { key: "view", label: "View workspace profile", type: "boolean" },
+        { key: "edit", label: "Edit workspace profile", type: "boolean" },
+      ],
     },
     {
       key: "automation",
       label: "Automation",
       fields: [{ key: "manage", label: "Manage greeting and out of office", type: "boolean" }],
+    },
+    {
+      key: "settings",
+      label: "Settings",
+      fields: [{ key: "view", label: "Access settings", type: "boolean" }],
+    },
+    {
+      key: "support",
+      label: "Support",
+      fields: [{ key: "view", label: "Access support", type: "boolean" }],
     },
   ];
 
@@ -399,24 +418,30 @@
         chats: { view: "all", reply: "all", assign: true, delete: true },
         contacts: { view: true, create: true, edit: true, delete: true },
         campaigns: { view: true, manage: true },
-        channels: { manage: true, templates: true, import: true },
+        channels: { manage: true, templates: true, payments: true, import: true },
+        integrations: { manage: true },
         developer: { manage: true },
         team: { manage: true },
         roles: { manage: true },
-        workspace: { edit: true },
+        workspace: { view: true, edit: true },
         automation: { manage: true },
+        settings: { view: true },
+        support: { view: true },
       };
     }
     return {
       chats: { view: "all", reply: "all", assign: true, delete: false },
       contacts: { view: true, create: true, edit: true, delete: false },
       campaigns: { view: true, manage: true },
-      channels: { manage: false, templates: false, import: false },
+      channels: { manage: false, templates: false, payments: false, import: false },
+      integrations: { manage: false },
       developer: { manage: false },
       team: { manage: false },
       roles: { manage: false },
-      workspace: { edit: false },
+      workspace: { view: true, edit: false },
       automation: { manage: false },
+      settings: { view: true },
+      support: { view: true },
     };
   }
 
@@ -427,11 +452,14 @@
     const contacts = source.contacts && typeof source.contacts === "object" ? source.contacts : {};
     const campaigns = source.campaigns && typeof source.campaigns === "object" ? source.campaigns : {};
     const channels = source.channels && typeof source.channels === "object" ? source.channels : {};
+    const integrations = source.integrations && typeof source.integrations === "object" ? source.integrations : null;
     const developer = source.developer && typeof source.developer === "object" ? source.developer : {};
     const team = source.team && typeof source.team === "object" ? source.team : {};
     const roles = source.roles && typeof source.roles === "object" ? source.roles : {};
     const workspace = source.workspace && typeof source.workspace === "object" ? source.workspace : {};
     const automation = source.automation && typeof source.automation === "object" ? source.automation : null;
+    const settings = source.settings && typeof source.settings === "object" ? source.settings : null;
+    const support = source.support && typeof source.support === "object" ? source.support : null;
     const scopes = new Set(["all", "assigned", "none"]);
     const view = scopes.has(chats.view) ? chats.view : defaults.chats.view;
     let reply = scopes.has(chats.reply) ? chats.reply : defaults.chats.reply;
@@ -440,6 +468,9 @@
     const asBool = (value, fallback) => (typeof value === "boolean" ? value : Boolean(fallback));
     const channelManage = asBool(channels.manage, defaults.channels.manage);
     const workspaceEdit = asBool(workspace.edit, defaults.workspace.edit);
+    const workspaceView = Object.prototype.hasOwnProperty.call(workspace, "view")
+      ? asBool(workspace.view, defaults.workspace.view)
+      : true;
     return {
       chats: {
         view,
@@ -462,18 +493,35 @@
         templates: Object.prototype.hasOwnProperty.call(channels, "templates")
           ? asBool(channels.templates, defaults.channels.templates)
           : channelManage,
+        payments: Object.prototype.hasOwnProperty.call(channels, "payments")
+          ? asBool(channels.payments, defaults.channels.payments)
+          : channelManage,
         import: Object.prototype.hasOwnProperty.call(channels, "import")
           ? asBool(channels.import, defaults.channels.import)
           : channelManage,
       },
+      integrations: {
+        manage: integrations
+          ? asBool(integrations.manage, defaults.integrations.manage)
+          : defaults.integrations.manage,
+      },
       developer: { manage: asBool(developer.manage, defaults.developer.manage) },
       team: { manage: asBool(team.manage, defaults.team.manage) },
       roles: { manage: asBool(roles.manage, defaults.roles.manage) },
-      workspace: { edit: workspaceEdit },
+      workspace: {
+        view: workspaceView || workspaceEdit,
+        edit: workspaceEdit,
+      },
       automation: {
         manage: automation
           ? asBool(automation.manage, defaults.automation.manage)
           : workspaceEdit,
+      },
+      settings: {
+        view: settings ? asBool(settings.view, defaults.settings.view) : defaults.settings.view,
+      },
+      support: {
+        view: support ? asBool(support.view, defaults.support.view) : defaults.support.view,
       },
     };
   }
@@ -2881,6 +2929,7 @@
   function canAdmin() {
     return hasPermission("team.manage")
       || hasAnyChannelPermission()
+      || hasPermission("integrations.manage")
       || hasPermission("developer.manage")
       || hasPermission("roles.manage")
       || hasPermission("workspace.edit")
@@ -2898,8 +2947,9 @@
     const value = state.currentUser.permissions?.[group]?.[field];
     if (typeof value === "boolean") return value;
     if (typeof value === "string") return value !== "none";
-    if (["channels.manage", "channels.templates", "channels.import", "developer.manage", "team.manage",
-      "roles.manage", "workspace.edit", "automation.manage", "contacts.delete", "chats.delete"].includes(path)) {
+    if (["channels.manage", "channels.templates", "channels.payments", "channels.import", "integrations.manage",
+      "developer.manage", "team.manage", "roles.manage", "workspace.edit", "automation.manage",
+      "contacts.delete", "chats.delete"].includes(path)) {
       return ["owner", "admin"].includes(state.currentUser.role);
     }
     return true;
@@ -2908,7 +2958,16 @@
   function hasAnyChannelPermission() {
     return hasPermission("channels.manage")
       || hasPermission("channels.templates")
+      || hasPermission("channels.payments")
       || hasPermission("channels.import");
+  }
+
+  function permissionFallbackRoute() {
+    if (hasPermission("settings.view")) return "settings";
+    if (hasPermission("support.view")) return "support";
+    if (hasPermission("workspace.view")) return "workspace";
+    if (hasPermission("contacts.view")) return "contacts";
+    return "settings";
   }
 
   function chatPermissionScope(action = "view") {
@@ -3342,7 +3401,7 @@
     document.querySelectorAll("[data-owner-only]").forEach((node) => { node.hidden = !isOwner(); node.disabled = !isOwner(); });
     if ($("channelNavGroup")) $("channelNavGroup").hidden = !hasAnyChannelPermission();
     if ($("channelDataNavToggle")) {
-      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.manage") || hasPermission("channels.import"));
+      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.payments") || hasPermission("channels.import"));
     }
     setWorkspaceFormBusy(state.workspaceProfileLoading);
     if (state.automationSettingsLoaded) setAutomationFormBusy(state.automationSettingsLoading);
@@ -3352,14 +3411,20 @@
     if (!hasPermission("campaigns.view")) blockedRoutes.push("campaigns");
     if (!hasPermission("channels.manage")) blockedRoutes.push("channels");
     if (!hasPermission("channels.templates")) blockedRoutes.push("whatsapp-templates");
-    if (!hasPermission("channels.manage")) blockedRoutes.push("whatsapp-payments");
+    if (!hasPermission("channels.payments")) blockedRoutes.push("whatsapp-payments");
     if (!hasPermission("channels.import")) blockedRoutes.push("import-chat");
+    if (!hasPermission("integrations.manage")) blockedRoutes.push("integrations");
     if (!hasPermission("developer.manage")) blockedRoutes.push("developer");
     if (!hasPermission("team.manage")) blockedRoutes.push("team");
     if (!hasPermission("roles.manage")) blockedRoutes.push("roles");
+    if (!hasPermission("workspace.view")) blockedRoutes.push("workspace");
     if (!hasPermission("automation.manage")) blockedRoutes.push("automation");
+    if (!hasPermission("settings.view")) blockedRoutes.push("settings");
+    if (!hasPermission("support.view")) blockedRoutes.push("support");
     if (chatPermissionScope("view") === "none") blockedRoutes.push("inbox");
-    if (blockedRoutes.includes(state.route)) setRoute(chatPermissionScope("view") === "none" ? "settings" : "inbox");
+    if (blockedRoutes.includes(state.route)) {
+      setRoute(chatPermissionScope("view") === "none" ? permissionFallbackRoute() : "inbox");
+    }
   }
 
   async function initializeSession() {
@@ -10977,7 +11042,7 @@
       const section = element("section", "role-permission-group");
       const header = document.createElement("header");
       const title = element("div", "role-permission-group-title");
-      const icon = element("span", "role-section-icon", ({chats:"◌",contacts:"◎",campaigns:"↗",channels:"⊞",developer:"⌘",team:"♧",roles:"◇",workspace:"▣",automation:"⟳"}[group.key] || "◇")); icon.setAttribute("aria-hidden", "true");
+      const icon = element("span", "role-section-icon", ({chats:"◌",contacts:"◎",campaigns:"↗",channels:"⊞",integrations:"⧉",developer:"⌘",team:"♧",roles:"◇",workspace:"▣",automation:"⟳",settings:"⚙",support:"☎"}[group.key] || "◇")); icon.setAttribute("aria-hidden", "true");
       title.append(icon, element("strong", "", group.label));
       header.append(title, element("span", "role-settings-count", group.fields.length + " setting" + (group.fields.length === 1 ? "" : "s")));
       const rows = element("div", "role-permission-rows");
@@ -13999,15 +14064,19 @@
     if (state.currentUser) {
       if (!hasPermission("channels.manage") && route === "channels") route = "inbox";
       if (!hasPermission("channels.templates") && route === "whatsapp-templates") route = "inbox";
-      if (!hasPermission("channels.manage") && route === "whatsapp-payments") route = "inbox";
+      if (!hasPermission("channels.payments") && route === "whatsapp-payments") route = "inbox";
       if (!hasPermission("channels.import") && route === "import-chat") route = "inbox";
+      if (!hasPermission("integrations.manage") && (route === "integrations" || integrationSlugFromRoute(route))) route = "inbox";
       if (!hasPermission("developer.manage") && route === "developer") route = "inbox";
       if (!hasPermission("team.manage") && route === "team") route = "inbox";
       if (!hasPermission("roles.manage") && route === "roles") route = "inbox";
+      if (!hasPermission("workspace.view") && route === "workspace") route = "inbox";
       if (!hasPermission("contacts.view") && route === "contacts") route = "inbox";
       if (!hasPermission("campaigns.view") && route === "campaigns") route = "inbox";
       if (!hasPermission("automation.manage") && route === "automation") route = "inbox";
-      if (chatPermissionScope("view") === "none" && route === "inbox") route = "settings";
+      if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
+      if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
+      if (chatPermissionScope("view") === "none" && route === "inbox") route = permissionFallbackRoute();
     }
     if (!preserveLocation) {
       state.pendingConversationId = null;
