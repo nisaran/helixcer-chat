@@ -189,8 +189,8 @@ export function buildWhatsAppPaymentInteractive(request) {
         quantity: 1,
         country_of_origin: request.countryOfOrigin,
         importer_name: request.importerName,
-        // Meta's Payments API documents this misspelled key.
-        importer_adress: request.importerAddress
+        // Docs sometimes show the typo importer_adress; Graph API expects importer_address.
+        importer_address: request.importerAddress
       }],
       subtotal: amount,
       tax: { value: 0, offset: AMOUNT_OFFSET }
