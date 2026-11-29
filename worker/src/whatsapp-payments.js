@@ -168,10 +168,44 @@ export function validatePaymentRequestInput(payload = {}) {
     bodyText,
     referenceId,
     goodsType,
-    countryOfOrigin: String(payload.countryOfOrigin || 'IND').trim().slice(0, 3) || 'IND',
+    countryOfOrigin: String(payload.countryOfOrigin || 'India').trim().slice(0, 60) || 'India',
     importerName: String(payload.importerName || 'Merchant').trim().slice(0, 60) || 'Merchant',
-    importerAddress: String(payload.importerAddress || 'India').trim().slice(0, 200) || 'India'
+    importerAddress: normalizeImporterAddress(payload.importerAddress)
   };
+}
+
+function normalizeImporterAddress(raw) {
+  const source = (raw && typeof raw === 'object' && !Array.isArray(raw))
+    ? raw
+    : {};
+  const addressLine1 = String(source.address_line1 || source.addressLine1 || 'India')
+    .trim()
+    .slice(0, 100) || 'India';
+  const addressLine2 = String(source.address_line2 || source.addressLine2 || '')
+    .trim()
+    .slice(0, 100);
+  const city = String(source.city || 'India').trim().slice(0, 100) || 'India';
+  const zoneCode = String(source.zone_code || source.zoneCode || 'DL')
+    .trim()
+    .toUpperCase()
+    .slice(0, 2) || 'DL';
+  const postalCode = String(source.postal_code || source.postalCode || '110001')
+    .trim()
+    .replace(/\D/g, '')
+    .slice(0, 6) || '110001';
+  const countryCode = String(source.country_code || source.countryCode || 'IN')
+    .trim()
+    .toUpperCase()
+    .slice(0, 2) || 'IN';
+  const address = {
+    address_line1: addressLine1,
+    city,
+    zone_code: zoneCode,
+    postal_code: postalCode.padStart(6, '0').slice(0, 6),
+    country_code: countryCode
+  };
+  if (addressLine2) address.address_line2 = addressLine2;
+  return address;
 }
 
 export function buildWhatsAppPaymentInteractive(request) {
