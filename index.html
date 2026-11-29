@@ -1976,11 +1976,12 @@
         </label>
         <div class="template-load-state form-span" id="paymentLoadStatus" role="status">Loading payment configurations from Meta…</div>
         <label class="field-label form-span">Order ID
-          <input class="text-field" id="paymentOrderId" name="referenceId" maxlength="35" required readonly>
+          <input class="text-field" id="paymentOrderId" name="referenceId" maxlength="35" required>
         </label>
         <div class="field-label form-span">Product / service
           <span class="searchable-combobox is-clickable" id="paymentProductCombobox">
             <input class="text-field searchable-combobox-input" id="paymentItemName" name="itemName" maxlength="60" placeholder="Select or type a product / service" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentProductOptions" spellcheck="false" required>
+            <button class="searchable-combobox-clear" type="button" id="paymentProductClear" aria-label="Clear product" hidden>×</button>
             <button class="searchable-combobox-toggle" type="button" id="paymentProductToggle" aria-label="Show products" tabindex="-1"></button>
             <span class="searchable-combobox-menu" id="paymentProductOptions" role="listbox" aria-label="Products or services" hidden></span>
           </span>
