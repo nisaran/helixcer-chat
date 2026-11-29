@@ -107,6 +107,7 @@ import {
   buildWhatsAppPaymentInteractive,
   buildWhatsAppPaymentMessagePayload,
   fetchWhatsAppPaymentConfigurations,
+  formatCurrencyPreview,
   formatInrPreview,
   validatePaymentRequestInput
 } from './whatsapp-payments.js';
@@ -8372,6 +8373,7 @@ function paymentRequestMessageView(payload) {
   const amountValue = Number(value.amountValue);
   const quantity = Math.max(1, Math.floor(Number(value.quantity) || 1));
   const taxValue = Math.max(0, Math.floor(Number(value.taxValue) || 0));
+  const currency = providerText(value.currency, 8) || 'INR';
   const totalValue = Number.isFinite(Number(value.totalValue))
     ? Math.floor(Number(value.totalValue))
     : (Math.floor(amountValue) * quantity) + taxValue;
@@ -8383,10 +8385,10 @@ function paymentRequestMessageView(payload) {
     quantity,
     taxValue,
     totalValue,
-    amountLabel: formatInrPreview(totalValue),
+    amountLabel: formatCurrencyPreview(totalValue, currency),
     itemName: providerText(value.itemName, 60) || 'Service Charge',
     providerType: providerText(value.providerType, 40),
-    currency: 'INR'
+    currency
   };
 }
 
@@ -10640,13 +10642,14 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
 }
 
 function defaultWhatsAppPaymentMessageTemplate() {
-  return 'Please pay {{payment.total_inr}} for {{payment.item_name}}.';
+  return 'Please pay {{payment.total_formatted}} for {{payment.item_name}}.';
 }
 
 function defaultWhatsAppPaymentSettings(channelId = '') {
   return {
     channelId,
     defaultConfigurationName: '',
+    currency: 'INR',
     messageTemplate: defaultWhatsAppPaymentMessageTemplate(),
     defaultProductId: '',
     products: []
@@ -10693,6 +10696,9 @@ function normalizeWhatsAppPaymentSettings(channelId = '', raw = {}) {
   return {
     channelId,
     defaultConfigurationName: cleanOptionalText(raw.defaultConfigurationName, 'Default payment configuration', 60),
+    currency: ['INR', 'BRL'].includes(String(raw.currency || '').trim().toUpperCase())
+      ? String(raw.currency || '').trim().toUpperCase()
+      : 'INR',
     messageTemplate: cleanOptionalText(raw.messageTemplate, 'Message template', 1024) || defaultWhatsAppPaymentMessageTemplate(),
     defaultProductId: selectedDefault,
     products
@@ -10740,7 +10746,7 @@ async function listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, chan
 
 async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload, principal) {
   if (!isPlainObject(payload)) throw httpError(400, 'WhatsApp payment settings payload must be an object.');
-  rejectUnknownKeys(payload, new Set(['channelId', 'defaultConfigurationName', 'messageTemplate', 'defaultProductId', 'products']), 'WhatsApp payment settings');
+  rejectUnknownKeys(payload, new Set(['channelId', 'defaultConfigurationName', 'currency', 'messageTemplate', 'defaultProductId', 'products']), 'WhatsApp payment settings');
   const channelId = cleanId(payload.channelId, 'Channel ID');
   const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
   const next = normalizeWhatsAppPaymentSettings(channelId, payload);
@@ -10758,7 +10764,7 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
   if (!isPlainObject(payload)) throw httpError(400, 'Payment request payload must be an object.');
   rejectUnknownKeys(payload, new Set([
     'configurationName', 'providerType', 'providerName', 'amount', 'amountValue',
-    'quantity', 'tax', 'taxValue', 'itemName', 'bodyText', 'referenceId', 'goodsType',
+    'quantity', 'tax', 'taxValue', 'currency', 'itemName', 'bodyText', 'referenceId', 'goodsType',
     'countryOfOrigin', 'importerName', 'importerAddress', 'channelId', 'identityId',
     'contactIdentityId'
   ]), 'payment request');
@@ -10776,7 +10782,7 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
     throw httpError(error.status || 400, error.message || 'Payment request is invalid.');
   }
   const sender = outboundSenderAttribution(principal);
-  const previewText = `Payment request · ${formatInrPreview(request.totalValue)} · ${request.itemName}`;
+  const previewText = `Payment request · ${formatCurrencyPreview(request.totalValue, request.currency)} · ${request.itemName}`;
   const now = new Date().toISOString();
   const messageId = crypto.randomUUID();
   const storedPayload = {
@@ -10788,6 +10794,7 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
       taxValue: request.taxValue,
       subtotalValue: request.subtotalValue,
       totalValue: request.totalValue,
+      currency: request.currency,
       itemName: request.itemName,
       bodyText: request.bodyText,
       referenceId: request.referenceId,

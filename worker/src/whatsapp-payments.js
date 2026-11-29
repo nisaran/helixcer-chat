@@ -11,6 +11,7 @@ const MAX_CONFIG_NAME = 60;
 const GATEWAY_TYPES = new Set(['razorpay', 'payu', 'billdesk', 'zaakpay']);
 const UPI_VPA_TYPE = 'upi_vpa';
 const SUPPORTED_TYPES = new Set([...GATEWAY_TYPES, UPI_VPA_TYPE]);
+export const META_PAYMENT_CURRENCIES = ['INR', 'BRL'];
 
 function resolveProviderType(row = {}) {
   const merchantVpa = String(row?.merchant_vpa || row?.merchantVpa || '').trim();
@@ -68,10 +69,16 @@ export function activePaymentConfigurations(rows) {
   });
 }
 
-export function formatInrPreview(amountValue) {
+export function formatCurrencyPreview(amountValue, currency = 'INR') {
   const value = Number(amountValue) || 0;
   const rupees = value / AMOUNT_OFFSET;
-  return `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const options = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  if (currency === 'BRL') return `R$${rupees.toLocaleString('pt-BR', options)}`;
+  return `₹${rupees.toLocaleString('en-IN', options)}`;
+}
+
+export function formatInrPreview(amountValue) {
+  return formatCurrencyPreview(amountValue, 'INR');
 }
 
 export function parsePaymentAmountRupees(raw, { allowZero = false, label = 'Amount' } = {}) {
@@ -143,6 +150,17 @@ export function validatePaymentRequestInput(payload = {}) {
     error.status = 400;
     throw error;
   }
+  const currency = String(payload.currency || 'INR').trim().toUpperCase() || 'INR';
+  if (!META_PAYMENT_CURRENCIES.includes(currency)) {
+    const error = new Error('Currency must be one of Meta’s supported WhatsApp payment currencies: INR or BRL.');
+    error.status = 400;
+    throw error;
+  }
+  if (currency !== 'INR') {
+    const error = new Error('Helixcer currently sends the India payment payload shape only. Meta also supports BRL for Brazil payments, but BRL is not implemented in this flow yet.');
+    error.status = 400;
+    throw error;
+  }
   const unitAmountValue = Object.prototype.hasOwnProperty.call(payload, 'amountValue')
     ? Number(payload.amountValue)
     : parsePaymentAmountRupees(payload.amount, { label: 'Amount' });
@@ -170,7 +188,7 @@ export function validatePaymentRequestInput(payload = {}) {
     throw error;
   }
   const itemName = String(payload.itemName || 'Service Charge').trim().slice(0, MAX_ITEM_NAME) || 'Service Charge';
-  const bodyText = String(payload.bodyText || `Please pay ${formatInrPreview(totalValue)} for ${itemName}.`)
+  const bodyText = String(payload.bodyText || `Please pay ${formatCurrencyPreview(totalValue, currency)} for ${itemName}.`)
     .trim()
     .slice(0, MAX_BODY_TEXT);
   if (!bodyText) {
@@ -204,6 +222,7 @@ export function validatePaymentRequestInput(payload = {}) {
     taxValue,
     subtotalValue,
     totalValue,
+    currency,
     itemName,
     bodyText,
     referenceId,
@@ -256,7 +275,7 @@ export function buildWhatsAppPaymentInteractive(request) {
   const parameters = {
     reference_id: request.referenceId,
     type: request.goodsType,
-    currency: 'INR',
+    currency: request.currency || 'INR',
     total_amount: total,
     order: {
       status: 'pending',
