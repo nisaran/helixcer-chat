@@ -1141,6 +1141,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       ctx.waitUntil(sendOrQueue(env, result.message.messageId));
       return withCors(json(outboundSendResponse(result), 202), cors);
     }
+    const noteMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/notes$/);
+    if (noteMatch && request.method === 'POST') {
+      const id = decodeURIComponent(noteMatch[1]);
+      const existing = await getConversation(env, workspaceId, id);
+      assertChatAccess(principal, existing, 'reply');
+      const result = await createConversationNote(env, workspaceId, id, await readJson(request), principal);
+      await broadcast(env, workspaceId, {
+        type: 'message.created', conversationId: id, messageId: result.message.messageId, message: result.message
+      });
+      return withCors(json(result, 201), cors);
+    }
     const messageAttachmentMatch = url.pathname.match(/^\/api\/messages\/([^/]+)\/attachment$/);
     if (messageAttachmentMatch && request.method === 'GET') {
       const messageId = decodeURIComponent(messageAttachmentMatch[1]);
@@ -8455,6 +8466,62 @@ async function insertInternalEventMessage(env, workspaceId, conversation, detail
     senderLogin: actorLogin,
     event: payload
   };
+}
+
+async function insertInternalNoteMessage(env, workspaceId, conversation, details = {}) {
+  const text = String(details.text || '').trim().slice(0, 4000);
+  if (!text) throw httpError(400, 'Note text is required.');
+  const now = String(details.timestamp || new Date().toISOString());
+  const messageId = crypto.randomUUID();
+  const channelId = String(conversation.channel_id || conversation.channelId || '');
+  const contactId = String(conversation.contact_id || conversation.contactId || '');
+  const identityId = String(conversation.identity_id || conversation.identityId || '');
+  if (!channelId || !contactId) throw httpError(500, 'Conversation is missing channel details for the note.');
+  const actorLogin = String(details.actorLogin || '').slice(0, 254);
+  const actorName = String(details.actorName || actorLogin || 'teammate').trim().slice(0, 120) || 'teammate';
+  const payload = {
+    event: 'note',
+    type: 'note',
+    actor: actorLogin,
+    actorName
+  };
+  await env.DB.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,status,timestamp,payload_json,workspace_id,sender_login,sender_name)
+    VALUES (?1,?2,?3,?4,?5,'internal','note',?6,'recorded',?7,?8,?9,?10,?11)`)
+    .bind(messageId, conversation.conversation_id || conversation.conversationId, contactId, channelId, identityId,
+      text, now, JSON.stringify(payload), workspaceId, actorLogin, actorName).run();
+  return {
+    messageId,
+    conversationId: conversation.conversation_id || conversation.conversationId,
+    channelId,
+    contactIdentityId: identityId,
+    identityId,
+    direction: 'internal',
+    messageType: 'note',
+    text,
+    status: 'recorded',
+    timestamp: now,
+    senderName: actorName,
+    senderLogin: actorLogin,
+    event: payload
+  };
+}
+
+async function createConversationNote(env, workspaceId, conversationId, payload = {}, principal = null) {
+  const conversation = await env.DB.prepare(`SELECT conversation_id,contact_id,channel_id,identity_id
+    FROM conversations WHERE conversation_id=?1 AND workspace_id=?2`)
+    .bind(conversationId, workspaceId).first();
+  if (!conversation) throw httpError(404, 'Conversation not found.');
+  const unknown = Object.keys(payload || {}).filter((key) => !['text', 'note', 'body'].includes(key));
+  if (unknown.length) throw httpError(400, `Unknown note fields: ${unknown.join(', ')}`);
+  const text = String(payload.text || payload.note || payload.body || '');
+  const actor = outboundSenderAttribution(principal);
+  const message = await insertInternalNoteMessage(env, workspaceId, conversation, {
+    text,
+    actorLogin: actor.login,
+    actorName: actor.name
+  });
+  return { ok: true, message };
 }
 
 async function insertLifecycleEventMessage(env, workspaceId, conversation, details = {}) {

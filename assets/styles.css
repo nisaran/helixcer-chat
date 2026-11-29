@@ -805,6 +805,72 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   opacity: .85;
   white-space: nowrap;
 }
+.message-row.is-note {
+  justify-content: center;
+  margin: 10px 0;
+}
+.message-row.is-note .message-stack {
+  justify-items: stretch;
+  max-width: min(82%, 460px);
+  width: 100%;
+}
+.message-note-bubble {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid #ead7a4;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fff8e8 0%, #fff1d0 100%);
+  color: #5c4a1f;
+  padding: 11px 13px 9px;
+  box-shadow: 0 1px 0 rgba(255,255,255,.7) inset;
+}
+.message-note-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  border-radius: 999px;
+  background: rgba(166, 124, 18, .12);
+  color: #8a6812;
+  padding: 2px 8px;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.message-note-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #4d3f1c;
+}
+.message-note-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  color: #8a7644;
+  font-size: 10px;
+  font-weight: 600;
+}
+.message-note-foot time { font-variant-numeric: tabular-nums; }
+.message-note-author { color: #6d5a28; }
+.composer-tools .note-button {
+  color: #8a6812;
+}
+.composer-tools .note-button:hover {
+  background: #fff6df;
+  color: #6d5010;
+}
+.note-modal .note-card { width: min(440px, calc(100vw - 28px)); }
+.note-modal .modal-copy { margin: 0 0 14px; }
+.note-modal textarea {
+  min-height: 120px;
+  resize: vertical;
+}
 .message-row { display: flex; align-items: flex-end; gap: 8px; margin: 8px 0; }
 .message-row.is-outbound { justify-content: flex-end; }
 .message-stack { display: grid; justify-items: start; min-width: 0; max-width: min(72%, 610px); }
