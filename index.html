@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261130-wa-profile2">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261130-wa-profile-load">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261130-wa-profile2" defer></script>
+  <script src="./assets/app.js?v=20261130-wa-profile-load" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1701,6 +1701,11 @@
       </div>
       <p class="modal-copy" id="whatsappProfileDialogCopy">Update the public WhatsApp business profile on Meta. All fields are optional.</p>
       <input type="hidden" name="channelId" id="whatsappProfileChannelId">
+      <div class="whatsapp-profile-loading" id="whatsappProfileLoading" hidden>
+        <span class="auth-spinner" aria-hidden="true"></span>
+        <span>Loading profile from Meta…</span>
+      </div>
+      <div class="whatsapp-profile-fields" id="whatsappProfileFields">
       <div class="whatsapp-profile-picture-row">
         <div class="whatsapp-profile-picture-preview" id="whatsappProfilePicturePreview" aria-hidden="true"></div>
         <label class="field-label whatsapp-profile-picture-field">Profile picture
@@ -1724,6 +1729,7 @@
         <input class="text-field" type="url" name="website" id="whatsappProfileWebsite" maxlength="256" placeholder="https://example.com" autocomplete="off">
       </label>
       <p class="field-help" id="whatsappProfileStatus" aria-live="polite"></p>
+      </div>
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="close-whatsapp-profile">Cancel</button>
         <button class="primary-button" id="whatsappProfileSubmit" type="submit">Save to Meta</button>

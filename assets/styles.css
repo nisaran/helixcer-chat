@@ -3494,6 +3494,24 @@ html.vv-keyboard-open .viewport-fit-modal {
 }
 .google-location-list { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; margin: 12px 0 4px; }
 .whatsapp-profile-card { max-width: 520px; }
+.whatsapp-profile-fields { display: grid; gap: 12px; }
+.whatsapp-profile-loading {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 140px;
+  margin: 8px 0 4px;
+  color: #667085;
+  font-size: 13px;
+}
+.whatsapp-profile-card.is-loading .whatsapp-profile-loading { display: flex; }
+.whatsapp-profile-card.is-loading .whatsapp-profile-fields { display: none; }
+.whatsapp-profile-loading .auth-spinner {
+  width: 24px;
+  height: 24px;
+  border-width: 2px;
+}
 .whatsapp-profile-picture-row {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
