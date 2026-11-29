@@ -17837,10 +17837,16 @@
   }
 
   function fillWhatsAppProfileForm(profile = {}) {
-    $("whatsappProfileDescription").value = String(profile.description || "");
-    $("whatsappProfileAddress").value = String(profile.address || "");
-    $("whatsappProfileEmail").value = String(profile.email || "");
-    $("whatsappProfileWebsite").value = String(profile.website || (Array.isArray(profile.websites) ? profile.websites[0] : "") || "");
+    const description = $("whatsappProfileDescription");
+    const address = $("whatsappProfileAddress");
+    const email = $("whatsappProfileEmail");
+    const website = $("whatsappProfileWebsite");
+    if (description) description.value = String(profile.description || "");
+    if (address) address.value = String(profile.address || "");
+    if (email) email.value = String(profile.email || "");
+    if (website) {
+      website.value = String(profile.website || (Array.isArray(profile.websites) ? profile.websites[0] : "") || "");
+    }
     fillWhatsAppProfileVerticalOptions(state.whatsappProfileVerticals, profile.vertical || "");
     setWhatsAppProfilePicturePreview(profile.profilePictureUrl || "");
     const pictureInput = $("whatsappProfilePictureInput");
@@ -17859,14 +17865,20 @@
     }
     const dialog = $("whatsappProfileDialog");
     const submit = $("whatsappProfileSubmit");
-    $("whatsappProfileChannelId").value = channel.channelId;
-    $("whatsappProfileDialogTitle").textContent = `Profile · ${channel.name}`;
+    if (!dialog || !submit) {
+      showToast("Profile unavailable", "Reload the page and try again.", true);
+      return;
+    }
+    const channelIdInput = $("whatsappProfileChannelId");
+    const title = $("whatsappProfileDialogTitle");
+    if (channelIdInput) channelIdInput.value = channel.channelId;
+    if (title) title.textContent = `Profile · ${channel.name}`;
+    if (!dialog.open) dialog.showModal();
     fillWhatsAppProfileVerticalOptions(DEFAULT_WHATSAPP_PROFILE_VERTICALS, "");
     fillWhatsAppProfileForm({});
     setWhatsAppProfileStatus("Loading profile from Meta…");
     submit.disabled = true;
     submit.textContent = "Save to Meta";
-    dialog.showModal();
     try {
       const result = await state.api.getWhatsAppBusinessProfile(channel.channelId);
       if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
@@ -20342,6 +20354,12 @@
           "merge-contacts": () => { beginContactMergeFlow().catch(() => {}); },
           "open-channel": () => openChannelDialog(),
           "close-channel-dialog": () => $("channelDialog").close(),
+          "edit-whatsapp-profile": () => {
+            openWhatsAppProfileDialog(actionButton.dataset.channelId).catch((error) => {
+              showToast("WhatsApp profile could not be opened", error?.message || "Try again.", true);
+            });
+          },
+          "close-whatsapp-profile": () => $("whatsappProfileDialog")?.close(),
           "delete-channel": deleteEditingChannel,
           "close-webhook-token": () => $("webhookTokenDialog").close(),
           "generate-webhook-token": () => {
