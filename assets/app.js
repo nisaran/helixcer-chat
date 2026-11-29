@@ -12378,44 +12378,81 @@
     });
   }
 
-  function populatePaymentProductOptions(route = selectedComposerRoute(selectedConversation()), { preferDefault = false } = {}) {
-    const select = $("paymentItemSelect");
-    if (!select) return;
-    const settings = paymentChannelSettingsForRoute(route);
-    const current = preferDefault ? "" : String(select.value || "").trim();
-    select.replaceChildren();
-    settings.products.forEach((product) => {
-      select.append(new Option(product.label, product.id));
-    });
-    select.append(new Option("Custom product / service", "custom"));
-    const defaultValue = settings.defaultProductId && settings.products.some((item) => item.id === settings.defaultProductId)
-      ? settings.defaultProductId
-      : (settings.products[0]?.id || "custom");
-    const keepCurrent = !preferDefault && current && (
-      settings.products.some((item) => item.id === current) || current === "custom"
-    );
-    select.value = keepCurrent ? current : defaultValue;
+  function paymentProductByLabel(label, route = selectedComposerRoute(selectedConversation())) {
+    const needle = String(label || "").trim().toLocaleLowerCase();
+    if (!needle) return null;
+    return paymentProductCatalogue(route).find((item) => String(item.label || "").trim().toLocaleLowerCase() === needle) || null;
   }
 
-  function applySelectedPaymentProduct(route = selectedComposerRoute(selectedConversation()), { forceBody = false, preferDefault = false } = {}) {
-    populatePaymentProductOptions(route, { preferDefault });
-    const select = $("paymentItemSelect");
-    const selectedProduct = paymentProductById(select?.value || "", route);
-    const itemInput = $("paymentItemName");
+  function paymentProductOptionPairs(route = selectedComposerRoute(selectedConversation())) {
+    return paymentProductCatalogue(route).map((product) => [product.id, product.label]);
+  }
+
+  function populatePaymentProductOptions(route = selectedComposerRoute(selectedConversation()), { query = "", open = false } = {}) {
+    const input = $("paymentItemName");
+    const menu = $("paymentProductOptions");
+    if (!input || !menu) return;
+    const selectedId = String(input.dataset.selectedProductId || "").trim();
+    searchableComboboxOptions(menu, paymentProductOptionPairs(route), query, selectedId);
+    if (open) setSearchableComboboxOpen(input, menu, Boolean(paymentProductCatalogue(route).length || String(query || "").trim()));
+  }
+
+  function applyPaymentProductFields(product, { forceBody = false } = {}) {
     const quantityInput = $("paymentQuantity");
     const taxInput = $("paymentTax");
     const amountInput = $("paymentAmount");
-    if (selectedProduct) {
-      if (itemInput) {
-        itemInput.value = selectedProduct.label;
-        itemInput.readOnly = true;
+    if (!product) return;
+    if (amountInput && (!String(amountInput.value || "").trim() || forceBody)) amountInput.value = product.amount || "0.00";
+    if (quantityInput) quantityInput.value = String(product.quantity || 1);
+    if (taxInput) taxInput.value = String(product.tax || "0");
+  }
+
+  function choosePaymentProduct(productId, label, route = selectedComposerRoute(selectedConversation()), { forceBody = true } = {}) {
+    const input = $("paymentItemName");
+    const menu = $("paymentProductOptions");
+    if (input) {
+      input.value = label;
+      input.dataset.selectedLabel = label;
+      input.dataset.selectedProductId = productId;
+      input.readOnly = false;
+    }
+    setSearchableComboboxOpen(input, menu, false);
+    applyPaymentProductFields(paymentProductById(productId, route), { forceBody });
+    syncPaymentFormDerivedFields({ forceBody });
+  }
+
+  function invalidatePaymentProductSelection(input) {
+    if (!input || input.value === input.dataset.selectedLabel) return;
+    delete input.dataset.selectedLabel;
+    delete input.dataset.selectedProductId;
+  }
+
+  function applySelectedPaymentProduct(route = selectedComposerRoute(selectedConversation()), { forceBody = false, preferDefault = false } = {}) {
+    const input = $("paymentItemName");
+    const settings = paymentChannelSettingsForRoute(route);
+    populatePaymentProductOptions(route, { open: false });
+    if (preferDefault || !String(input?.value || "").trim()) {
+      const defaultProduct = paymentProductById(settings.defaultProductId, route) || settings.products[0] || null;
+      if (defaultProduct) {
+        choosePaymentProduct(defaultProduct.id, defaultProduct.label, route, { forceBody });
+        return;
       }
-      if (amountInput && (!String(amountInput.value || "").trim() || forceBody)) amountInput.value = selectedProduct.amount || "0.00";
-      if (quantityInput) quantityInput.value = String(selectedProduct.quantity || 1);
-      if (taxInput) taxInput.value = String(selectedProduct.tax || "0");
-    } else if (itemInput) {
-      itemInput.readOnly = false;
-      if (!String(itemInput.value || "").trim()) itemInput.value = "Service Charge";
+      if (input) {
+        input.value = "Service Charge";
+        delete input.dataset.selectedLabel;
+        delete input.dataset.selectedProductId;
+      }
+      syncPaymentFormDerivedFields({ forceBody });
+      return;
+    }
+    const matched = paymentProductByLabel(input.value, route);
+    if (matched) {
+      choosePaymentProduct(matched.id, matched.label, route, { forceBody });
+      return;
+    }
+    if (input) {
+      delete input.dataset.selectedLabel;
+      delete input.dataset.selectedProductId;
     }
     syncPaymentFormDerivedFields({ forceBody });
   }
@@ -20685,9 +20722,67 @@
       sendCurrentPaymentRequest(event.currentTarget);
     });
     $("paymentConfigSelect")?.addEventListener("change", syncPaymentSubmitState);
-    $("paymentItemSelect")?.addEventListener("change", () => applySelectedPaymentProduct());
     $("paymentCurrency")?.addEventListener("change", () => syncPaymentFormDerivedFields({ forceBody: true }));
-    for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentItemName", "paymentCurrency"]) {
+    const paymentItemName = $("paymentItemName");
+    const paymentProductOptions = $("paymentProductOptions");
+    const paymentProductToggle = $("paymentProductToggle");
+    paymentItemName?.addEventListener("focus", () => {
+      const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
+      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
+    });
+    paymentItemName?.addEventListener("click", () => {
+      const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
+      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
+    });
+    paymentItemName?.addEventListener("input", () => {
+      invalidatePaymentProductSelection(paymentItemName);
+      const matched = paymentProductByLabel(paymentItemName.value);
+      if (matched) {
+        paymentItemName.dataset.selectedLabel = matched.label;
+        paymentItemName.dataset.selectedProductId = matched.id;
+        applyPaymentProductFields(matched, { forceBody: true });
+      }
+      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), {
+        query: paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value,
+        open: true,
+      });
+      syncPaymentFormDerivedFields();
+    });
+    paymentItemName?.addEventListener("keydown", (event) => {
+      const menu = paymentProductOptions;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), {
+          query: paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value,
+          open: true,
+        });
+        menu?.querySelector(".searchable-combobox-option")?.focus();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setSearchableComboboxOpen(paymentItemName, menu, false);
+      }
+    });
+    paymentProductToggle?.addEventListener("click", (event) => {
+      event.preventDefault();
+      const open = paymentProductOptions?.hidden !== false;
+      if (open) {
+        populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query: "", open: true });
+        paymentItemName?.focus();
+      } else {
+        setSearchableComboboxOpen(paymentItemName, paymentProductOptions, false);
+      }
+    });
+    paymentProductOptions?.addEventListener("click", (event) => {
+      const option = event.target.closest(".searchable-combobox-option");
+      if (!option) return;
+      choosePaymentProduct(option.dataset.value, option.dataset.label || option.textContent);
+    });
+    paymentProductOptions?.addEventListener("keydown", (event) => {
+      if (event.target.matches(".searchable-combobox-option")) {
+        searchableComboboxOptionKeydown(event, paymentItemName, paymentProductOptions);
+      }
+    });
+    for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentCurrency"]) {
       $(id)?.addEventListener("input", () => syncPaymentFormDerivedFields());
     }
     $("paymentBodyText")?.addEventListener("input", () => {

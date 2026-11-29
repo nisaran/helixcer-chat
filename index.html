@@ -1978,14 +1978,12 @@
         <label class="field-label form-span">Order ID
           <input class="text-field" id="paymentOrderId" name="referenceId" maxlength="35" required readonly>
         </label>
-        <label class="field-label">Product / service
-          <select class="text-field" id="paymentItemSelect" name="productId" required>
-            <option value="">Select a product / service…</option>
-            <option value="custom">Custom product / service</option>
-          </select>
-        </label>
-        <label class="field-label">Custom product / service
-          <input class="text-field" id="paymentItemName" name="itemName" maxlength="60" placeholder="Service Charge" value="Service Charge" required>
+        <label class="field-label form-span">Product / service
+          <span class="searchable-combobox is-clickable" id="paymentProductCombobox">
+            <input class="text-field searchable-combobox-input" id="paymentItemName" name="itemName" maxlength="60" placeholder="Select or type a product / service" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentProductOptions" spellcheck="false" required>
+            <button class="searchable-combobox-toggle" type="button" id="paymentProductToggle" aria-label="Show products" tabindex="-1"></button>
+            <span class="searchable-combobox-menu" id="paymentProductOptions" role="listbox" aria-label="Products or services" hidden></span>
+          </span>
         </label>
         <label class="field-label">Quantity
           <input class="text-field" id="paymentQuantity" name="quantity" type="number" min="1" max="100" step="1" value="1" required>
