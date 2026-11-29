@@ -708,8 +708,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .chat-channel-badge span { overflow: hidden; max-width: 190px; text-overflow: ellipsis; white-space: nowrap; }
 .chat-profile-id { min-width: 0; overflow: hidden; max-width: 210px; flex: 0 1 auto; color: #526075; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-variant-numeric: tabular-nums; }
 .chat-actions { display: flex; align-items: center; gap: 5px; margin-left: auto; }
-.whatsapp-reply-countdown { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 101px; height: 31px; border: 1px solid #bfe4d3; border-radius: 999px; background: #eef9f4; color: #247153; padding: 0 9px; white-space: nowrap; font: 750 12px/1 ui-monospace, SFMono-Regular, Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-.whatsapp-reply-countdown img { width: 19px; height: 19px; flex: 0 0 19px; object-fit: contain; }
+.whatsapp-reply-countdown { display: inline-flex; align-items: center; justify-content: center; min-width: 84px; height: 31px; border: 1px solid #bfe4d3; border-radius: 999px; background: #eef9f4; color: #247153; padding: 0 11px; white-space: nowrap; font: 750 12px/1 ui-monospace, SFMono-Regular, Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .whatsapp-reply-countdown[hidden] { display: none; }
 .whatsapp-reply-countdown[data-expired="true"] { border-color: var(--line); background: #f3f5f3; color: var(--muted); }
 .conversation-menu-wrap { position: relative; flex: 0 0 auto; }
@@ -3373,8 +3372,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   .chat-profile-id { max-width: min(30vw, 140px); }
   #chatPresence { display: none; }
   .chat-actions .icon-button { display: none; }
-  .whatsapp-reply-countdown { min-width: 96px; height: 30px; gap: 5px; padding-inline: 7px; font-size: 11px; }
-  .whatsapp-reply-countdown img { width: 18px; height: 18px; flex-basis: 18px; }
+  .whatsapp-reply-countdown { min-width: 78px; height: 30px; padding-inline: 9px; font-size: 11px; }
   .compact-select { max-width: 92px; }
   .assignee-select { display: none; }
   .message-stack { max-width: 86%; }

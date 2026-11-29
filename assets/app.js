@@ -5805,10 +5805,32 @@
     else renderMessageJumpButton();
   }
 
+  function routeConnectorType(route) {
+    if (!route) return "";
+    return String(route.connectorType || channelFor(route.channelId)?.connectorType || "").trim();
+  }
+
   function isWhatsAppRoute(route) {
-    if (!route) return false;
-    const connectorType = route.connectorType || channelFor(route.channelId).connectorType;
+    const connectorType = routeConnectorType(route);
     return connectorType === "whatsapp" || connectorType === "whatsapp_cloud";
+  }
+
+  function isTimedReplyRoute(route) {
+    const connectorType = routeConnectorType(route);
+    return connectorType === "whatsapp" ||
+      connectorType === "whatsapp_cloud" ||
+      connectorType === "facebook_messenger" ||
+      connectorType === "messenger" ||
+      connectorType === "instagram" ||
+      connectorType === "instagram_messaging";
+  }
+
+  function timedReplyProviderLabel(route) {
+    const connectorType = routeConnectorType(route);
+    if (connectorType === "facebook_messenger" || connectorType === "messenger") return "Facebook";
+    if (connectorType === "instagram" || connectorType === "instagram_messaging") return "Instagram";
+    if (isWhatsAppRoute(route)) return "WhatsApp";
+    return "channel";
   }
 
   function isWhatsAppConversation(conversation = selectedConversation()) {
@@ -5853,8 +5875,15 @@
       return;
     }
     const replyRoute = messageRoute(message, conversation);
-    if (isWhatsAppRoute(replyRoute) && !whatsappReplyWindow(conversation, replyRoute).allowed) {
-      showToast("Use a WhatsApp template", "A specific-message reply can only be sent inside the 24-hour reply window.", true);
+    if (isTimedReplyRoute(replyRoute) && !timedReplyWindow(conversation, replyRoute).allowed) {
+      const providerLabel = timedReplyProviderLabel(replyRoute);
+      showToast(
+        isWhatsAppRoute(replyRoute) ? "Use a WhatsApp template" : `${providerLabel} window closed`,
+        isWhatsAppRoute(replyRoute)
+          ? "A specific-message reply can only be sent inside the 24-hour reply window."
+          : `A specific-message reply can only be sent inside the ${providerLabel} 24-hour messaging window.`,
+        true
+      );
       return;
     }
     state.replyingTo = { conversationId: conversation.conversationId, messageId: message.messageId, message };
@@ -6015,19 +6044,36 @@
   }
 
   function whatsappReplyWindow(conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
-    if (!isWhatsAppRoute(route)) return { allowed: true, expiresAt: "" };
+    return timedReplyWindow(conversation, route);
+  }
+
+  function timedReplyWindow(conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    if (!isTimedReplyRoute(route)) return { allowed: true, expiresAt: "", providerLabel: "" };
+    const providerLabel = timedReplyProviderLabel(route);
     if (typeof route?.freeformAllowed === "boolean") {
-      return { allowed: route.freeformAllowed, expiresAt: route.replyWindowExpiresAt || "" };
+      return {
+        allowed: route.freeformAllowed,
+        expiresAt: route.replyWindowExpiresAt || "",
+        providerLabel,
+      };
+    }
+    if (!conversation?.conversationId) {
+      return { allowed: false, expiresAt: "", providerLabel };
     }
     const messages = state.messages.get(conversation.conversationId);
-    if (!messages) return { allowed: true, expiresAt: "" };
+    if (!messages) return { allowed: true, expiresAt: "", providerLabel };
+    const routeKey = conversationRouteKey(route);
     const latestInbound = messages
       .filter((message) => message.direction === "inbound" &&
-        conversationRouteKey(messageRoute(message, conversation) || {}) === conversationRouteKey(route))
+        conversationRouteKey(messageRoute(message, conversation) || {}) === routeKey)
       .reduce((latest, message) => Math.max(latest, new Date(message.timestamp).getTime() || 0), 0);
-    if (!latestInbound) return { allowed: false, expiresAt: "" };
-    const expiresAt = new Date(latestInbound + 24 * 60 * 60 * 1000).toISOString();
-    return { allowed: Date.now() < new Date(expiresAt).getTime(), expiresAt };
+    if (!latestInbound) return { allowed: false, expiresAt: "", providerLabel };
+    const expiresAt = new Date(latestInbound + WHATSAPP_REPLY_WINDOW_MS).toISOString();
+    return {
+      allowed: Date.now() < new Date(expiresAt).getTime(),
+      expiresAt,
+      providerLabel,
+    };
   }
 
   function replyWindowCountdownText(expiresAt, now = Date.now()) {
@@ -6040,42 +6086,47 @@
     return [hours, minutes, remainder].map((value) => String(value).padStart(2, "0")).join(":");
   }
 
-  function latestInboundWhatsAppReplyWindow(conversation = selectedConversation()) {
+  function selectedRouteReplyWindow(conversation = selectedConversation()) {
     if (!conversation) return null;
-    const routes = conversationRoutes(conversation).filter(isWhatsAppRoute);
-    const candidates = [];
-    routes.forEach((route) => {
-      const routeExpiry = new Date(route.replyWindowExpiresAt || "").getTime();
-      const routeInbound = new Date(route.lastInboundAt || "").getTime();
-      const inboundAt = Number.isFinite(routeInbound)
-        ? routeInbound
-        : Number.isFinite(routeExpiry) ? routeExpiry - WHATSAPP_REPLY_WINDOW_MS : NaN;
-      if (!Number.isFinite(inboundAt)) return;
-      const expectedExpiry = inboundAt + WHATSAPP_REPLY_WINDOW_MS;
-      const authoritativeExpiry = Number.isFinite(routeExpiry) &&
-        (!Number.isFinite(routeInbound) || Math.abs(routeExpiry - expectedExpiry) < 60_000);
-      candidates.push({
-        inboundAt,
-        expiresAt: authoritativeExpiry ? routeExpiry : expectedExpiry,
-        routeKey: conversationRouteKey(route),
-      });
-    });
+    const route = selectedComposerRoute(conversation);
+    if (!isTimedReplyRoute(route)) return null;
+    const routeKey = conversationRouteKey(route);
+    const providerLabel = timedReplyProviderLabel(route);
+    const routeExpiry = new Date(route.replyWindowExpiresAt || "").getTime();
+    const routeInbound = new Date(route.lastInboundAt || "").getTime();
+    let inboundAt = Number.isFinite(routeInbound)
+      ? routeInbound
+      : Number.isFinite(routeExpiry) ? routeExpiry - WHATSAPP_REPLY_WINDOW_MS : NaN;
+    let expiresAt = Number.isFinite(routeExpiry)
+      ? routeExpiry
+      : Number.isFinite(inboundAt) ? inboundAt + WHATSAPP_REPLY_WINDOW_MS : NaN;
+    if (typeof route.freeformAllowed === "boolean" && Number.isFinite(routeExpiry)) {
+      return { routeKey, expiresAt: routeExpiry, providerLabel, allowed: route.freeformAllowed };
+    }
     (state.messages.get(conversation.conversationId) || []).forEach((message) => {
       if (message.direction !== "inbound") return;
-      const route = messageRoute(message, conversation);
-      if (!isWhatsAppRoute(route)) return;
-      const inboundAt = new Date(message.timestamp || "").getTime();
-      if (!Number.isFinite(inboundAt)) return;
-      const routeKey = conversationRouteKey(route || {});
-      const authoritativeRoute = candidates.find((candidate) => candidate.routeKey === routeKey && candidate.inboundAt >= inboundAt);
-      candidates.push({
-        inboundAt,
-        expiresAt: authoritativeRoute?.expiresAt || inboundAt + WHATSAPP_REPLY_WINDOW_MS,
-        routeKey,
-      });
+      const messageRouteItem = messageRoute(message, conversation);
+      if (conversationRouteKey(messageRouteItem || {}) !== routeKey) return;
+      const messageInboundAt = new Date(message.timestamp || "").getTime();
+      if (!Number.isFinite(messageInboundAt)) return;
+      if (!Number.isFinite(inboundAt) || messageInboundAt > inboundAt) {
+        inboundAt = messageInboundAt;
+        expiresAt = messageInboundAt + WHATSAPP_REPLY_WINDOW_MS;
+      }
     });
-    if (!candidates.length) return null;
-    return candidates.reduce((latest, candidate) => candidate.inboundAt > latest.inboundAt ? candidate : latest);
+    if (!Number.isFinite(expiresAt)) {
+      return { routeKey, expiresAt: 0, providerLabel, allowed: false };
+    }
+    if (Number.isFinite(routeExpiry) && Number.isFinite(inboundAt)) {
+      const expectedExpiry = inboundAt + WHATSAPP_REPLY_WINDOW_MS;
+      if (Math.abs(routeExpiry - expectedExpiry) < 60_000) expiresAt = routeExpiry;
+    }
+    return {
+      routeKey,
+      expiresAt,
+      providerLabel,
+      allowed: Date.now() < expiresAt,
+    };
   }
 
   function stopWhatsAppReplyCountdown({ hide = false } = {}) {
@@ -6091,32 +6142,43 @@
     textHost.textContent = "";
     host.removeAttribute("data-expired");
     host.title = "";
+    host.setAttribute("aria-label", "Reply window remaining");
   }
 
   function syncWhatsAppReplyCountdown(conversation = selectedConversation()) {
     const host = $("whatsappReplyCountdown");
     const textHost = $("whatsappReplyCountdownText");
-    const windowState = latestInboundWhatsAppReplyWindow(conversation);
+    const windowState = selectedRouteReplyWindow(conversation);
     if (!conversation || !windowState) {
       stopWhatsAppReplyCountdown({ hide: true });
       return;
     }
-    const key = `${conversation.conversationId}:${windowState.routeKey}:${windowState.expiresAt}`;
+    const key = `${conversation.conversationId}:${windowState.routeKey}:${windowState.expiresAt || 0}`;
     if (key !== whatsappReplyCountdownKey) {
       stopWhatsAppReplyCountdown();
       whatsappReplyCountdownKey = key;
     }
+    const providerLabel = windowState.providerLabel || "channel";
     const update = () => {
       if (state.selectedConversationId !== conversation.conversationId || whatsappReplyCountdownKey !== key) {
         stopWhatsAppReplyCountdown({ hide: true });
         return;
       }
-      const remaining = replyWindowCountdownText(windowState.expiresAt);
-      const expired = new Date(windowState.expiresAt).getTime() <= Date.now();
+      const currentRoute = selectedComposerRoute(conversation);
+      if (!isTimedReplyRoute(currentRoute) || conversationRouteKey(currentRoute) !== windowState.routeKey) {
+        stopWhatsAppReplyCountdown({ hide: true });
+        return;
+      }
+      const remaining = replyWindowCountdownText(
+        windowState.expiresAt ? new Date(windowState.expiresAt).toISOString() : ""
+      );
+      const expired = !windowState.expiresAt || Number(windowState.expiresAt) <= Date.now();
       host.hidden = false;
       textHost.textContent = remaining || "00:00:00";
       host.dataset.expired = String(expired);
-      host.title = expired ? "WhatsApp reply window expired" : `WhatsApp reply window: ${textHost.textContent} remaining`;
+      host.title = expired
+        ? `${providerLabel} reply window expired`
+        : `${providerLabel} reply window: ${textHost.textContent} remaining`;
       host.setAttribute("aria-label", host.title);
       if (expired && whatsappReplyCountdownTimer !== null) {
         clearInterval(whatsappReplyCountdownTimer);
@@ -6124,7 +6186,7 @@
       }
     };
     update();
-    if (whatsappReplyCountdownTimer === null && new Date(windowState.expiresAt).getTime() > Date.now()) {
+    if (whatsappReplyCountdownTimer === null && windowState.expiresAt && Number(windowState.expiresAt) > Date.now()) {
       whatsappReplyCountdownTimer = setInterval(update, 1000);
     }
   }
@@ -6277,9 +6339,11 @@
     const conversation = selectedConversation();
     const route = selectedComposerRoute(conversation);
     const whatsapp = isWhatsAppRoute(route);
-    const windowState = whatsappReplyWindow(conversation, route);
+    const timedRoute = isTimedReplyRoute(route);
+    const windowState = timedReplyWindow(conversation, route);
+    const providerLabel = windowState.providerLabel || timedReplyProviderLabel(route);
     const permissionBlocked = Boolean(conversation && !hasChatReplyAccess(conversation));
-    const windowBlocked = Boolean(conversation && whatsapp && !windowState.allowed);
+    const windowBlocked = Boolean(conversation && timedRoute && !windowState.allowed);
     const blocked = permissionBlocked || windowBlocked;
     const input = $("messageInput");
     const send = $("sendButton");
@@ -6309,12 +6373,16 @@
         ? "You can only reply to conversations assigned to you"
         : "You do not have permission to reply")
       : windowBlocked
-        ? "The customer has not messaged on WhatsApp in the last 24 hours. You can only send approved WhatsApp message templates"
+        ? (whatsapp
+          ? "The customer has not messaged on WhatsApp in the last 24 hours. You can only send approved WhatsApp message templates"
+          : `The customer has not messaged on ${providerLabel} in the last 24 hours.`)
         : "Message...";
     $("messageForm").classList.toggle("is-window-closed", blocked);
     attach.title = permissionBlocked ? "You cannot reply in this conversation"
       : !attachmentSupported ? "Attachments are available for WhatsApp, Telegram, Messenger, and Instagram conversations"
-      : windowBlocked ? "Send an approved template to reopen the conversation" : "Attach files";
+      : windowBlocked
+        ? (whatsapp ? "Send an approved template to reopen the conversation" : `${providerLabel} reply window is closed`)
+        : "Attach files";
     renderComposerRouteControl(conversation, route);
     renderAttachmentQueue();
     syncWhatsAppReplyCountdown(conversation);
@@ -11196,9 +11264,16 @@
     const replyToMessageId = state.replyingTo?.conversationId === conversation?.conversationId
       ? state.replyingTo.messageId : "";
     if (!conversation || (!text && !queued.length)) return;
-    if (isWhatsAppRoute(route) && !whatsappReplyWindow(conversation, route).allowed) {
+    if (isTimedReplyRoute(route) && !timedReplyWindow(conversation, route).allowed) {
       renderComposerState();
-      showToast("Use a WhatsApp template", "The 24-hour reply window is closed for this conversation.", true);
+      const providerLabel = timedReplyProviderLabel(route);
+      showToast(
+        isWhatsAppRoute(route) ? "Use a WhatsApp template" : `${providerLabel} window closed`,
+        isWhatsAppRoute(route)
+          ? "The 24-hour reply window is closed for this conversation."
+          : `The ${providerLabel} 24-hour messaging window is closed for this conversation.`,
+        true
+      );
       return;
     }
     if (queued.length) {
@@ -12065,10 +12140,21 @@
       showToast("Attachments unavailable", "File sending is currently available for WhatsApp, Telegram, Messenger, and Instagram conversations.", true);
       return;
     }
-    if (!whatsappReplyWindow(conversation).allowed) {
-      renderComposerState();
-      showToast("Use a WhatsApp template", "Attachments cannot be sent after the 24-hour reply window closes.", true);
-      return;
+    {
+      const route = selectedComposerRoute(conversation);
+      const windowState = timedReplyWindow(conversation, route);
+      if (isTimedReplyRoute(route) && !windowState.allowed) {
+        renderComposerState();
+        const providerLabel = windowState.providerLabel || timedReplyProviderLabel(route);
+        showToast(
+          isWhatsAppRoute(route) ? "Use a WhatsApp template" : `${providerLabel} window closed`,
+          isWhatsAppRoute(route)
+            ? "Attachments cannot be sent after the 24-hour reply window closes."
+            : `Attachments cannot be sent after the ${providerLabel} 24-hour messaging window closes.`,
+          true
+        );
+        return;
+      }
     }
     const queue = state.pendingAttachments.get(conversation.conversationId) || [];
     for (const file of files) {
