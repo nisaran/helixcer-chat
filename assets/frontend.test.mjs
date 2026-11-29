@@ -788,7 +788,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261129-payment-form/);
+  assert.match(html, /app\.js\?v=20261129-template-outline/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
