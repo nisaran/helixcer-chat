@@ -2193,12 +2193,65 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   padding-top: 16px;
 }
 .import-chat-actions .subtle { margin: 0; max-width: 420px; line-height: 1.5; }
+.whatsapp-payments-surface { max-width: 1040px; }
+.whatsapp-payments-form { display: grid; gap: 18px; padding: 18px 20px 20px; }
+.whatsapp-payments-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.whatsapp-payments-grid .form-span { grid-column: 1 / -1; }
+.whatsapp-payment-variables,
+.whatsapp-payment-products {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fbfcfd;
+  padding: 14px;
+}
+.whatsapp-payment-variables strong { display: block; margin-bottom: 10px; font-size: 12px; }
+.whatsapp-payment-variable-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.whatsapp-payment-variable-chip {
+  border: 1px dashed #c8d1db;
+  border-radius: 999px;
+  background: white;
+  color: #344054;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.whatsapp-payment-products-head { margin-bottom: 10px; }
+.whatsapp-payment-product-list { display: grid; gap: 12px; }
+.whatsapp-payment-product-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  padding: 12px;
+}
+.whatsapp-payment-product-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(120px, .7fr)) auto auto;
+  gap: 10px;
+  align-items: end;
+}
+.whatsapp-payment-product-grid .field-label { margin: 0; }
+.whatsapp-payment-product-card-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.whatsapp-payment-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #475467;
+  font-size: 11px;
+  font-weight: 650;
+}
+.whatsapp-payment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 @media (max-width: 720px) {
-  .import-chat-grid, .import-chat-stats, .import-chat-mapping-row { grid-template-columns: 1fr; }
+  .import-chat-grid, .import-chat-stats, .import-chat-mapping-row, .whatsapp-payments-grid, .whatsapp-payment-product-grid { grid-template-columns: 1fr; }
   .import-chat-actions { align-items: stretch; flex-direction: column-reverse; }
   .import-chat-action-buttons { width: 100%; }
   .import-chat-action-buttons .primary-button,
   .import-chat-action-buttons .secondary-button { flex: 1 1 auto; }
+  .whatsapp-payment-actions > button { width: 100%; }
 }
 
 .campaigns-route {

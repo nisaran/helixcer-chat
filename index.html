@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261129-modal-keyboard">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261129-whatsapp-payment-config">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261129-modal-keyboard" defer></script>
+  <script src="./assets/app.js?v=20261129-whatsapp-payment-config" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -124,6 +124,10 @@
               <button class="nav-button nav-subitem" type="button" data-route="whatsapp-templates" data-permission="channels.templates">
                 <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
                 <span>WhatsApp Templates</span>
+              </button>
+              <button class="nav-button nav-subitem" type="button" data-route="whatsapp-payments" data-permission="channels.manage">
+                <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
+                <span>WhatsApp Payment</span>
               </button>
               <button class="nav-button nav-subitem" type="button" data-route="import-chat" data-permission="channels.import">
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg></span>
@@ -991,6 +995,64 @@
           </div>
           <div class="template-library-notice" id="whatsappTemplateLibraryNotice" role="status" hidden></div>
           <div class="template-library-grid" id="whatsappTemplateGrid" aria-live="polite"></div>
+        </section>
+      </section>
+
+      <section class="route content-route" id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments" aria-labelledby="whatsappPaymentsTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <p class="eyebrow">Channel data</p>
+            <h2 id="whatsappPaymentsTitle">WhatsApp Payment</h2>
+            <p>Configure payment defaults, product or service rows, and a reusable custom message for each WhatsApp channel.</p>
+          </div>
+        </div>
+        <section class="surface whatsapp-payments-surface" aria-labelledby="whatsappPaymentsFormTitle">
+          <div class="surface-toolbar">
+            <div>
+              <strong id="whatsappPaymentsFormTitle">Payment setup</strong>
+              <span class="subtle">Save a default Meta payment configuration, a product or service catalogue, and a message template with contact and payment variables.</span>
+            </div>
+          </div>
+          <form class="whatsapp-payments-form" id="whatsappPaymentsForm" autocomplete="off">
+            <div class="whatsapp-payments-grid">
+              <label class="field-label" for="whatsappPaymentChannelSelect">
+                WhatsApp channel
+                <select class="text-field" id="whatsappPaymentChannelSelect" name="channelId" required>
+                  <option value="">Select a channel…</option>
+                </select>
+              </label>
+              <label class="field-label" for="whatsappPaymentConfigSelect">
+                Default payment configuration
+                <select class="text-field" id="whatsappPaymentConfigSelect" name="defaultConfigurationName" required disabled>
+                  <option value="">Choose a channel first…</option>
+                </select>
+              </label>
+              <label class="field-label form-span" for="whatsappPaymentMessageTemplate">
+                Custom message template
+                <textarea class="text-field" id="whatsappPaymentMessageTemplate" name="messageTemplate" rows="4" maxlength="1024" placeholder="Please pay {{payment.total_inr}} for {{payment.item_name}}."></textarea>
+              </label>
+            </div>
+            <div class="template-library-notice" id="whatsappPaymentStatus" role="status">Select a WhatsApp channel to load its payment setup.</div>
+            <div class="whatsapp-payment-variables">
+              <strong>Available variables</strong>
+              <div class="whatsapp-payment-variable-list" id="whatsappPaymentVariableList"></div>
+              <p class="subtle">Contact variables are filled from the current chat. Payment variables come from the selected product or service and the form totals.</p>
+            </div>
+            <div class="whatsapp-payment-products">
+              <div class="surface-toolbar whatsapp-payment-products-head">
+                <div>
+                  <strong>Products or services</strong>
+                  <span class="subtle">Add reusable rows for quick payment requests. One row can be the default.</span>
+                </div>
+                <button class="secondary-button" id="whatsappPaymentAddProduct" type="button">Add product/service</button>
+              </div>
+              <div class="whatsapp-payment-product-list" id="whatsappPaymentProductList"></div>
+            </div>
+            <div class="whatsapp-payment-actions">
+              <button class="secondary-button" id="whatsappPaymentReset" type="button">Reset</button>
+              <button class="primary-button" id="whatsappPaymentSave" type="submit">Save payment setup</button>
+            </div>
+          </form>
         </section>
       </section>
 
@@ -1909,7 +1971,12 @@
         <label class="field-label form-span">Order ID
           <input class="text-field" id="paymentOrderId" name="referenceId" maxlength="35" required readonly>
         </label>
-        <label class="field-label">Item
+        <label class="field-label">Product / service
+          <select class="text-field" id="paymentItemSelect" name="productId" required>
+            <option value="custom">Custom product / service</option>
+          </select>
+        </label>
+        <label class="field-label">Custom product / service
           <input class="text-field" id="paymentItemName" name="itemName" maxlength="60" placeholder="Service Charge" value="Service Charge" required>
         </label>
         <label class="field-label">Quantity
