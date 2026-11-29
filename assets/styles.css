@@ -2900,8 +2900,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .viewport-fit-modal {
   max-height: calc(var(--vv-height, 100dvh) - 24px);
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   margin: max(12px, var(--vv-offset-top, 0px)) auto auto;
@@ -2910,6 +2909,12 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-height: inherit;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0;
 }
 .viewport-fit-modal .modal-actions {
   position: sticky;
@@ -2917,7 +2922,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   z-index: 3;
   margin-top: 16px;
   margin-inline: -21px;
-  margin-bottom: -21px;
+  margin-bottom: 0;
   border-top: 1px solid var(--line);
   background: white;
   padding: 14px 21px calc(14px + env(safe-area-inset-bottom, 0px));
@@ -3832,7 +3837,7 @@ html.vv-keyboard-open .viewport-fit-modal {
   .viewport-fit-modal .modal-card { padding: 16px 14px; }
   .viewport-fit-modal .modal-actions {
     margin-inline: -14px;
-    margin-bottom: -16px;
+    margin-bottom: 0;
     padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
   }
   .viewport-fit-modal .modal-head h2 { font-size: 20px; }
