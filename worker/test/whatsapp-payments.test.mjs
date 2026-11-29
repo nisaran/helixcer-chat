@@ -72,7 +72,14 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
   assert.equal(interactive.action.parameters.order.items.length, 1);
   assert.equal(interactive.action.parameters.order.items[0].name, 'Order payment');
   assert.equal(interactive.action.parameters.order.items[0].quantity, 1);
-  assert.equal(interactive.action.parameters.order.items[0].importer_address, 'India');
+  assert.deepEqual(interactive.action.parameters.order.items[0].importer_address, {
+    address_line1: 'India',
+    city: 'India',
+    zone_code: 'DL',
+    postal_code: '110001',
+    country_code: 'IN'
+  });
+  assert.equal(interactive.action.parameters.order.items[0].country_of_origin, 'India');
   assert.equal(interactive.action.parameters.order.items[0].importer_adress, undefined);
   assert.equal(
     interactive.action.parameters.payment_settings[0].payment_gateway.configuration_name,
