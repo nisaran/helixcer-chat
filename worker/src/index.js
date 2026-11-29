@@ -109,6 +109,7 @@ import {
   fetchWhatsAppPaymentConfigurations,
   formatCurrencyPreview,
   formatInrPreview,
+  parsePaymentAmountRupees,
   validatePaymentRequestInput
 } from './whatsapp-payments.js';
 import {
