@@ -189,7 +189,7 @@ export function buildWhatsAppPaymentInteractive(request) {
         quantity: 1,
         country_of_origin: request.countryOfOrigin,
         importer_name: request.importerName,
-        // Docs sometimes show the typo importer_adress; Graph API expects importer_address.
+        // Graph API expects the correctly spelled importer_address key.
         importer_address: request.importerAddress
       }],
       subtotal: amount,

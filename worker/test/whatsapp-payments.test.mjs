@@ -72,6 +72,8 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
   assert.equal(interactive.action.parameters.order.items.length, 1);
   assert.equal(interactive.action.parameters.order.items[0].name, 'Order payment');
   assert.equal(interactive.action.parameters.order.items[0].quantity, 1);
+  assert.equal(interactive.action.parameters.order.items[0].importer_address, 'India');
+  assert.equal(interactive.action.parameters.order.items[0].importer_adress, undefined);
   assert.equal(
     interactive.action.parameters.payment_settings[0].payment_gateway.configuration_name,
     'razor-main'
