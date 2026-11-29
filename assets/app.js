@@ -20748,23 +20748,28 @@
     const paymentProductOptions = $("paymentProductOptions");
     const paymentProductToggle = $("paymentProductToggle");
     const paymentProductCombobox = $("paymentProductCombobox");
-    const openPaymentProductMenu = () => {
-      const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
-      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
+    const openPaymentProductMenu = ({ query } = {}) => {
+      const nextQuery = query == null
+        ? (paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value)
+        : query;
+      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query: nextQuery, open: true });
     };
+    // Select text for quick edit, but do not auto-open the menu on focus/click.
+    // Open only via the chevron, typing, or ArrowDown so outside taps can dismiss it cleanly.
     paymentItemName?.addEventListener("focus", () => {
       selectPaymentFieldText(paymentItemName);
-      openPaymentProductMenu();
     });
     paymentItemName?.addEventListener("click", () => {
       selectPaymentFieldText(paymentItemName);
-      openPaymentProductMenu();
     });
-    // Close when tapping anywhere else in the payment dialog, including non-input areas.
-    $("paymentDialog")?.addEventListener("pointerdown", (event) => {
+    const dismissPaymentProductMenuIfOutside = (event) => {
+      if (!$("paymentDialog")?.open) return;
       if (event.target.closest("#paymentProductCombobox")) return;
       closePaymentProductMenu();
-    }, true);
+    };
+    // Capture on both the dialog and document so taps on non-input form areas always dismiss.
+    $("paymentDialog")?.addEventListener("pointerdown", dismissPaymentProductMenuIfOutside, true);
+    document.addEventListener("pointerdown", dismissPaymentProductMenuIfOutside, true);
     $("paymentForm")?.addEventListener("focusin", (event) => {
       if (event.target.closest("#paymentProductCombobox")) return;
       closePaymentProductMenu();
@@ -20796,10 +20801,7 @@
       const menu = paymentProductOptions;
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), {
-          query: paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value,
-          open: true,
-        });
+        openPaymentProductMenu();
         menu?.querySelector(".searchable-combobox-option")?.focus();
       } else if (event.key === "Escape") {
         event.preventDefault();
@@ -20808,10 +20810,12 @@
     });
     paymentProductToggle?.addEventListener("click", (event) => {
       event.preventDefault();
-      const open = paymentProductOptions?.hidden !== false;
-      if (open) {
-        populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query: "", open: true });
+      event.stopPropagation();
+      const shouldOpen = Boolean(paymentProductOptions?.hidden);
+      if (shouldOpen) {
+        openPaymentProductMenu({ query: "" });
         paymentItemName?.focus();
+        selectPaymentFieldText(paymentItemName);
       } else {
         closePaymentProductMenu();
       }
