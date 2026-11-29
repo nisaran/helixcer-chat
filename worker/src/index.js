@@ -10684,7 +10684,7 @@ function sanitizeWhatsAppPaymentProduct(raw = {}, index = 0) {
     throw httpError(400, `Product ${index + 1} quantity must be between 1 and 100.`);
   }
   try {
-    parsePaymentAmountRupees(amount || '0.01', { label: `Product ${index + 1} amount` });
+    parsePaymentAmountRupees(amount || '0', { allowZero: true, label: `Product ${index + 1} amount` });
     parsePaymentAmountRupees(tax || '0', { allowZero: true, label: `Product ${index + 1} tax` });
   } catch (error) {
     throw httpError(error.status || 400, error.message || `Product ${index + 1} is invalid.`);
