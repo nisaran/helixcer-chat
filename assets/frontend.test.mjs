@@ -389,12 +389,15 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(html, /id="paymentDialog"/);
   assert.match(html, /id="paymentButton"/);
   assert.match(html, /id="paymentOrderId"/);
-  assert.match(html, /id="paymentItemSelect"/);
+  assert.match(html, /id="paymentProductCombobox"/);
+  assert.match(html, /id="paymentItemName"/);
+  assert.match(html, /id="paymentProductOptions"/);
   assert.match(html, /id="paymentCurrency"/);
   assert.match(html, /id="paymentQuantity"/);
   assert.match(html, /id="paymentTax"/);
   assert.match(html, /id="paymentTotal"[^>]*readonly/);
-  assert.match(html, /value="Service Charge"/);
+  assert.match(html, /placeholder="Select or type a product \/ service"/);
+  assert.match(app, /choosePaymentProduct/);
   assert.match(html, /id="composerMoreMenu"[^>]*role="menu"/);
   assert.match(html, /data-action="toggle-composer-more"/);
   assert.match(html, /data-action="open-payment"/);
