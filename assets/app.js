@@ -18857,7 +18857,36 @@
     if (!event.repeat) sendCurrentMessage();
   }
 
+  function syncVisualViewportInsets() {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const height = Math.max(1, Math.round(vv?.height || window.innerHeight || 0));
+    const offsetTop = Math.max(0, Math.round(vv?.offsetTop || 0));
+    const layoutHeight = Math.max(height, Math.round(window.innerHeight || height));
+    root.style.setProperty("--vv-height", `${height}px`);
+    root.style.setProperty("--vv-offset-top", `${offsetTop}px`);
+    root.classList.toggle("vv-keyboard-open", height < layoutHeight * 0.88);
+  }
+
+  function scrollViewportFitFieldIntoView(target) {
+    const field = target?.closest?.("input, textarea, select, [role='combobox']");
+    const dialog = field?.closest?.("dialog.viewport-fit-modal");
+    if (!dialog?.open || !field) return;
+    window.requestAnimationFrame(() => {
+      try {
+        field.scrollIntoView({ block: "center", inline: "nearest" });
+      } catch {
+        field.scrollIntoView();
+      }
+    });
+  }
+
   function bindEvents() {
+    syncVisualViewportInsets();
+    window.visualViewport?.addEventListener("resize", syncVisualViewportInsets);
+    window.visualViewport?.addEventListener("scroll", syncVisualViewportInsets);
+    window.addEventListener("resize", syncVisualViewportInsets);
+    document.addEventListener("focusin", (event) => scrollViewportFitFieldIntoView(event.target));
     document.addEventListener("click", (event) => {
       if (state.contactRouteMenu &&
           !state.contactRouteMenu.menu.contains(event.target) &&
