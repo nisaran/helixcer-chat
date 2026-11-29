@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261129-timer-bar-assign">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261129-composer-more">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261129-timer-bar-assign" defer></script>
+  <script src="./assets/app.js?v=20261129-composer-more" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -390,11 +390,23 @@
                         </button>
                         <div class="composer-emoji-picker" id="emojiPickerPanel" role="dialog" aria-label="Choose an emoji" hidden></div>
                       </div>
-                      <button class="template-button" id="templateButton" type="button" data-action="open-template" hidden>Template</button>
-                      <button class="template-button payment-button" id="paymentButton" type="button" data-action="open-payment" hidden title="Send a WhatsApp payment request">Payment</button>
+                      <button class="composer-icon template-button" id="templateButton" type="button" data-action="open-template" hidden aria-label="Send template" title="Send template">T</button>
                       <button class="composer-icon note-button" id="noteButton" type="button" data-action="open-note" aria-label="Add internal note" title="Add internal note">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M15 3v4h4M8 12h8M8 16h6"/></svg>
                       </button>
+                      <div class="composer-more-wrap">
+                        <button class="composer-icon composer-more-button" id="composerMoreButton" type="button" data-action="toggle-composer-more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="composerMoreMenu" title="More actions">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 13 4-4 4 4"/></svg>
+                        </button>
+                        <div class="composer-more-menu" id="composerMoreMenu" role="menu" hidden>
+                          <button class="composer-more-item" id="paymentButton" type="button" role="menuitem" data-action="open-payment" hidden title="Send a WhatsApp payment request">
+                            <span class="composer-more-item-icon payment-icon" aria-hidden="true">
+                              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 8.5h5.2M14.2 8.5 11.4 12H15M9 12h2.4M9 15.5h6"/></svg>
+                            </span>
+                            <span>Payment</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
                     <div class="send-group">
                       <span class="send-hint" id="sendHint">Use Send to send</span>

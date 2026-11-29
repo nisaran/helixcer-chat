@@ -4994,6 +4994,7 @@
       closeConversationActionMenu();
       closeComposerRouteMenu();
       closeEmojiPicker();
+      closeComposerMoreMenu();
       state.unreadMarker = markRead && unreadCount > 0 ? { conversationId, count: unreadCount } : null;
     }
     // In-app navigation leaves deep-link solo-list mode; hash-driven opens keep it.
@@ -6225,6 +6226,29 @@
     if (restoreFocus) button.focus();
   }
 
+  function closeComposerMoreMenu({ restoreFocus = false } = {}) {
+    const menu = $("composerMoreMenu");
+    const button = $("composerMoreButton");
+    if (!menu || !button || menu.hidden) return;
+    menu.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restoreFocus) button.focus();
+  }
+
+  function toggleComposerMoreMenu() {
+    const menu = $("composerMoreMenu");
+    const button = $("composerMoreButton");
+    if (!menu || !button || button.disabled || button.hidden) return;
+    const opening = menu.hidden;
+    if (opening) {
+      closeEmojiPicker();
+      closeComposerRouteMenu();
+    }
+    menu.hidden = !opening;
+    button.setAttribute("aria-expanded", String(opening));
+    if (opening) menu.querySelector("button:not([hidden]):not(:disabled)")?.focus();
+  }
+
   const COMPOSER_EMOJI_OPTIONS = Object.freeze([
     "😀", "😁", "😂", "🤣", "😊", "😍", "🥰", "😘",
     "😎", "🤔", "😅", "😢", "😭", "😡", "👍", "👎",
@@ -6265,7 +6289,10 @@
     const button = $("emojiPickerButton");
     if (!panel || !button || button.disabled) return;
     const opening = panel.hidden;
-    if (opening) closeComposerRouteMenu();
+    if (opening) {
+      closeComposerRouteMenu();
+      closeComposerMoreMenu();
+    }
     panel.hidden = !opening;
     button.setAttribute("aria-expanded", String(opening));
     if (opening) panel.querySelector("button")?.focus();
@@ -6290,7 +6317,10 @@
     const button = $("composerRouteButton");
     if (!conversation || !menu || !button || button.disabled) return;
     const opening = menu.hidden;
-    if (opening) closeEmojiPicker();
+    if (opening) {
+      closeEmojiPicker();
+      closeComposerMoreMenu();
+    }
     menu.hidden = !opening;
     button.setAttribute("aria-expanded", String(opening));
     if (opening) menu.querySelector("button:not(:disabled)")?.focus();
@@ -6377,6 +6407,7 @@
     const template = $("templateButton");
     const payment = $("paymentButton");
     const note = $("noteButton");
+    const moreButton = $("composerMoreButton");
     renderComposerReply();
     template.hidden = !whatsapp || permissionBlocked;
     // Interactive payment requests require an open customer-care window (unlike templates).
@@ -6395,6 +6426,14 @@
       note.title = permissionBlocked
         ? "You cannot add notes in this conversation"
         : "Add internal note";
+    }
+    if (moreButton) {
+      moreButton.hidden = !conversation;
+      moreButton.disabled = !conversation || permissionBlocked;
+      moreButton.title = permissionBlocked
+        ? "You cannot use more actions in this conversation"
+        : "More actions";
+      if (moreButton.hidden || moreButton.disabled) closeComposerMoreMenu();
     }
     input.disabled = blocked;
     send.disabled = blocked;
@@ -11831,6 +11870,7 @@
   }
 
   function openPaymentDialog() {
+    closeComposerMoreMenu();
     const conversation = selectedConversation();
     const route = selectedComposerRoute(conversation);
     if (!conversation || !isWhatsAppRoute(route)) {
@@ -18173,6 +18213,7 @@
     closeConversationActionMenu();
     closeComposerRouteMenu();
     closeEmojiPicker();
+    closeComposerMoreMenu();
     saveComposerDraft(conversationId);
     if (state.templateConversationId === conversationId) closeTemplateDialog();
     if (state.paymentConversationId === conversationId) closePaymentDialog();
@@ -18754,6 +18795,7 @@
       if (!event.target.closest(".conversation-menu-wrap")) closeConversationActionMenu();
       if (!event.target.closest(".composer-route-wrap")) closeComposerRouteMenu();
       if (!event.target.closest(".composer-emoji-wrap")) closeEmojiPicker();
+      if (!event.target.closest(".composer-more-wrap")) closeComposerMoreMenu();
       if (!event.target.closest(".notification-bell-wrap") && !event.target.closest("[data-action='toggle-notifications']")) {
         closeNotificationPanel();
       }
@@ -19212,6 +19254,7 @@
           "close-note": closeNoteDialog,
           "reload-templates": () => state.templateConversationId && loadConversationTemplates(state.templateConversationId, { refresh: true }),
           "toggle-emoji-picker": () => toggleEmojiPicker(),
+          "toggle-composer-more": () => toggleComposerMoreMenu(),
           "insert-emoji": () => insertComposerEmoji(actionButton.dataset.emoji),
           "open-invite": openInviteDialog,
           "close-invite": () => $("inviteDialog").close(),
@@ -20127,6 +20170,7 @@
         closeConversationActionMenu({ restoreFocus: true });
         closeComposerRouteMenu({ restoreFocus: true });
         closeEmojiPicker({ restoreFocus: true });
+        closeComposerMoreMenu({ restoreFocus: true });
         closeTemplateFilterMenus("", { restoreFocus: true });
         closeConversationFilterMenu({ restoreFocus: true });
         closeMobileMenu();
