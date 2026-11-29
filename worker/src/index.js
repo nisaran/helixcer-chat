@@ -8342,13 +8342,21 @@ function paymentRequestMessageView(payload) {
   const configurationName = providerText(value.configurationName, 60);
   const referenceId = providerText(value.referenceId, 35);
   const amountValue = Number(value.amountValue);
+  const quantity = Math.max(1, Math.floor(Number(value.quantity) || 1));
+  const taxValue = Math.max(0, Math.floor(Number(value.taxValue) || 0));
+  const totalValue = Number.isFinite(Number(value.totalValue))
+    ? Math.floor(Number(value.totalValue))
+    : (Math.floor(amountValue) * quantity) + taxValue;
   if (!configurationName || !referenceId || !Number.isFinite(amountValue) || amountValue <= 0) return null;
   return {
     configurationName,
     referenceId,
     amountValue: Math.floor(amountValue),
-    amountLabel: formatInrPreview(amountValue),
-    itemName: providerText(value.itemName, 60) || 'Payment',
+    quantity,
+    taxValue,
+    totalValue,
+    amountLabel: formatInrPreview(totalValue),
+    itemName: providerText(value.itemName, 60) || 'Service Charge',
     providerType: providerText(value.providerType, 40),
     currency: 'INR'
   };
@@ -10607,8 +10615,9 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
   if (!isPlainObject(payload)) throw httpError(400, 'Payment request payload must be an object.');
   rejectUnknownKeys(payload, new Set([
     'configurationName', 'providerType', 'providerName', 'amount', 'amountValue',
-    'itemName', 'bodyText', 'referenceId', 'goodsType', 'countryOfOrigin',
-    'importerName', 'importerAddress', 'channelId', 'identityId', 'contactIdentityId'
+    'quantity', 'tax', 'taxValue', 'itemName', 'bodyText', 'referenceId', 'goodsType',
+    'countryOfOrigin', 'importerName', 'importerAddress', 'channelId', 'identityId',
+    'contactIdentityId'
   ]), 'payment request');
   await assertConversationChannelAccess(env, workspaceId, conversationId, principal);
   const target = await conversationDeliveryTarget(env, workspaceId, conversationId, payload);
@@ -10624,7 +10633,7 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
     throw httpError(error.status || 400, error.message || 'Payment request is invalid.');
   }
   const sender = outboundSenderAttribution(principal);
-  const previewText = `Payment request · ${formatInrPreview(request.amountValue)} · ${request.itemName}`;
+  const previewText = `Payment request · ${formatInrPreview(request.totalValue)} · ${request.itemName}`;
   const now = new Date().toISOString();
   const messageId = crypto.randomUUID();
   const storedPayload = {
@@ -10632,6 +10641,10 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
       configurationName: request.configurationName,
       providerType: request.providerType,
       amountValue: request.amountValue,
+      quantity: request.quantity,
+      taxValue: request.taxValue,
+      subtotalValue: request.subtotalValue,
+      totalValue: request.totalValue,
       itemName: request.itemName,
       bodyText: request.bodyText,
       referenceId: request.referenceId,

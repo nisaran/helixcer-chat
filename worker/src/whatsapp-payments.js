@@ -74,21 +74,23 @@ export function formatInrPreview(amountValue) {
   return `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function parsePaymentAmountRupees(raw) {
+export function parsePaymentAmountRupees(raw, { allowZero = false, label = 'Amount' } = {}) {
   const text = String(raw ?? '').trim().replace(/,/g, '');
   if (!text) {
-    const error = new Error('Amount is required.');
+    const error = new Error(`${label} is required.`);
     error.status = 400;
     throw error;
   }
   if (!/^\d+(\.\d{1,2})?$/.test(text)) {
-    const error = new Error('Amount must be a positive INR value with up to 2 decimal places.');
+    const error = new Error(`${label} must be an INR value with up to 2 decimal places.`);
     error.status = 400;
     throw error;
   }
   const rupees = Number(text);
-  if (!Number.isFinite(rupees) || rupees <= 0) {
-    const error = new Error('Amount must be greater than zero.');
+  if (!Number.isFinite(rupees) || rupees < 0 || (!allowZero && rupees <= 0)) {
+    const error = new Error(allowZero
+      ? `${label} must be zero or greater.`
+      : `${label} must be greater than zero.`);
     error.status = 400;
     throw error;
   }
@@ -98,6 +100,22 @@ export function parsePaymentAmountRupees(raw) {
     throw error;
   }
   return Math.round(rupees * AMOUNT_OFFSET);
+}
+
+export function parsePaymentQuantity(raw) {
+  const text = String(raw ?? '1').trim();
+  if (!/^\d+$/.test(text)) {
+    const error = new Error('Quantity must be a whole number.');
+    error.status = 400;
+    throw error;
+  }
+  const quantity = Number(text);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+    const error = new Error('Quantity must be between 1 and 100.');
+    error.status = 400;
+    throw error;
+  }
+  return quantity;
 }
 
 export function buildPaymentReferenceId(prefix = 'pay') {
@@ -125,16 +143,34 @@ export function validatePaymentRequestInput(payload = {}) {
     error.status = 400;
     throw error;
   }
-  const amountValue = Object.prototype.hasOwnProperty.call(payload, 'amountValue')
+  const unitAmountValue = Object.prototype.hasOwnProperty.call(payload, 'amountValue')
     ? Number(payload.amountValue)
-    : parsePaymentAmountRupees(payload.amount);
-  if (!Number.isInteger(amountValue) || amountValue <= 0) {
+    : parsePaymentAmountRupees(payload.amount, { label: 'Amount' });
+  if (!Number.isInteger(unitAmountValue) || unitAmountValue <= 0) {
     const error = new Error('Amount is invalid.');
     error.status = 400;
     throw error;
   }
-  const itemName = String(payload.itemName || 'Payment').trim().slice(0, MAX_ITEM_NAME) || 'Payment';
-  const bodyText = String(payload.bodyText || `Please pay ${formatInrPreview(amountValue)} for ${itemName}.`)
+  const quantity = Object.prototype.hasOwnProperty.call(payload, 'quantity')
+    ? parsePaymentQuantity(payload.quantity)
+    : 1;
+  const taxValue = Object.prototype.hasOwnProperty.call(payload, 'taxValue')
+    ? Number(payload.taxValue)
+    : parsePaymentAmountRupees(payload.tax ?? '0', { allowZero: true, label: 'Tax' });
+  if (!Number.isInteger(taxValue) || taxValue < 0) {
+    const error = new Error('Tax is invalid.');
+    error.status = 400;
+    throw error;
+  }
+  const subtotalValue = unitAmountValue * quantity;
+  const totalValue = subtotalValue + taxValue;
+  if (totalValue > 500000 * AMOUNT_OFFSET) {
+    const error = new Error('UPI payment requests are limited to ₹5,00,000.');
+    error.status = 400;
+    throw error;
+  }
+  const itemName = String(payload.itemName || 'Service Charge').trim().slice(0, MAX_ITEM_NAME) || 'Service Charge';
+  const bodyText = String(payload.bodyText || `Please pay ${formatInrPreview(totalValue)} for ${itemName}.`)
     .trim()
     .slice(0, MAX_BODY_TEXT);
   if (!bodyText) {
@@ -145,7 +181,7 @@ export function validatePaymentRequestInput(payload = {}) {
   let referenceId = String(payload.referenceId || '').trim();
   if (!referenceId) referenceId = buildPaymentReferenceId('pay');
   if (!/^[A-Za-z0-9._-]{1,35}$/.test(referenceId)) {
-    const error = new Error('Reference ID may only use letters, numbers, underscores, dashes, or dots (max 35).');
+    const error = new Error('Order ID may only use letters, numbers, underscores, dashes, or dots (max 35).');
     error.status = 400;
     throw error;
   }
@@ -163,7 +199,11 @@ export function validatePaymentRequestInput(payload = {}) {
   return {
     configurationName,
     providerType,
-    amountValue,
+    amountValue: unitAmountValue,
+    quantity,
+    taxValue,
+    subtotalValue,
+    totalValue,
     itemName,
     bodyText,
     referenceId,
@@ -209,25 +249,28 @@ function normalizeImporterAddress(raw) {
 }
 
 export function buildWhatsAppPaymentInteractive(request) {
-  const amount = { value: request.amountValue, offset: AMOUNT_OFFSET };
+  const unitAmount = { value: request.amountValue, offset: AMOUNT_OFFSET };
+  const subtotal = { value: request.subtotalValue ?? (request.amountValue * (request.quantity || 1)), offset: AMOUNT_OFFSET };
+  const tax = { value: request.taxValue || 0, offset: AMOUNT_OFFSET };
+  const total = { value: request.totalValue ?? (subtotal.value + tax.value), offset: AMOUNT_OFFSET };
   const parameters = {
     reference_id: request.referenceId,
     type: request.goodsType,
     currency: 'INR',
-    total_amount: amount,
+    total_amount: total,
     order: {
       status: 'pending',
       items: [{
         name: request.itemName,
-        amount,
-        quantity: 1,
+        amount: unitAmount,
+        quantity: request.quantity || 1,
         country_of_origin: request.countryOfOrigin,
         importer_name: request.importerName,
         // Graph API expects the correctly spelled importer_address key.
         importer_address: request.importerAddress
       }],
-      subtotal: amount,
-      tax: { value: 0, offset: AMOUNT_OFFSET }
+      subtotal,
+      tax
     }
   };
   if (request.providerType === UPI_VPA_TYPE) {

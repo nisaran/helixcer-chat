@@ -11866,7 +11866,58 @@
   function closePaymentDialog() {
     state.paymentConversationId = null;
     state.paymentConfigurations = [];
+    state.paymentAutoBodyText = "";
     if ($("paymentDialog")?.open) $("paymentDialog").close();
+  }
+
+  function buildPaymentOrderId() {
+    const stamp = Date.now().toString(36);
+    const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+    return `pay-${stamp}${rand}`.slice(0, 35);
+  }
+
+  function formatPaymentInr(rupees) {
+    const value = Number(rupees) || 0;
+    return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function parsePaymentFormNumber(raw, { allowZero = false } = {}) {
+    const text = String(raw ?? "").trim().replace(/,/g, "");
+    if (!text) return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0 || (!allowZero && value <= 0)) return null;
+    return value;
+  }
+
+  function paymentFormValues() {
+    const amount = parsePaymentFormNumber($("paymentAmount")?.value);
+    const tax = parsePaymentFormNumber($("paymentTax")?.value, { allowZero: true }) ?? 0;
+    const quantityRaw = Number(String($("paymentQuantity")?.value || "1").trim());
+    const quantity = Number.isInteger(quantityRaw) && quantityRaw >= 1 && quantityRaw <= 100 ? quantityRaw : null;
+    const itemName = String($("paymentItemName")?.value || "Service Charge").trim() || "Service Charge";
+    const total = amount != null && quantity != null ? (amount * quantity) + tax : null;
+    return { amount, tax, quantity, itemName, total };
+  }
+
+  function paymentDefaultBodyText(values = paymentFormValues()) {
+    if (values.total == null) return `Please pay for ${values.itemName}.`;
+    return `Please pay ${formatPaymentInr(values.total)} for ${values.itemName}.`;
+  }
+
+  function syncPaymentFormDerivedFields({ forceBody = false } = {}) {
+    const values = paymentFormValues();
+    const totalField = $("paymentTotal");
+    if (totalField) totalField.value = values.total == null ? "—" : formatPaymentInr(values.total);
+    const body = $("paymentBodyText");
+    if (body) {
+      const nextBody = paymentDefaultBodyText(values);
+      if (forceBody || !body.value.trim() || body.value === state.paymentAutoBodyText) {
+        body.value = nextBody;
+        state.paymentAutoBodyText = nextBody;
+      }
+    }
+    syncPaymentSubmitState();
   }
 
   function openPaymentDialog() {
@@ -11888,9 +11939,14 @@
     }
     const form = $("paymentForm");
     form?.reset();
-    $("paymentItemName").value = "Payment";
-    $("paymentBodyText").value = "";
+    if ($("paymentOrderId")) $("paymentOrderId").value = buildPaymentOrderId();
+    if ($("paymentItemName")) $("paymentItemName").value = "Service Charge";
+    if ($("paymentQuantity")) $("paymentQuantity").value = "1";
+    if ($("paymentTax")) $("paymentTax").value = "0";
+    if ($("paymentAmount")) $("paymentAmount").value = "";
+    state.paymentAutoBodyText = "";
     state.paymentConversationId = conversation.conversationId;
+    syncPaymentFormDerivedFields({ forceBody: true });
     $("paymentDialog").showModal();
     loadConversationPaymentConfigurations(conversation.conversationId);
   }
@@ -11951,9 +12007,17 @@
   function syncPaymentSubmitState() {
     const submit = $("paymentSubmit");
     const select = $("paymentConfigSelect");
-    const amount = $("paymentAmount");
-    if (!submit || !select || !amount) return;
-    submit.disabled = !select.value || !String(amount.value || "").trim() || select.disabled;
+    if (!submit || !select) return;
+    const values = paymentFormValues();
+    const orderId = String($("paymentOrderId")?.value || "").trim();
+    const bodyText = String($("paymentBodyText")?.value || "").trim();
+    submit.disabled = !select.value
+      || select.disabled
+      || !orderId
+      || values.amount == null
+      || values.quantity == null
+      || values.tax == null
+      || !bodyText;
   }
 
   async function sendCurrentPaymentRequest(form) {
@@ -11965,15 +12029,26 @@
     const selected = select?.selectedOptions?.[0];
     const configurationName = String(select?.value || "").trim();
     const providerType = String(selected?.dataset.providerType || "").trim();
+    const referenceId = String($("paymentOrderId")?.value || "").trim();
     const amount = String($("paymentAmount")?.value || "").trim();
-    const itemName = String($("paymentItemName")?.value || "Payment").trim() || "Payment";
+    const tax = String($("paymentTax")?.value || "0").trim() || "0";
+    const quantity = String($("paymentQuantity")?.value || "1").trim() || "1";
+    const itemName = String($("paymentItemName")?.value || "Service Charge").trim() || "Service Charge";
     const bodyText = String($("paymentBodyText")?.value || "").trim();
     if (!configurationName || !providerType) {
       showToast("Choose a configuration", "Select an Active Meta payment configuration first.", true);
       return;
     }
+    if (!referenceId) {
+      showToast("Order ID missing", "Refresh the payment dialog to generate a new order ID.", true);
+      return;
+    }
     if (!amount) {
       showToast("Enter an amount", "Amount in INR is required.", true);
+      return;
+    }
+    if (!bodyText) {
+      showToast("Enter a message", "WhatsApp payment body text is required.", true);
       return;
     }
     const submit = $("paymentSubmit");
@@ -11985,8 +12060,11 @@
         configurationName,
         providerType,
         amount,
+        tax,
+        quantity: Number(quantity),
         itemName,
-        ...(bodyText ? { bodyText } : {}),
+        bodyText,
+        referenceId,
       }, route || {});
       const fallback = `Payment request · ${itemName}`;
       const message = normalizeMessage(result.item || result.message || {
@@ -19973,7 +20051,16 @@
       sendCurrentPaymentRequest(event.currentTarget);
     });
     $("paymentConfigSelect")?.addEventListener("change", syncPaymentSubmitState);
-    $("paymentAmount")?.addEventListener("input", syncPaymentSubmitState);
+    for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentItemName"]) {
+      $(id)?.addEventListener("input", () => syncPaymentFormDerivedFields());
+    }
+    $("paymentBodyText")?.addEventListener("input", () => {
+      const body = $("paymentBodyText");
+      if (body && body.value !== state.paymentAutoBodyText) {
+        // Keep custom edits; auto-prefill resumes only after clearing the field.
+      }
+      syncPaymentSubmitState();
+    });
     $("noteForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       saveConversationNote(event.currentTarget).catch(() => {});

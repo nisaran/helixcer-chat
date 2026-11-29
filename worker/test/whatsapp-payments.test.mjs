@@ -56,10 +56,17 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
   const request = validatePaymentRequestInput({
     configurationName: 'razor-main',
     providerType: 'razorpay',
-    amount: '420.00',
-    itemName: 'Order payment'
+    amount: '100.00',
+    quantity: 2,
+    tax: '18.00',
+    itemName: 'Service Charge',
+    bodyText: 'Please pay ₹218.00 for Service Charge.'
   });
-  assert.equal(request.amountValue, 42000);
+  assert.equal(request.amountValue, 10000);
+  assert.equal(request.quantity, 2);
+  assert.equal(request.taxValue, 1800);
+  assert.equal(request.subtotalValue, 20000);
+  assert.equal(request.totalValue, 21800);
   assert.equal(request.goodsType, 'digital-goods');
   assert.match(request.referenceId, /^pay-/);
 
@@ -67,11 +74,13 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
   assert.equal(interactive.type, 'order_details');
   assert.equal(interactive.action.name, 'review_and_pay');
   assert.equal(interactive.action.parameters.currency, 'INR');
-  assert.equal(interactive.action.parameters.total_amount.value, 42000);
-  assert.equal(interactive.action.parameters.order.tax.value, 0);
+  assert.equal(interactive.action.parameters.total_amount.value, 21800);
+  assert.equal(interactive.action.parameters.order.tax.value, 1800);
+  assert.equal(interactive.action.parameters.order.subtotal.value, 20000);
   assert.equal(interactive.action.parameters.order.items.length, 1);
-  assert.equal(interactive.action.parameters.order.items[0].name, 'Order payment');
-  assert.equal(interactive.action.parameters.order.items[0].quantity, 1);
+  assert.equal(interactive.action.parameters.order.items[0].name, 'Service Charge');
+  assert.equal(interactive.action.parameters.order.items[0].quantity, 2);
+  assert.equal(interactive.action.parameters.order.items[0].amount.value, 10000);
   assert.deepEqual(interactive.action.parameters.order.items[0].importer_address, {
     address_line1: 'India',
     city: 'India',
@@ -90,6 +99,7 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
     interactive.action.parameters.order.subtotal.value
       + interactive.action.parameters.order.tax.value
   );
+  assert.equal(interactive.body.text, 'Please pay ₹218.00 for Service Charge.');
 });
 
 test('UPI VPA configs use payment_type and payment_configuration', () => {

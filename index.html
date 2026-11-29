@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261129-composer-more">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261129-payment-form">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261129-composer-more" defer></script>
+  <script src="./assets/app.js?v=20261129-payment-form" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1906,17 +1906,29 @@
           </select>
         </label>
         <div class="template-load-state form-span" id="paymentLoadStatus" role="status">Loading payment configurations from Meta…</div>
+        <label class="field-label form-span">Order ID
+          <input class="text-field" id="paymentOrderId" name="referenceId" maxlength="35" required readonly>
+        </label>
+        <label class="field-label">Item
+          <input class="text-field" id="paymentItemName" name="itemName" maxlength="60" placeholder="Service Charge" value="Service Charge" required>
+        </label>
+        <label class="field-label">Quantity
+          <input class="text-field" id="paymentQuantity" name="quantity" type="number" min="1" max="100" step="1" value="1" required>
+        </label>
         <label class="field-label">Amount (INR)
           <input class="text-field" id="paymentAmount" name="amount" inputmode="decimal" placeholder="420.00" required>
         </label>
-        <label class="field-label">Item label
-          <input class="text-field" id="paymentItemName" name="itemName" maxlength="60" placeholder="Payment" value="Payment">
+        <label class="field-label">Tax (INR)
+          <input class="text-field" id="paymentTax" name="tax" inputmode="decimal" placeholder="0.00" value="0" required>
+        </label>
+        <label class="field-label form-span">Total (INR)
+          <input class="text-field" id="paymentTotal" name="total" readonly tabindex="-1" value="₹0.00">
         </label>
         <label class="field-label form-span">Message
-          <textarea class="text-field" id="paymentBodyText" name="bodyText" rows="3" maxlength="1024" placeholder="Please pay for your order."></textarea>
+          <textarea class="text-field" id="paymentBodyText" name="bodyText" rows="3" maxlength="1024" placeholder="Please pay for your order." required></textarea>
         </label>
       </div>
-      <p class="field-help form-span" id="paymentDialogHelp">Supports Active UPI VPA and Active gateway configs (Razorpay, PayU, BillDesk, Zaakpay). Tax is sent as ₹0; Meta requires one line item from the label above.</p>
+      <p class="field-help form-span" id="paymentDialogHelp">Supports Active UPI VPA and Active gateway configs (Razorpay, PayU, BillDesk, Zaakpay). Total = (amount × quantity) + tax. Message is sent as the WhatsApp order body text.</p>
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="close-payment">Cancel</button>
         <button class="primary-button" id="paymentSubmit" type="submit" disabled>Send payment request</button>
