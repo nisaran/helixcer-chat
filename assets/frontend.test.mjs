@@ -1268,7 +1268,23 @@ test("chat history fills the available viewport without covering the composer", 
   assert.match(styles, /\.chat-title\s*\{[^}]*font:\s*720 14px\/1\.2/i);
   assert.match(styles, /\.message-thread\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/i);
   assert.match(styles, /\.composer\s*\{[^}]*padding:[^;}]*env\(safe-area-inset-bottom\)/i);
-  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.main\s*\{\s*grid-template-rows:\s*56px minmax\(0, 1fr\)[\s\S]*?\.chat-header\s*\{\s*min-height:\s*56px;\s*padding:\s*5px 8px[\s\S]*?\.chat-title\s*\{\s*font-size:\s*16px/i);
+  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.main\s*\{\s*grid-template-rows:\s*52px minmax\(0, 1fr\)[\s\S]*?\.chat-header\s*\{[\s\S]*?padding:\s*6px 8px[\s\S]*?\.chat-title\s*\{\s*font-size:\s*15px/i);
+});
+
+test("mobile inbox and contacts keep key controls visible without wide table overflow", () => {
+  const mobileStart = styles.indexOf("@media (max-width: 640px)");
+  const mobileEnd = styles.indexOf("@media (prefers-reduced-motion: reduce)", mobileStart);
+  const mobileStyles = styles.slice(mobileStart, mobileEnd);
+  assert.match(mobileStyles, /\.contacts-heading \.route-heading-actions\s*\{[^}]*flex-direction:\s*row/i);
+  assert.match(mobileStyles, /\.contact-table\s*\{[^}]*min-width:\s*0/i);
+  assert.match(mobileStyles, /\.contact-table thead\s*\{\s*display:\s*none/i);
+  assert.match(mobileStyles, /\.contact-tags-col,\s*\.contact-activity-col\s*\{\s*display:\s*none/i);
+  assert.match(mobileStyles, /\.filter-row\s*\{[^}]*display:\s*flex/i);
+  assert.match(mobileStyles, /\.composer-tools\s*\{[^}]*flex-wrap:\s*wrap/i);
+  assert.match(mobileStyles, /\.message-error\s*\{[^}]*overflow-wrap:\s*anywhere/i);
+  assert.match(app, /contact-name-col/);
+  assert.match(app, /contact-company-col/);
+  assert.match(app, /contact-status-col/);
 });
 
 test("conversation filters are multi-selectable with responsive desktop and mobile controls", () => {
