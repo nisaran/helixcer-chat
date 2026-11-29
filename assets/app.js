@@ -2151,6 +2151,31 @@
         })()}`);
     }
 
+    getPaymentConfigurations(conversationId, route = {}) {
+      return this.isDemo
+        ? this.demo.getPaymentConfigurations?.(conversationId) || Promise.resolve({ items: [] })
+        : this.request(`/api/conversations/${encodeURIComponent(conversationId)}/payment-configurations${(() => {
+          const query = new URLSearchParams();
+          if (route.channelId) query.set("channelId", route.channelId);
+          if (route.identityId) query.set("identityId", route.identityId);
+          return query.size ? `?${query}` : "";
+        })()}`);
+    }
+
+    sendPaymentRequest(conversationId, payload, route = {}) {
+      return this.isDemo
+        ? this.demo.sendPaymentRequest?.(conversationId, payload, route)
+          || Promise.reject(new Error("Payment requests are unavailable in demo mode."))
+        : this.request(`/api/conversations/${encodeURIComponent(conversationId)}/payment-request`, {
+          method: "POST",
+          body: JSON.stringify({
+            ...payload,
+            ...(route.channelId ? { channelId: route.channelId } : {}),
+            ...(route.identityId ? { identityId: route.identityId } : {}),
+          }),
+        });
+    }
+
     getWhatsAppTemplates({ refresh = false } = {}) {
       const query = refresh ? "?refresh=1" : "";
       return this.isDemo
@@ -6350,9 +6375,20 @@
     const attach = $("attachmentButton");
     const emojiButton = $("emojiPickerButton");
     const template = $("templateButton");
+    const payment = $("paymentButton");
     const note = $("noteButton");
     renderComposerReply();
     template.hidden = !whatsapp || permissionBlocked;
+    // Interactive payment requests require an open customer-care window (unlike templates).
+    if (payment) {
+      payment.hidden = !whatsapp || permissionBlocked || windowBlocked;
+      payment.disabled = !whatsapp || permissionBlocked || windowBlocked;
+      payment.title = permissionBlocked
+        ? "You cannot reply in this conversation"
+        : windowBlocked
+          ? "Payment requests need an open WhatsApp reply window"
+          : "Send a WhatsApp payment request";
+    }
     if (note) {
       note.hidden = !conversation;
       note.disabled = !conversation || permissionBlocked;
@@ -11779,6 +11815,160 @@
     revokeTemplatePreviewUrl();
     state.templateConversationId = null;
     if ($("templateDialog").open) $("templateDialog").close();
+  }
+
+  function closePaymentDialog() {
+    state.paymentConversationId = null;
+    state.paymentConfigurations = [];
+    if ($("paymentDialog")?.open) $("paymentDialog").close();
+  }
+
+  function openPaymentDialog() {
+    const conversation = selectedConversation();
+    const route = selectedComposerRoute(conversation);
+    if (!conversation || !isWhatsAppRoute(route)) {
+      showToast("WhatsApp conversation required", "Payment requests can be sent from WhatsApp conversations only.", true);
+      return;
+    }
+    if (!hasChatReplyAccess(conversation)) {
+      showToast("Payment unavailable", "You do not have permission to reply in this conversation.", true);
+      return;
+    }
+    const windowState = timedReplyWindow(conversation, route);
+    if (!windowState.allowed) {
+      showToast("Reply window closed", "Payment requests need an open WhatsApp customer-care window. Send a template first if needed.", true);
+      return;
+    }
+    const form = $("paymentForm");
+    form?.reset();
+    $("paymentItemName").value = "Payment";
+    $("paymentBodyText").value = "";
+    state.paymentConversationId = conversation.conversationId;
+    $("paymentDialog").showModal();
+    loadConversationPaymentConfigurations(conversation.conversationId);
+  }
+
+  async function loadConversationPaymentConfigurations(conversationId) {
+    const status = $("paymentLoadStatus");
+    const select = $("paymentConfigSelect");
+    const submit = $("paymentSubmit");
+    if (!status || !select || !submit) return;
+    status.classList.remove("is-error");
+    status.textContent = "Loading payment configurations from Meta…";
+    select.disabled = true;
+    submit.disabled = true;
+    select.replaceChildren(new Option("Loading configurations…", ""));
+    try {
+      const conversation = state.conversations.find((item) => item.conversationId === conversationId);
+      const route = selectedComposerRoute(conversation);
+      const result = await state.api.getPaymentConfigurations(conversationId, route || {});
+      if (state.paymentConversationId !== conversationId) return;
+      const items = asItems(result?.items);
+      state.paymentConfigurations = items;
+      select.replaceChildren();
+      if (!items.length) {
+        select.append(new Option("No Active payment configurations", ""));
+        status.textContent = result?.allCount
+          ? "Meta returned payment configurations, but none are Active gateway configs (Razorpay, PayU, BillDesk, or Zaakpay)."
+          : "No Active payment configurations on this WhatsApp Business Account. Add one in WhatsApp Manager → Payment configurations.";
+        return;
+      }
+      select.append(new Option("Choose a configuration…", ""));
+      for (const item of items) {
+        const label = item.providerType || item.providerName
+          ? `${item.configurationName} · ${item.providerType || item.providerName}`
+          : item.configurationName;
+        const option = new Option(label, item.configurationName);
+        option.dataset.providerType = item.providerType || item.providerName || "";
+        select.append(option);
+      }
+      select.disabled = false;
+      status.textContent = `${items.length} Active payment configuration${items.length === 1 ? "" : "s"} available.`;
+      const refresh = element("button", "inline-retry", "Refresh");
+      refresh.type = "button";
+      refresh.dataset.action = "reload-payment-configs";
+      status.append(document.createTextNode(" "), refresh);
+      syncPaymentSubmitState();
+    } catch (error) {
+      if (state.paymentConversationId !== conversationId) return;
+      status.classList.add("is-error");
+      status.replaceChildren(document.createTextNode(`Payment configurations could not be loaded: ${error.message} `));
+      const retry = element("button", "inline-retry", "Retry");
+      retry.type = "button";
+      retry.dataset.action = "reload-payment-configs";
+      status.append(retry);
+      select.replaceChildren(new Option("Configurations unavailable", ""));
+    }
+  }
+
+  function syncPaymentSubmitState() {
+    const submit = $("paymentSubmit");
+    const select = $("paymentConfigSelect");
+    const amount = $("paymentAmount");
+    if (!submit || !select || !amount) return;
+    submit.disabled = !select.value || !String(amount.value || "").trim() || select.disabled;
+  }
+
+  async function sendCurrentPaymentRequest(form) {
+    const conversationId = state.paymentConversationId || selectedConversation()?.conversationId;
+    if (!conversationId || !form) return;
+    const conversation = state.conversations.find((item) => item.conversationId === conversationId);
+    const route = selectedComposerRoute(conversation);
+    const select = $("paymentConfigSelect");
+    const selected = select?.selectedOptions?.[0];
+    const configurationName = String(select?.value || "").trim();
+    const providerType = String(selected?.dataset.providerType || "").trim();
+    const amount = String($("paymentAmount")?.value || "").trim();
+    const itemName = String($("paymentItemName")?.value || "Payment").trim() || "Payment";
+    const bodyText = String($("paymentBodyText")?.value || "").trim();
+    if (!configurationName || !providerType) {
+      showToast("Choose a configuration", "Select an Active Meta payment configuration first.", true);
+      return;
+    }
+    if (!amount) {
+      showToast("Enter an amount", "Amount in INR is required.", true);
+      return;
+    }
+    const submit = $("paymentSubmit");
+    const previous = submit.textContent;
+    submit.disabled = true;
+    submit.textContent = "Sending…";
+    try {
+      const result = await state.api.sendPaymentRequest(conversationId, {
+        configurationName,
+        providerType,
+        amount,
+        itemName,
+        ...(bodyText ? { bodyText } : {}),
+      }, route || {});
+      const fallback = `Payment request · ${itemName}`;
+      const message = normalizeMessage(result.item || result.message || {
+        text: fallback,
+        direction: "outbound",
+        status: "pending",
+        messageType: "payment_request",
+        ...route,
+      });
+      upsertMessage(conversationId, message);
+      if (conversation) {
+        conversation.lastMessage = conversationMessagePreview(message) || fallback;
+        conversation.lastMessageType = "payment_request";
+        conversation.lastMessageAt = message.timestamp;
+      }
+      closePaymentDialog();
+      upsertRenderedMessage(message, conversationId);
+      applyLocalAssignment(conversation, result.assignment);
+      renderConversationList();
+      showToast("Payment request sent", message.text || "The WhatsApp payment request is on its way.");
+    } catch (error) {
+      showToast("Payment request failed", error.message, true);
+    } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = previous;
+        syncPaymentSubmitState();
+      }
+    }
   }
 
   function renderTemplateComposerPreview() {
@@ -17978,6 +18168,7 @@
     closeEmojiPicker();
     saveComposerDraft(conversationId);
     if (state.templateConversationId === conversationId) closeTemplateDialog();
+    if (state.paymentConversationId === conversationId) closePaymentDialog();
     if (state.inboxFocusConversationId) {
       clearDeepLinkedConversationList();
       state.filters = new Set(["open"]);
@@ -19006,6 +19197,10 @@
           "close-attachment-preview": closeAttachmentPreview,
           "open-template": openTemplateDialog,
           "close-template": closeTemplateDialog,
+          "open-payment": openPaymentDialog,
+          "close-payment": closePaymentDialog,
+          "reload-payment-configs": () => state.paymentConversationId
+            && loadConversationPaymentConfigurations(state.paymentConversationId),
           "open-note": openNoteDialog,
           "close-note": closeNoteDialog,
           "reload-templates": () => state.templateConversationId && loadConversationTemplates(state.templateConversationId, { refresh: true }),
@@ -19723,6 +19918,12 @@
     renderTagInput(tagInputRoot("edit"), []);
     renderTagInput(tagInputRoot("create"), []);
     $("templateForm").addEventListener("submit", (event) => { event.preventDefault(); sendCurrentTemplate(event.currentTarget); });
+    $("paymentForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendCurrentPaymentRequest(event.currentTarget);
+    });
+    $("paymentConfigSelect")?.addEventListener("change", syncPaymentSubmitState);
+    $("paymentAmount")?.addEventListener("input", syncPaymentSubmitState);
     $("noteForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       saveConversationNote(event.currentTarget).catch(() => {});

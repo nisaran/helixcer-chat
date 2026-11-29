@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  activePaymentConfigurations,
+  buildWhatsAppPaymentInteractive,
+  formatInrPreview,
+  normalizePaymentConfigurations,
+  parsePaymentAmountRupees,
+  validatePaymentRequestInput
+} from '../src/whatsapp-payments.js';
+
+test('normalizePaymentConfigurations flattens Meta nested payment_configurations', () => {
+  const rows = normalizePaymentConfigurations({
+    data: [{
+      payment_configurations: [
+        {
+          configuration_name: 'razor-main',
+          status: 'Active',
+          provider_name: 'RazorPay',
+          provider_mid: 'mid-1'
+        },
+        {
+          configuration_name: 'upi-only',
+          status: 'Active',
+          provider_name: 'upi_vpa',
+          merchant_vpa: 'shop@upi'
+        },
+        {
+          configuration_name: 'pending-payu',
+          status: 'Needs_Connecting',
+          provider_name: 'payu'
+        }
+      ]
+    }]
+  });
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].providerType, 'razorpay');
+  const active = activePaymentConfigurations(rows);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].configurationName, 'razor-main');
+});
+
+test('parsePaymentAmountRupees converts INR to Meta value/offset units', () => {
+  assert.equal(parsePaymentAmountRupees('420'), 42000);
+  assert.equal(parsePaymentAmountRupees('12.34'), 1234);
+  assert.equal(formatInrPreview(21000), '₹210.00');
+  assert.throws(() => parsePaymentAmountRupees('0'), /greater than zero/i);
+  assert.throws(() => parsePaymentAmountRupees('12.345'), /2 decimal/i);
+});
+
+test('validatePaymentRequestInput and interactive payload include mandatory tax and item', () => {
+  const request = validatePaymentRequestInput({
+    configurationName: 'razor-main',
+    providerType: 'razorpay',
+    amount: '420.00',
+    itemName: 'Order payment'
+  });
+  assert.equal(request.amountValue, 42000);
+  assert.equal(request.goodsType, 'digital-goods');
+  assert.match(request.referenceId, /^pay-/);
+
+  const interactive = buildWhatsAppPaymentInteractive(request);
+  assert.equal(interactive.type, 'order_details');
+  assert.equal(interactive.action.name, 'review_and_pay');
+  assert.equal(interactive.action.parameters.currency, 'INR');
+  assert.equal(interactive.action.parameters.total_amount.value, 42000);
+  assert.equal(interactive.action.parameters.order.tax.value, 0);
+  assert.equal(interactive.action.parameters.order.items.length, 1);
+  assert.equal(interactive.action.parameters.order.items[0].name, 'Order payment');
+  assert.equal(interactive.action.parameters.order.items[0].quantity, 1);
+  assert.equal(
+    interactive.action.parameters.payment_settings[0].payment_gateway.configuration_name,
+    'razor-main'
+  );
+  assert.equal(
+    interactive.action.parameters.total_amount.value,
+    interactive.action.parameters.order.subtotal.value
+      + interactive.action.parameters.order.tax.value
+  );
+});

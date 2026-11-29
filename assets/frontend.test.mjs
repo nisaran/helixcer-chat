@@ -382,6 +382,14 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.doesNotMatch(html, /id="replyWindowNotice"|The 24-hour WhatsApp reply window is closed/);
   assert.match(html, /id="attachmentInput" type="file" multiple/);
   assert.match(html, /id="templateDialog"/);
+  assert.match(html, /id="paymentDialog"/);
+  assert.match(html, /id="paymentButton"/);
+  assert.match(html, /data-action="open-payment"/);
+  assert.match(app, /openPaymentDialog/);
+  assert.match(app, /sendCurrentPaymentRequest/);
+  assert.match(app, /getPaymentConfigurations|\/payment-configurations/);
+  assert.match(app, /sendPaymentRequest|\/payment-request/);
+  assert.match(app, /paymentButton/);
   assert.match(app, /freeformAllowed/);
   assert.match(app, /\/api\/conversations\/\$\{encodeURIComponent\(conversationId\)\}\/templates/);
   assert.match(app, /\/api\/conversations\/\$\{encodeURIComponent\(conversationId\)\}\/template/);
@@ -401,10 +409,11 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /const request = \{ name, language: \{ code: languageCode \}, previewText \}/);
   assert.match(styles, /#templateDialog\s*\{[^}]*max-height:\s*calc\(100dvh - 24px\)[^}]*overflow-y:\s*auto/);
   assert.match(app, /\["", "Choose source"\]/);
-  assert.match(app, /suggestedTemplateSource\(descriptor\)/);
+  assert.match(app, /suggestedTemplateSource\(descriptor/);
   assert.match(app, /\["customer_name", "displayName"\]/);
   assert.match(app, /return sources\.get\(name\) \|\| ""/);
   assert.match(app, /refreshButton\.dataset\.action = "reload-templates"/);
+  assert.match(app, /Payment requests need an open WhatsApp reply window/);
 });
 
 test("chat renders WhatsApp formatting and template actions without unsafe HTML", () => {
