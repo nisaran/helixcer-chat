@@ -391,6 +391,7 @@
                         <div class="composer-emoji-picker" id="emojiPickerPanel" role="dialog" aria-label="Choose an emoji" hidden></div>
                       </div>
                       <button class="template-button" id="templateButton" type="button" data-action="open-template" hidden>Template</button>
+                      <button class="template-button payment-button" id="paymentButton" type="button" data-action="open-payment" hidden title="Send a WhatsApp payment request">Payment</button>
                       <button class="composer-icon note-button" id="noteButton" type="button" data-action="open-note" aria-label="Add internal note" title="Add internal note">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M15 3v4h4M8 12h8M8 16h6"/></svg>
                       </button>
@@ -1875,6 +1876,38 @@
           <span class="create-template-submit-spinner" aria-hidden="true"></span>
           <span data-map-templates-submit-label>Save mapping</span>
         </button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="paymentDialog" aria-labelledby="paymentDialogTitle">
+    <form class="modal-card" id="paymentForm" autocomplete="off">
+      <div class="modal-head">
+        <div><p class="eyebrow">WhatsApp payment</p><h2 id="paymentDialogTitle">Request a payment</h2></div>
+        <button class="icon-button" type="button" data-action="close-payment" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy">Choose an Active payment configuration from Meta, enter the amount, and send a Pay on WhatsApp request.</p>
+      <div class="form-grid">
+        <label class="field-label form-span">Payment configuration
+          <select class="text-field" id="paymentConfigSelect" name="configurationName" required disabled>
+            <option value="">Loading configurations…</option>
+          </select>
+        </label>
+        <div class="template-load-state form-span" id="paymentLoadStatus" role="status">Loading payment configurations from Meta…</div>
+        <label class="field-label">Amount (INR)
+          <input class="text-field" id="paymentAmount" name="amount" inputmode="decimal" placeholder="420.00" required>
+        </label>
+        <label class="field-label">Item label
+          <input class="text-field" id="paymentItemName" name="itemName" maxlength="60" placeholder="Payment" value="Payment">
+        </label>
+        <label class="field-label form-span">Message
+          <textarea class="text-field" id="paymentBodyText" name="bodyText" rows="3" maxlength="1024" placeholder="Please pay for your order."></textarea>
+        </label>
+      </div>
+      <p class="field-help form-span" id="paymentDialogHelp">Tax is sent as ₹0. Meta requires one line item; Helixcer uses the item label above.</p>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-payment">Cancel</button>
+        <button class="primary-button" id="paymentSubmit" type="submit" disabled>Send payment request</button>
       </div>
     </form>
   </dialog>

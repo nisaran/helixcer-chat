@@ -1,0 +1,237 @@
+/**
+ * WhatsApp Payments (India) helpers for listing WABA payment configurations
+ * and building interactive order_details payloads.
+ */
+
+const AMOUNT_OFFSET = 100;
+const MAX_REFERENCE_ID = 35;
+const MAX_ITEM_NAME = 60;
+const MAX_BODY_TEXT = 1024;
+const MAX_CONFIG_NAME = 60;
+const GATEWAY_TYPES = new Set(['razorpay', 'payu', 'billdesk', 'zaakpay']);
+
+export function normalizePaymentConfigurations(payload) {
+  const rows = [];
+  const data = Array.isArray(payload?.data) ? payload.data : [];
+  for (const entry of data) {
+    const list = Array.isArray(entry?.payment_configurations)
+      ? entry.payment_configurations
+      : (Array.isArray(entry) ? entry : (entry?.configuration_name ? [entry] : []));
+    for (const row of list) {
+      const configurationName = String(row?.configuration_name || '').trim();
+      if (!configurationName || configurationName.length > MAX_CONFIG_NAME) continue;
+      const status = String(row?.status || '').trim();
+      const providerName = String(row?.provider_name || row?.provider || '').trim().toLowerCase();
+      const providerType = GATEWAY_TYPES.has(providerName)
+        ? providerName
+        : (GATEWAY_TYPES.has(String(row?.type || '').trim().toLowerCase())
+          ? String(row.type).trim().toLowerCase()
+          : '');
+      rows.push({
+        configurationName,
+        status,
+        providerName: providerName || providerType || '',
+        providerType,
+        providerMid: String(row?.provider_mid || '').trim(),
+        merchantVpa: String(row?.merchant_vpa || '').trim(),
+        createdTimestamp: Number(row?.created_timestamp) || 0,
+        updatedTimestamp: Number(row?.updated_timestamp) || 0
+      });
+    }
+  }
+  return rows;
+}
+
+export function activePaymentConfigurations(rows) {
+  return (Array.isArray(rows) ? rows : []).filter((row) => {
+    const status = String(row?.status || '').replace(/\s+/g, '_');
+    const providerType = String(row?.providerType || row?.providerName || '').trim().toLowerCase();
+    // Inbox payment requests use payment_gateway order_details (not UPI intent / payment links).
+    return /^active$/i.test(status)
+      && Boolean(row.configurationName)
+      && GATEWAY_TYPES.has(providerType);
+  });
+}
+
+export function formatInrPreview(amountValue) {
+  const value = Number(amountValue) || 0;
+  const rupees = value / AMOUNT_OFFSET;
+  return `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function parsePaymentAmountRupees(raw) {
+  const text = String(raw ?? '').trim().replace(/,/g, '');
+  if (!text) {
+    const error = new Error('Amount is required.');
+    error.status = 400;
+    throw error;
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) {
+    const error = new Error('Amount must be a positive INR value with up to 2 decimal places.');
+    error.status = 400;
+    throw error;
+  }
+  const rupees = Number(text);
+  if (!Number.isFinite(rupees) || rupees <= 0) {
+    const error = new Error('Amount must be greater than zero.');
+    error.status = 400;
+    throw error;
+  }
+  if (rupees > 500000) {
+    const error = new Error('UPI payment requests are limited to ₹5,00,000.');
+    error.status = 400;
+    throw error;
+  }
+  return Math.round(rupees * AMOUNT_OFFSET);
+}
+
+export function buildPaymentReferenceId(prefix = 'pay') {
+  const safePrefix = String(prefix || 'pay').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 8) || 'pay';
+  const stamp = Date.now().toString(36);
+  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+  return `${safePrefix}-${stamp}${rand}`.slice(0, MAX_REFERENCE_ID);
+}
+
+export function validatePaymentRequestInput(payload = {}) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    const error = new Error('Payment request payload must be an object.');
+    error.status = 400;
+    throw error;
+  }
+  const configurationName = String(payload.configurationName || '').trim();
+  if (!configurationName || configurationName.length > MAX_CONFIG_NAME) {
+    const error = new Error('Payment configuration name is required.');
+    error.status = 400;
+    throw error;
+  }
+  const providerType = String(payload.providerType || payload.providerName || '').trim().toLowerCase();
+  if (!GATEWAY_TYPES.has(providerType)) {
+    const error = new Error('Payment configuration provider must be razorpay, payu, billdesk, or zaakpay.');
+    error.status = 400;
+    throw error;
+  }
+  const amountValue = Object.prototype.hasOwnProperty.call(payload, 'amountValue')
+    ? Number(payload.amountValue)
+    : parsePaymentAmountRupees(payload.amount);
+  if (!Number.isInteger(amountValue) || amountValue <= 0) {
+    const error = new Error('Amount is invalid.');
+    error.status = 400;
+    throw error;
+  }
+  const itemName = String(payload.itemName || 'Payment').trim().slice(0, MAX_ITEM_NAME) || 'Payment';
+  const bodyText = String(payload.bodyText || `Please pay ${formatInrPreview(amountValue)} for ${itemName}.`)
+    .trim()
+    .slice(0, MAX_BODY_TEXT);
+  if (!bodyText) {
+    const error = new Error('Payment message text is required.');
+    error.status = 400;
+    throw error;
+  }
+  let referenceId = String(payload.referenceId || '').trim();
+  if (!referenceId) referenceId = buildPaymentReferenceId('pay');
+  if (!/^[A-Za-z0-9._-]{1,35}$/.test(referenceId)) {
+    const error = new Error('Reference ID may only use letters, numbers, underscores, dashes, or dots (max 35).');
+    error.status = 400;
+    throw error;
+  }
+  const goodsType = String(payload.goodsType || 'digital-goods').trim();
+  if (!['digital-goods', 'physical-goods'].includes(goodsType)) {
+    const error = new Error('Goods type must be digital-goods or physical-goods.');
+    error.status = 400;
+    throw error;
+  }
+  if (goodsType === 'physical-goods') {
+    const error = new Error('Inbox payment requests currently support digital-goods only.');
+    error.status = 400;
+    throw error;
+  }
+  return {
+    configurationName,
+    providerType,
+    amountValue,
+    itemName,
+    bodyText,
+    referenceId,
+    goodsType,
+    countryOfOrigin: String(payload.countryOfOrigin || 'IND').trim().slice(0, 3) || 'IND',
+    importerName: String(payload.importerName || 'Merchant').trim().slice(0, 60) || 'Merchant',
+    importerAddress: String(payload.importerAddress || 'India').trim().slice(0, 200) || 'India'
+  };
+}
+
+export function buildWhatsAppPaymentInteractive(request) {
+  const amount = { value: request.amountValue, offset: AMOUNT_OFFSET };
+  return {
+    type: 'order_details',
+    body: { text: request.bodyText },
+    action: {
+      name: 'review_and_pay',
+      parameters: {
+        reference_id: request.referenceId,
+        type: request.goodsType,
+        payment_settings: [{
+          type: 'payment_gateway',
+          payment_gateway: {
+            type: request.providerType,
+            configuration_name: request.configurationName
+          }
+        }],
+        currency: 'INR',
+        total_amount: amount,
+        order: {
+          status: 'pending',
+          items: [{
+            name: request.itemName,
+            amount,
+            quantity: 1,
+            country_of_origin: request.countryOfOrigin,
+            importer_name: request.importerName,
+            // Meta's Payments API documents this misspelled key.
+            importer_adress: request.importerAddress
+          }],
+          subtotal: amount,
+          tax: { value: 0, offset: AMOUNT_OFFSET }
+        }
+      }
+    }
+  };
+}
+
+export function buildWhatsAppPaymentMessagePayload(recipient, interactive, messageId = '') {
+  return {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: String(recipient || ''),
+    type: 'interactive',
+    interactive,
+    ...(messageId ? { biz_opaque_callback_data: String(messageId).slice(0, 512) } : {})
+  };
+}
+
+export async function fetchWhatsAppPaymentConfigurations(env, channel, credentials, fetchImpl = fetch) {
+  const wabaId = String(channel?.config?.wabaId || '').trim();
+  const token = String(credentials?.accessToken || '').trim();
+  if (!wabaId || !token) {
+    const error = new Error('WhatsApp Business Account credentials are not configured.');
+    error.status = 409;
+    throw error;
+  }
+  const version = String(channel?.config?.apiVersion || env?.META_GRAPH_API_VERSION || 'v26.0').trim() || 'v26.0';
+  const endpoint = `https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(wabaId)}/payment_configurations`;
+  const response = await fetchImpl(endpoint, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const details = String(
+      payload?.error?.error_user_msg
+      || payload?.error?.message
+      || payload?.message
+      || `HTTP ${response.status}`
+    ).slice(0, 240);
+    const error = new Error(`Meta could not list payment configurations: ${details}`);
+    error.status = response.status >= 500 ? 502 : 422;
+    throw error;
+  }
+  return normalizePaymentConfigurations(payload);
+}

@@ -103,6 +103,14 @@ import {
   usesSharedMessengerAppWebhook
 } from './messenger-login.js';
 import {
+  activePaymentConfigurations,
+  buildWhatsAppPaymentInteractive,
+  buildWhatsAppPaymentMessagePayload,
+  fetchWhatsAppPaymentConfigurations,
+  formatInrPreview,
+  validatePaymentRequestInput
+} from './whatsapp-payments.js';
+import {
   assertChatAccess,
   attachPrincipalPermissions,
   chatScope,
@@ -1173,6 +1181,28 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       const existing = await getConversation(env, workspaceId, id);
       assertChatAccess(principal, existing, 'reply');
       const result = await createConversationTemplateMessage(env, workspaceId, id, await readJson(request), principal);
+      await broadcast(env, workspaceId, {
+        type: 'message.created', conversationId: id, messageId: result.message.messageId, message: result.message
+      });
+      await broadcastAssignmentSideEffects(env, workspaceId, id, result.assignment);
+      ctx.waitUntil(sendOrQueue(env, result.message.messageId));
+      return withCors(json(outboundSendResponse(result), 202), cors);
+    }
+    const paymentConfigsMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/payment-configurations$/);
+    if (paymentConfigsMatch && request.method === 'GET') {
+      const id = decodeURIComponent(paymentConfigsMatch[1]);
+      await assertConversationChannelAccess(env, workspaceId, id, principal);
+      return withCors(json(await listConversationPaymentConfigurations(env, workspaceId, id, {
+        channelId: url.searchParams.get('channelId') || '',
+        identityId: url.searchParams.get('identityId') || ''
+      })), cors);
+    }
+    const paymentRequestMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/payment-request$/);
+    if (paymentRequestMatch && request.method === 'POST') {
+      const id = decodeURIComponent(paymentRequestMatch[1]);
+      const existing = await getConversation(env, workspaceId, id);
+      assertChatAccess(principal, existing, 'reply');
+      const result = await createConversationPaymentRequest(env, workspaceId, id, await readJson(request), principal);
       await broadcast(env, workspaceId, {
         type: 'message.created', conversationId: id, messageId: result.message.messageId, message: result.message
       });
@@ -8212,6 +8242,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
   return result.results.reverse().map(row => {
     const payload = safeJsonParse(row.payload_json, {});
     const template = row.message_type === 'template' ? templateMessageView(payload) : null;
+    const paymentRequest = row.message_type === 'payment_request' ? paymentRequestMessageView(payload) : null;
     const senderName = messageSenderNameView(row, payload);
     const senderLogin = messageSenderLoginView(row, payload);
     const event = row.direction === 'internal' && isPlainObject(payload)
@@ -8236,6 +8267,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
       ...(senderLogin ? { senderLogin } : {}),
       attachment: messageAttachmentView(row.message_type, payload, row.message_id),
       ...(template ? { template } : {}),
+      ...(paymentRequest ? { paymentRequest } : {}),
       ...(event ? { event } : {}),
       ...((() => {
         const statusHistory = messageStatusHistoryView(payload);
@@ -8301,6 +8333,24 @@ function messageReplyView(payload) {
     text: String(reply.text || '').slice(0, 1000),
     messageType,
     ...(attachment?.type ? { attachment } : {})
+  };
+}
+
+function paymentRequestMessageView(payload) {
+  const value = isPlainObject(payload?.paymentRequest) ? payload.paymentRequest : null;
+  if (!value) return null;
+  const configurationName = providerText(value.configurationName, 60);
+  const referenceId = providerText(value.referenceId, 35);
+  const amountValue = Number(value.amountValue);
+  if (!configurationName || !referenceId || !Number.isFinite(amountValue) || amountValue <= 0) return null;
+  return {
+    configurationName,
+    referenceId,
+    amountValue: Math.floor(amountValue),
+    amountLabel: formatInrPreview(amountValue),
+    itemName: providerText(value.itemName, 60) || 'Payment',
+    providerType: providerText(value.providerType, 40),
+    currency: 'INR'
   };
 }
 
@@ -10522,6 +10572,129 @@ async function createConversationTemplateMessage(env, workspaceId, conversationI
   }, assignment };
 }
 
+async function listConversationPaymentConfigurations(env, workspaceId, conversationId, options = {}) {
+  const target = await conversationDeliveryTarget(env, workspaceId, conversationId, {
+    channelId: options.channelId || '',
+    identityId: options.identityId || ''
+  });
+  if (target.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Payment configurations are available only for WhatsApp conversations.');
+  }
+  if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
+  const credentials = await readChannelCredentials(env, target.channel);
+  let rows;
+  try {
+    rows = await fetchWhatsAppPaymentConfigurations(env, target.channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  }
+  const active = activePaymentConfigurations(rows);
+  return {
+    channelId: target.channel_id,
+    items: active.map((row) => ({
+      configurationName: row.configurationName,
+      providerType: row.providerType || row.providerName,
+      providerName: row.providerName || row.providerType,
+      status: row.status,
+      merchantVpa: row.merchantVpa || ''
+    })),
+    allCount: rows.length,
+    activeCount: active.length
+  };
+}
+
+async function createConversationPaymentRequest(env, workspaceId, conversationId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Payment request payload must be an object.');
+  rejectUnknownKeys(payload, new Set([
+    'configurationName', 'providerType', 'providerName', 'amount', 'amountValue',
+    'itemName', 'bodyText', 'referenceId', 'goodsType', 'countryOfOrigin',
+    'importerName', 'importerAddress', 'channelId', 'identityId', 'contactIdentityId'
+  ]), 'payment request');
+  await assertConversationChannelAccess(env, workspaceId, conversationId, principal);
+  const target = await conversationDeliveryTarget(env, workspaceId, conversationId, payload);
+  assertPrincipalChannelAccess(principal, target.channel_id);
+  if (target.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Payment requests are available only for WhatsApp conversations.');
+  }
+  if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
+  let request;
+  try {
+    request = validatePaymentRequestInput(payload);
+  } catch (error) {
+    throw httpError(error.status || 400, error.message || 'Payment request is invalid.');
+  }
+  const sender = outboundSenderAttribution(principal);
+  const previewText = `Payment request · ${formatInrPreview(request.amountValue)} · ${request.itemName}`;
+  const now = new Date().toISOString();
+  const messageId = crypto.randomUUID();
+  const storedPayload = {
+    paymentRequest: {
+      configurationName: request.configurationName,
+      providerType: request.providerType,
+      amountValue: request.amountValue,
+      itemName: request.itemName,
+      bodyText: request.bodyText,
+      referenceId: request.referenceId,
+      goodsType: request.goodsType,
+      countryOfOrigin: request.countryOfOrigin,
+      importerName: request.importerName,
+      importerAddress: request.importerAddress
+    },
+    senderName: sender.name
+  };
+  const encryptedPayload = await encryptOutboundPayload(
+    { paymentRequest: storedPayload.paymentRequest },
+    env.CHANNEL_CREDENTIALS_KEY,
+    workspaceId,
+    messageId
+  );
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO messages (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+        status,timestamp,payload_json,workspace_id,sender_login,sender_name)
+      VALUES (?1,?2,?3,?4,?5,'outbound','payment_request',?6,'pending',?7,?8,?9,?10,?11)`)
+      .bind(messageId, conversationId, target.contact_id, target.channel_id, target.identity_id, previewText, now,
+        JSON.stringify(storedPayload), workspaceId, sender.login, sender.name),
+    env.DB.prepare(`INSERT INTO outbound_payloads (message_id,workspace_id,encrypted_payload,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?4)`).bind(messageId, workspaceId, encryptedPayload, now),
+    env.DB.prepare(`INSERT INTO outbox (outbox_id,message_id,attempts,max_attempts,next_attempt_at,status,last_error,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,0,6,?3,'pending','',?4,?4,?5)`)
+      .bind(crypto.randomUUID(), messageId, now, now, workspaceId),
+    env.DB.prepare(`UPDATE conversations SET channel_id=?3,identity_id=?4,last_message_at=?5,updated_at=?5
+      WHERE conversation_id=?1 AND workspace_id=?2`)
+      .bind(conversationId, workspaceId, target.channel_id, target.identity_id, now)
+  ]);
+  await touchIdentityBinding(env, workspaceId, target.identity_id, target.channel_id, 'outbound', conversationId, now);
+  await audit(env, principal, 'send_payment_request', 'conversation', conversationId, {
+    channelId: target.channel_id,
+    messageId,
+    configurationName: request.configurationName,
+    referenceId: request.referenceId,
+    amountValue: request.amountValue,
+    senderName: sender.name
+  });
+  const assignment = await claimUnassignedConversationOnReply(env, workspaceId, conversationId, principal);
+  return {
+    message: {
+      messageId,
+      conversationId,
+      channelId: target.channel_id,
+      contactIdentityId: target.identity_id,
+      identityId: target.identity_id,
+      direction: 'outbound',
+      messageType: 'payment_request',
+      text: previewText,
+      status: 'pending',
+      timestamp: now,
+      senderName: sender.name,
+      paymentRequest: paymentRequestMessageView(storedPayload),
+      connectorType: target.connectorType,
+      channelName: target.channel_name || '',
+      channelProfileId: target.channel_profile_id || ''
+    },
+    assignment
+  };
+}
+
 function validateTemplateMediaPreview(value) {
   if (value === undefined || value === null) return null;
   if (!isPlainObject(value)) throw httpError(400, 'Template media preview must be an object.');
@@ -11203,6 +11376,17 @@ async function dispatchOutbound(env, messageId) {
       throw nonRetryableError('The encrypted template payload could not be decrypted.');
     }
     result = await sendWhatsAppTemplate(env, channel, row.channel_profile_id, outbound.template, messageId);
+  } else if (channel.connectorType === 'whatsapp_cloud' && row.message_type === 'payment_request') {
+    const stored = await env.DB.prepare(`SELECT encrypted_payload FROM outbound_payloads
+      WHERE message_id=?1 AND workspace_id=?2`).bind(messageId, row.workspace_id).first();
+    if (!stored?.encrypted_payload) throw nonRetryableError('The encrypted payment request payload is unavailable.');
+    let outbound;
+    try {
+      outbound = await decryptOutboundPayload(stored.encrypted_payload, env.CHANNEL_CREDENTIALS_KEY, row.workspace_id, messageId);
+    } catch {
+      throw nonRetryableError('The encrypted payment request payload could not be decrypted.');
+    }
+    result = await sendWhatsAppPaymentRequest(env, channel, row.channel_profile_id, outbound.paymentRequest, messageId);
   } else if (channel.connectorType === 'whatsapp_cloud' && ['image', 'video', 'audio', 'document'].includes(row.message_type)) {
     const stored = await env.DB.prepare(`SELECT encrypted_payload FROM outbound_payloads
       WHERE message_id=?1 AND workspace_id=?2`).bind(messageId, row.workspace_id).first();
@@ -11302,6 +11486,35 @@ async function sendWhatsAppTemplate(env, channel, recipient, template, messageId
   if (!token || !phoneNumberId) throw nonRetryableError('WhatsApp credentials are not configured.');
   const version = metaApiVersion(channel.config?.apiVersion);
   const body = buildWhatsAppTemplatePayload(recipient, template, messageId);
+  const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok) {
+    const code = data?.error?.code ? ` (${data.error.code})` : '';
+    const providerMessage = String(data?.error?.message || `HTTP ${response.status}`).slice(0, 300);
+    const error = new Error(`WhatsApp API${code}: ${providerMessage}`);
+    error.retryable = isRetryableWhatsAppStatus(response.status);
+    throw error;
+  }
+  return { status: 'submitted', providerMessageId: data.messages?.[0]?.id || '', httpStatus: response.status };
+}
+
+async function sendWhatsAppPaymentRequest(env, channel, recipient, paymentRequest, messageId) {
+  const credentials = await readChannelCredentials(env, channel);
+  const token = credentials.accessToken;
+  const phoneNumberId = channel.config?.phoneNumberId;
+  if (!token || !phoneNumberId) throw nonRetryableError('WhatsApp credentials are not configured.');
+  const request = validatePaymentRequestInput(paymentRequest);
+  const interactive = buildWhatsAppPaymentInteractive(request);
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const body = buildWhatsAppPaymentMessagePayload(
+    normalizeWhatsAppRecipient(recipient),
+    interactive,
+    messageId
+  );
   const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

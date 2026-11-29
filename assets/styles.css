@@ -1101,6 +1101,8 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
 }
 .template-button { height: 34px; min-height: 34px; border: 1px solid #cce2d7; border-radius: 10px; background: #eff9f4; color: var(--green); padding: 0 10px; font-size: 10px; font-weight: 800; }
 .template-button:hover { border-color: #9fcbb6; background: #e4f5ec; }
+.payment-button { border-color: #d7e3f4; background: #eef4fc; color: #1d4f91; }
+.payment-button:hover { border-color: #b7cbe6; background: #e3eefb; }
 .attachment-status { border-top: 1px solid #edf0ed; color: var(--green); margin-top: 7px; padding: 8px 2px 1px; font-size: 10px; font-weight: 650; overflow-wrap: anywhere; }
 .attachment-status.is-error { color: #a33d2b; }
 .composer.is-window-closed .composer-box,
