@@ -124,3 +124,32 @@ test('non-INR currencies are validated but BRL is rejected for the current India
     itemName: 'Service Charge'
   }), /BRL is not implemented/i);
 });
+
+test('normalizePaymentConfigurations accepts upi_vpa field aliases and RazorPay casing', () => {
+  const rows = normalizePaymentConfigurations({
+    data: [
+      {
+        configuration_name: 'primary-upi',
+        status: 'ACTIVE',
+        provider_name: 'upi_vpa',
+        upi_vpa: 'helixcer1@fbl'
+      },
+      {
+        payment_configurations: [
+          {
+            configuration_name: 'razor-main',
+            status: 'Active',
+            provider_name: 'RazorPay',
+            provider_mid: 'mid-1'
+          }
+        ]
+      }
+    ]
+  });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].providerType, 'upi_vpa');
+  assert.equal(rows[0].merchantVpa, 'helixcer1@fbl');
+  assert.equal(rows[1].providerType, 'razorpay');
+  const active = activePaymentConfigurations(rows);
+  assert.equal(active.length, 2);
+});

@@ -10641,12 +10641,17 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
   };
 }
 
+function cleanOptionalTextish(value, label, maximum) {
+  if (value == null) return '';
+  return cleanOptionalText(String(value), label, maximum);
+}
+
 function defaultWhatsAppPaymentMessageTemplate() {
   return 'Please pay {{payment.total}} for {{payment.item_name}}.';
 }
 
 function normalizeWhatsAppPaymentMessageTemplate(template, fallback = '') {
-  const text = cleanOptionalText(typeof template === 'string' ? template : String(template || ''), 'Message template', 1024) || fallback;
+  const text = cleanOptionalTextish(template, 'Message template', 1024) || fallback;
   return text
     .replace(/\{\{\s*payment\.amount_(?:formatted|inr)\s*\}\}/gi, '{{payment.amount}}')
     .replace(/\{\{\s*payment\.tax_(?:formatted|inr)\s*\}\}/gi, '{{payment.tax}}')
@@ -10666,13 +10671,13 @@ function defaultWhatsAppPaymentSettings(channelId = '') {
 
 function sanitizeWhatsAppPaymentProduct(raw = {}, index = 0) {
   if (!isPlainObject(raw)) throw httpError(400, `Product ${index + 1} is invalid.`);
-  const id = cleanOptionalText(raw.id || '', `Product ${index + 1} ID`, 64)
+  const id = cleanOptionalTextish(raw.id || '', `Product ${index + 1} ID`, 64)
     || `product_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const label = cleanOptionalText(raw.label, `Product ${index + 1} label`, 60);
+  const label = cleanOptionalTextish(raw.label, `Product ${index + 1} label`, 60);
   if (!label) throw httpError(400, `Product ${index + 1} label is required.`);
-  const amount = cleanOptionalText(raw.amount, `Product ${index + 1} amount`, 32);
-  const quantityText = cleanOptionalText(raw.quantity, `Product ${index + 1} quantity`, 16);
-  const tax = cleanOptionalText(raw.tax, `Product ${index + 1} tax`, 32);
+  const amount = cleanOptionalTextish(raw.amount, `Product ${index + 1} amount`, 32);
+  const quantityText = cleanOptionalTextish(raw.quantity, `Product ${index + 1} quantity`, 16);
+  const tax = cleanOptionalTextish(raw.tax, `Product ${index + 1} tax`, 32);
   const quantity = quantityText ? Number(quantityText) : 1;
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
     throw httpError(400, `Product ${index + 1} quantity must be between 1 and 100.`);
@@ -10697,13 +10702,13 @@ function normalizeWhatsAppPaymentSettings(channelId = '', raw = {}) {
   if (!isPlainObject(raw)) return base;
   const productsRaw = Array.isArray(raw.products) ? raw.products.slice(0, 100) : [];
   const products = productsRaw.map((item, index) => sanitizeWhatsAppPaymentProduct(item, index));
-  const defaultProductId = raw.defaultProductId == null ? '' : cleanOptionalText(String(raw.defaultProductId), 'Default product ID', 64);
+  const defaultProductId = cleanOptionalTextish(raw.defaultProductId, 'Default product ID', 64);
   const selectedDefault = defaultProductId && products.some((item) => item.id === defaultProductId)
     ? defaultProductId
     : (products[0]?.id || '');
   return {
     channelId,
-    defaultConfigurationName: cleanOptionalText(raw.defaultConfigurationName, 'Default payment configuration', 60),
+    defaultConfigurationName: cleanOptionalTextish(raw.defaultConfigurationName, 'Default payment configuration', 60),
     currency: ['INR', 'BRL'].includes(String(raw.currency || '').trim().toUpperCase())
       ? String(raw.currency || '').trim().toUpperCase()
       : 'INR',

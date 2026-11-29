@@ -12226,6 +12226,7 @@
       populateWhatsAppPaymentChannelSelect(channelId);
       fillWhatsAppPaymentForm(state.paymentChannelSettings);
       setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+      loadWhatsAppPaymentConfigurationsForChannel(channelId).catch(() => {});
     }
   }
 
