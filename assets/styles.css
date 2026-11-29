@@ -1124,10 +1124,10 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
   width: 31px;
   height: 31px;
   min-height: 31px;
-  border: 0;
+  border: 1.5px solid #5cbc8f;
   border-radius: 50%;
-  background: #177a55;
-  color: #fff;
+  background: transparent;
+  color: #5cbc8f;
   padding: 0;
   font-size: 13px;
   font-weight: 800;
@@ -1135,8 +1135,9 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
   line-height: 1;
 }
 .template-button:hover {
-  background: #126447;
-  color: #fff;
+  border-color: #3fa974;
+  background: #eff9f4;
+  color: #3fa974;
 }
 .template-button:disabled {
   opacity: .42;
