@@ -755,8 +755,12 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(instagramLogo, /stroke-width="2\.35"/);
   assert.match(instagramLogo, /instagram-gradient/);
   assert.match(styles, /\.composer-route-menu\s*\{/);
-  assert.match(styles, /\.template-button\s*\{[^}]*border:\s*1\.5px solid #5cbc8f;[^}]*border-radius:\s*50%;[^}]*background:\s*transparent;[^}]*color:\s*#5cbc8f/);
+  assert.match(styles, /\.template-button\s*\{[^}]*color:\s*#5cbc8f/);
+  assert.match(styles, /\.template-button::before\s*\{[^}]*border:\s*1\.5px solid currentColor;[^}]*border-radius:\s*50%/);
   assert.match(html, /class="composer-icon template-button"[^>]*>T</);
+  assert.match(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*><path d="m7 14 5-5 5 5"\/><\/svg>/);
+  assert.doesNotMatch(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*>[^<]*<circle/);
+  assert.match(styles, /\.composer-icon\s*\{[^}]*width:\s*31px;[^}]*height:\s*31px/);
   assert.match(styles, /\.composer-more-menu\s*\{/);
   assert.match(styles, /\.composer-more-item-icon\.payment-icon\s*\{/);
   assert.match(app, /function toggleComposerMoreMenu/);

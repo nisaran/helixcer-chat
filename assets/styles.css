@@ -1079,7 +1079,15 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
 .attachment-queue-remove:hover { background: #f4e9e5; color: #a13f2f; }
 .composer-tools { display: flex; justify-content: space-between; align-items: center; }
 .composer-tools > div { display: flex; align-items: center; gap: 3px; }
-.composer-icon { width: 31px; height: 31px; border-radius: 8px; color: #77827f; }
+.composer-icon {
+  box-sizing: border-box;
+  width: 31px;
+  height: 31px;
+  min-width: 31px;
+  min-height: 31px;
+  border-radius: 8px;
+  color: #77827f;
+}
 .composer-icon:hover { background: #f2f4f1; color: var(--ink); }
 .composer-icon:disabled { cursor: not-allowed; opacity: .42; }
 .composer-icon svg { width: 18px; height: 18px; }
@@ -1121,21 +1129,30 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
   outline: 0;
 }
 .template-button {
+  position: relative;
   width: 31px;
   height: 31px;
+  min-width: 31px;
   min-height: 31px;
-  border: 1.5px solid #5cbc8f;
-  border-radius: 50%;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: #5cbc8f;
   padding: 0;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0;
   line-height: 1;
 }
+.template-button::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+}
 .template-button:hover {
-  border-color: #3fa974;
   background: #eff9f4;
   color: #3fa974;
 }
