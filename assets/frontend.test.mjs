@@ -742,8 +742,8 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(styles, /\.template-button\s*\{[^}]*color:\s*#5cbc8f/);
   assert.match(styles, /\.template-button::before\s*\{[^}]*border:\s*1\.5px solid currentColor;[^}]*border-radius:\s*50%/);
   assert.match(html, /class="composer-icon template-button"[^>]*>T</);
-  assert.match(html, /id="composerMoreButton"[\s\S]*?<svg[^>]*>\s*<path d="m7 14 5-5 5 5"\/>\s*<\/svg>/);
-  assert.doesNotMatch(html, /id="composerMoreButton"[\s\S]*?<circle /);
+  assert.match(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*><path d="m7 14 5-5 5 5"\/><\/svg>/);
+  assert.doesNotMatch(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*>[^<]*<circle/);
   assert.match(styles, /\.composer-icon\s*\{[^}]*width:\s*31px;[^}]*height:\s*31px/);
   assert.match(styles, /\.composer-more-menu\s*\{/);
   assert.match(styles, /\.composer-more-item-icon\.payment-icon\s*\{/);
