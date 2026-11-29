@@ -1105,13 +1105,14 @@ test("opening unread conversations preserves a WhatsApp-style unread divider unt
 });
 
 test("the chat header shows a live reply-window countdown for WhatsApp, Facebook, and Instagram routes", () => {
-  assert.match(html, /id="whatsappReplyCountdown"[^>]*role="timer"[^>]*hidden/);
+  assert.match(html, /class="reply-window-bar"[^>]*id="whatsappReplyCountdown"[^>]*role="timer"[^>]*hidden/);
   assert.doesNotMatch(html, /assets\/whatsapp-window-timer\.png/);
   assert.match(html, /id="whatsappReplyCountdownText"/);
-  assert.match(styles, /\.whatsapp-reply-countdown\s*\{/);
-  assert.doesNotMatch(styles, /\.whatsapp-reply-countdown img\s*\{/);
-  assert.match(styles, /\.whatsapp-reply-countdown\s*\{[^}]*height:\s*31px;[^}]*font:\s*750 12px\/1/);
-  assert.match(styles, /\.whatsapp-reply-countdown\[hidden\]\s*\{\s*display:\s*none/);
+  assert.match(html, /<\/header>\s*<div class="reply-window-bar"/);
+  assert.match(styles, /\.reply-window-bar\s*\{/);
+  assert.doesNotMatch(styles, /\.whatsapp-reply-countdown\s*\{/);
+  assert.match(styles, /\.reply-window-bar\s*\{[^}]*min-height:\s*28px;[^}]*font:\s*750 12px\/1/);
+  assert.match(styles, /\.reply-window-bar\[hidden\]\s*\{\s*display:\s*none/);
 
   const formatterStart = app.indexOf("function replyWindowCountdownText");
   const formatterEnd = app.indexOf("function selectedRouteReplyWindow", formatterStart);
@@ -1263,7 +1264,7 @@ test("chat history fills the available viewport without covering the composer", 
   assert.match(styles, /\.main\s*\{[^}]*grid-template-rows:\s*50px minmax\(0, 1fr\)[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
   assert.match(styles, /\.route\s*\{[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
   assert.match(styles, /\.inbox-grid\s*\{[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
-  assert.match(styles, /\.chat-content\s*\{[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto auto auto[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
+  assert.match(styles, /\.chat-content\s*\{[^}]*grid-template-rows:\s*auto auto minmax\(0, 1fr\) auto auto auto[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
   assert.match(styles, /\.chat-header\s*\{[^}]*min-height:\s*52px[^}]*padding:\s*5px 12px/i);
   assert.match(styles, /\.chat-title\s*\{[^}]*font:\s*720 14px\/1\.2/i);
   assert.match(styles, /\.message-thread\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/i);
@@ -1282,6 +1283,9 @@ test("mobile inbox and contacts keep key controls visible without wide table ove
   assert.match(mobileStyles, /\.filter-row\s*\{[^}]*display:\s*flex/i);
   assert.match(mobileStyles, /\.composer-tools\s*\{[^}]*flex-wrap:\s*wrap/i);
   assert.match(mobileStyles, /\.message-error\s*\{[^}]*overflow-wrap:\s*anywhere/i);
+  assert.match(mobileStyles, /\.assignee-select\s*\{[^}]*display:\s*inline-flex/i);
+  assert.doesNotMatch(mobileStyles, /\.assignee-select\s*\{\s*display:\s*none/i);
+  assert.match(mobileStyles, /\.reply-window-bar\s*\{/);
   assert.match(app, /contact-name-col/);
   assert.match(app, /contact-company-col/);
   assert.match(app, /contact-status-col/);
