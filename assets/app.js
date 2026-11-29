@@ -12418,6 +12418,16 @@
     setSearchableComboboxOpen(input, menu, false);
   }
 
+  function syncPaymentProductClearVisibility() {
+    const combo = $("paymentProductCombobox");
+    const input = $("paymentItemName");
+    const clear = $("paymentProductClear");
+    if (!combo || !input || !clear) return;
+    const show = Boolean(combo.contains(document.activeElement) && String(input.value || "").trim());
+    combo.classList.toggle("is-clearable", show);
+    clear.hidden = !show;
+  }
+
   function applyPaymentProductFields(product, { forceBody = false } = {}) {
     const quantityInput = $("paymentQuantity");
     const taxInput = $("paymentTax");
@@ -12439,6 +12449,7 @@
     }
     setSearchableComboboxOpen(input, menu, false);
     applyPaymentProductFields(paymentProductById(productId, route), { forceBody });
+    syncPaymentProductClearVisibility();
     syncPaymentFormDerivedFields({ forceBody });
   }
 
@@ -20747,7 +20758,11 @@
     const paymentItemName = $("paymentItemName");
     const paymentProductOptions = $("paymentProductOptions");
     const paymentProductToggle = $("paymentProductToggle");
+    const paymentProductClear = $("paymentProductClear");
     const paymentProductCombobox = $("paymentProductCombobox");
+    const paymentOrderId = $("paymentOrderId");
+    paymentOrderId?.addEventListener("focus", () => selectPaymentFieldText(paymentOrderId));
+    paymentOrderId?.addEventListener("click", () => selectPaymentFieldText(paymentOrderId));
     const openPaymentProductMenu = ({ query } = {}) => {
       const nextQuery = query == null
         ? (paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value)
@@ -20758,9 +20773,11 @@
     // Open only via the chevron, typing, or ArrowDown so outside taps can dismiss it cleanly.
     paymentItemName?.addEventListener("focus", () => {
       selectPaymentFieldText(paymentItemName);
+      syncPaymentProductClearVisibility();
     });
     paymentItemName?.addEventListener("click", () => {
       selectPaymentFieldText(paymentItemName);
+      syncPaymentProductClearVisibility();
     });
     const dismissPaymentProductMenuIfOutside = (event) => {
       if (!$("paymentDialog")?.open) return;
@@ -20781,6 +20798,7 @@
         if (paymentProductCombobox?.contains(document.activeElement)) return;
         if (document.activeElement === paymentItemName) return;
         closePaymentProductMenu();
+        syncPaymentProductClearVisibility();
       });
     });
     paymentItemName?.addEventListener("input", () => {
@@ -20795,6 +20813,7 @@
         query: paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value,
         open: true,
       });
+      syncPaymentProductClearVisibility();
       syncPaymentFormDerivedFields();
     });
     paymentItemName?.addEventListener("keydown", (event) => {
@@ -20807,6 +20826,21 @@
         event.preventDefault();
         closePaymentProductMenu();
       }
+    });
+    paymentProductClear?.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    paymentProductClear?.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!paymentItemName) return;
+      paymentItemName.value = "";
+      invalidatePaymentProductSelection(paymentItemName);
+      closePaymentProductMenu();
+      syncPaymentProductClearVisibility();
+      syncPaymentFormDerivedFields({ forceBody: true });
+      paymentItemName.focus();
     });
     paymentProductToggle?.addEventListener("click", (event) => {
       event.preventDefault();
