@@ -1458,6 +1458,7 @@ test("destructive workspace actions use one in-app confirmation dialog", () => {
   assert.match(html, /class="conversation-menu-wrap"[^>]*data-permission="chats\.delete"/);
   assert.match(html, /id="conversationMenuButton"[^>]*aria-controls="conversationActionMenu"/);
   assert.match(html, /id="conversationActionMenu"[^>]*role="menu"[^>]*hidden/);
+  assert.match(html, /id="conversationStatus"[\s\S]*?class="conversation-menu-wrap"[\s\S]*?data-action="toggle-details"/);
   assert.match(html, /data-action="delete-conversation"/);
   assert.match(html, /id="contactDeleteButton"[^>]*data-action="delete-contact"/);
   assert.match(html, /id="channelDeleteButton"[^>]*data-action="delete-channel"[^>]*hidden/);
