@@ -12411,6 +12411,13 @@
     try { field.select(); } catch {}
   }
 
+  function closePaymentProductMenu() {
+    const input = $("paymentItemName");
+    const menu = $("paymentProductOptions");
+    if (!input || !menu || menu.hidden) return;
+    setSearchableComboboxOpen(input, menu, false);
+  }
+
   function applyPaymentProductFields(product, { forceBody = false } = {}) {
     const quantityInput = $("paymentQuantity");
     const taxInput = $("paymentTax");
@@ -20740,15 +20747,36 @@
     const paymentItemName = $("paymentItemName");
     const paymentProductOptions = $("paymentProductOptions");
     const paymentProductToggle = $("paymentProductToggle");
-    paymentItemName?.addEventListener("focus", () => {
-      selectPaymentFieldText(paymentItemName);
+    const paymentProductCombobox = $("paymentProductCombobox");
+    const openPaymentProductMenu = () => {
       const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
       populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
+    };
+    paymentItemName?.addEventListener("focus", () => {
+      selectPaymentFieldText(paymentItemName);
+      openPaymentProductMenu();
     });
     paymentItemName?.addEventListener("click", () => {
       selectPaymentFieldText(paymentItemName);
-      const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
-      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
+      openPaymentProductMenu();
+    });
+    // Close when tapping anywhere else in the payment dialog, including non-input areas.
+    $("paymentDialog")?.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("#paymentProductCombobox")) return;
+      closePaymentProductMenu();
+    }, true);
+    $("paymentForm")?.addEventListener("focusin", (event) => {
+      if (event.target.closest("#paymentProductCombobox")) return;
+      closePaymentProductMenu();
+    });
+    paymentItemName?.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget;
+      if (next && paymentProductCombobox?.contains(next)) return;
+      queueMicrotask(() => {
+        if (paymentProductCombobox?.contains(document.activeElement)) return;
+        if (document.activeElement === paymentItemName) return;
+        closePaymentProductMenu();
+      });
     });
     paymentItemName?.addEventListener("input", () => {
       invalidatePaymentProductSelection(paymentItemName);
@@ -20775,7 +20803,7 @@
         menu?.querySelector(".searchable-combobox-option")?.focus();
       } else if (event.key === "Escape") {
         event.preventDefault();
-        setSearchableComboboxOpen(paymentItemName, menu, false);
+        closePaymentProductMenu();
       }
     });
     paymentProductToggle?.addEventListener("click", (event) => {
@@ -20785,7 +20813,7 @@
         populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query: "", open: true });
         paymentItemName?.focus();
       } else {
-        setSearchableComboboxOpen(paymentItemName, paymentProductOptions, false);
+        closePaymentProductMenu();
       }
     });
     paymentProductOptions?.addEventListener("click", (event) => {
