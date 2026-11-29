@@ -773,8 +773,11 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /id="noteButton"/);
   assert.match(html, /id="noteDialog"/);
   assert.match(app, /function createInternalNoteRow/);
+  assert.match(app, /message-note-sep[\s\S]*?·/);
   assert.match(app, /\/api\/conversations\/\$\{encodeURIComponent\(conversationId\)\}\/notes/);
   assert.match(styles, /\.message-note-bubble\s*\{/);
+  assert.match(styles, /\.message-note-foot\s*\{[^}]*color:\s*#8b8b8b/i);
+  assert.match(styles, /\.message-note-foot\s*\{[^}]*font-size:\s*9px/i);
   assert.match(styles, /\.roles-route\.content-route\s*\{/);
   assert.match(styles, /\.switch-control\s*\{[^}]*position:\s*relative/i);
   assert.doesNotMatch(html, /id="contactLoadMore"|id="contactLoadMoreButton"|id="contactPageSize"/);

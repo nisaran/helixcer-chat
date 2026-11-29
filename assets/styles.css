@@ -851,13 +851,15 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
-  color: #8a7644;
-  font-size: 10px;
-  font-weight: 600;
+  gap: 0 5px;
+  color: #8b8b8b;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 .message-note-foot time { font-variant-numeric: tabular-nums; }
-.message-note-author { color: #6d5a28; }
+.message-note-sep { color: inherit; opacity: .85; }
+.message-note-author { color: inherit; }
 .composer-tools .note-button {
   color: #8a6812;
 }
