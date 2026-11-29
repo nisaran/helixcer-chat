@@ -20,10 +20,10 @@ test('normalizePaymentConfigurations flattens Meta nested payment_configurations
           provider_mid: 'mid-1'
         },
         {
-          configuration_name: 'upi-only',
+          configuration_name: 'Federal_3250_UPI',
           status: 'Active',
           provider_name: 'upi_vpa',
-          merchant_vpa: 'shop@upi'
+          merchant_vpa: 'helixcer1@fbl'
         },
         {
           configuration_name: 'pending-payu',
@@ -35,9 +35,13 @@ test('normalizePaymentConfigurations flattens Meta nested payment_configurations
   });
   assert.equal(rows.length, 3);
   assert.equal(rows[0].providerType, 'razorpay');
+  assert.equal(rows[1].providerType, 'upi_vpa');
   const active = activePaymentConfigurations(rows);
-  assert.equal(active.length, 1);
-  assert.equal(active[0].configurationName, 'razor-main');
+  assert.equal(active.length, 2);
+  assert.deepEqual(active.map((row) => row.configurationName).sort(), [
+    'Federal_3250_UPI',
+    'razor-main'
+  ]);
 });
 
 test('parsePaymentAmountRupees converts INR to Meta value/offset units', () => {
@@ -77,4 +81,17 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
     interactive.action.parameters.order.subtotal.value
       + interactive.action.parameters.order.tax.value
   );
+});
+
+test('UPI VPA configs use payment_type and payment_configuration', () => {
+  const request = validatePaymentRequestInput({
+    configurationName: 'Federal_3250_UPI',
+    providerType: 'upi_vpa',
+    amount: '100.00',
+    itemName: 'Payment'
+  });
+  const interactive = buildWhatsAppPaymentInteractive(request);
+  assert.equal(interactive.action.parameters.payment_type, 'upi');
+  assert.equal(interactive.action.parameters.payment_configuration, 'Federal_3250_UPI');
+  assert.equal(interactive.action.parameters.payment_settings, undefined);
 });
