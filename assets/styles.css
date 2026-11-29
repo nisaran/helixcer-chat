@@ -3493,6 +3493,34 @@ html.vv-keyboard-open .viewport-fit-modal {
   .provider-connected-grid { grid-template-columns: 1fr; }
 }
 .google-location-list { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; margin: 12px 0 4px; }
+.whatsapp-profile-card { max-width: 520px; }
+.whatsapp-profile-picture-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 4px;
+}
+.whatsapp-profile-picture-preview {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  border: 1px solid #e5e7ef;
+  background: #f4f5f9 center / cover no-repeat;
+  overflow: hidden;
+}
+.whatsapp-profile-picture-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.whatsapp-profile-picture-field .text-field { padding-top: 8px; padding-bottom: 8px; }
+#whatsappProfileStatus.is-error { color: #b42318; }
+#whatsappProfileStatus.is-ok { color: #067647; }
+@media (max-width: 540px) {
+  .whatsapp-profile-picture-row { grid-template-columns: 1fr; }
+}
 .google-location-option { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 12px 14px; border: 1px solid var(--line, #d9dfdb); border-radius: 14px; background: #fff; cursor: pointer; }
 .google-location-option:has(input:checked) { border-color: #4285f4; box-shadow: inset 0 0 0 1px #4285f4; }
 .google-location-option strong, .google-location-option small { display: block; }
