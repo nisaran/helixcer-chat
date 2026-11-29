@@ -72,6 +72,11 @@ test("role-aware single-workspace UI includes team management and no billing sur
   assert.match(html, /data-route="developer" data-permission="developer\.manage"/);
   assert.match(html, /id="teamTableBody"/);
   assert.match(html, /id="rolesPermissionMatrix"/);
+  assert.match(app, /key: "integrations"/);
+  assert.match(app, /key: "payments"/);
+  assert.match(app, /key: "settings"/);
+  assert.match(app, /key: "support"/);
+  assert.match(app, /key: "view", label: "View workspace profile"/);
   assert.match(html, /id="inviteForm"/);
   assert.match(html, /id="inviteChannelAccess"/);
   assert.match(html, /id="inviteChannelOptions"/);
@@ -246,6 +251,7 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   const channelNav = html.match(/<div class="nav-group" id="channelNavGroup"[\s\S]*?<button class="nav-button" type="button" data-route="integrations"/)?.[0] || "";
   assert.match(channelNav, /data-route="channels" data-permission="channels\.manage"/);
   assert.match(channelNav, /data-route="whatsapp-templates" data-permission="channels\.templates"/);
+  assert.match(channelNav, /data-route="whatsapp-payments" data-permission="channels\.payments"/);
   assert.match(channelNav, /data-route="import-chat" data-permission="channels\.import"/);
   assert.match(channelNav, />Channel<\/span>/);
   assert.match(channelNav, /id="channelNavToggle"[^>]*aria-expanded="false"/);
@@ -262,8 +268,9 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(app, /"whatsapp-templates": "WhatsApp Templates"/);
   assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "channels"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.templates"\) && route === "whatsapp-templates"\)/);
-  assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "whatsapp-payments"\)/);
+  assert.match(app, /if \(!hasPermission\("channels\.payments"\) && route === "whatsapp-payments"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.import"\) && route === "import-chat"\)/);
+  assert.match(app, /if \(!hasPermission\("integrations\.manage"\) && \(route === "integrations" \|\| integrationSlugFromRoute\(route\)\)\)/);
   assert.match(app, /if \(!hasPermission\("developer\.manage"\) && route === "developer"\)/);
   assert.match(app, /if \(!hasPermission\("team\.manage"\) && route === "team"\)/);
   assert.match(app, /if \(!hasPermission\("roles\.manage"\) && route === "roles"\)/);
@@ -274,7 +281,7 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
 });
 
 test("Integration opens a grid page; TallyPrime card shows logo, detail, and connector download", () => {
-  assert.match(html, /data-route="integrations"/);
+  assert.match(html, /data-route="integrations"[^>]*data-permission="integrations\.manage"/);
   assert.doesNotMatch(html, /id="integrationNavGroup"/);
   assert.doesNotMatch(html, /toggle-integration-nav/);
   assert.match(html, /id="integrationsRoute" data-route-panel="integrations"/);
@@ -811,7 +818,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261129-whatsapp-payment-config/);
+  assert.match(html, /app\.js\?v=20261130-roles-pages/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1218,8 +1225,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261129-whatsapp-payment-config/);
-  assert.match(html, /assets\/styles\.css\?v=20261129-whatsapp-payment-config/);
+  assert.match(html, /assets\/app\.js\?v=20261130-roles-pages/);
+  assert.match(html, /assets\/styles\.css\?v=20261130-roles-pages/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
@@ -1481,7 +1488,8 @@ test("session restore applies the hash route before revealing the shell", () => 
   assert.match(session, /showApplication\(auth\)[\s\S]*?await applyLocationRoute\(\)/);
   const setRouteFn = app.slice(app.indexOf("function setRoute"), app.indexOf("function whatsappImportChannels"));
   assert.match(setRouteFn, /if \(state\.currentUser\) \{/);
-  assert.match(setRouteFn, /chatPermissionScope\("view"\) === "none" && route === "inbox"\) route = "settings"/);
+  assert.match(setRouteFn, /chatPermissionScope\("view"\) === "none" && route === "inbox"\) route = permissionFallbackRoute\(\)/);
+  assert.match(app, /function permissionFallbackRoute\(/);
 });
 
 test("direct chat URLs show only the visited conversation with filters cleared", () => {

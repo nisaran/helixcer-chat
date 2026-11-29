@@ -820,7 +820,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channels' && request.method === 'GET') {
-      requireAnyPermission(principal, ['channels.manage', 'channels.templates', 'channels.import']);
+      requireAnyPermission(principal, ['channels.manage', 'channels.templates', 'channels.payments', 'channels.import']);
       return withCors(json({ items: await listChannels(env, workspaceId, true) }), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'GET') {
@@ -884,12 +884,12 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-payments' && request.method === 'GET') {
-      requirePermission(principal, 'channels.manage');
+      requirePermission(principal, 'channels.payments');
       const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
       return withCors(json(await getWorkspaceWhatsAppPaymentSettings(env, workspaceId, channelId)), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-payments' && request.method === 'PUT') {
-      requirePermission(principal, 'channels.manage');
+      requirePermission(principal, 'channels.payments');
       const result = await updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, await readJson(request), principal);
       try {
         await audit(env, principal, 'update', 'whatsapp_payment_settings', result.channelId, {
@@ -903,7 +903,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-payments/configurations' && request.method === 'GET') {
-      requirePermission(principal, 'channels.manage');
+      requirePermission(principal, 'channels.payments');
       const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
       return withCors(json(await listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId)), cors);
     }

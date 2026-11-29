@@ -112,10 +112,17 @@ test('role permission defaults and assigned chat scope normalize correctly', () 
   assert.equal(agent.developer.manage, false);
   assert.equal(agent.automation.manage, false);
   assert.equal(agent.channels.templates, false);
+  assert.equal(agent.channels.payments, false);
   assert.equal(agent.channels.import, false);
+  assert.equal(agent.integrations.manage, false);
+  assert.equal(agent.workspace.view, true);
+  assert.equal(agent.settings.view, true);
+  assert.equal(agent.support.view, true);
   const admin = defaultPermissionsForRole('admin');
   assert.equal(admin.automation.manage, true);
   assert.equal(admin.channels.templates, true);
+  assert.equal(admin.channels.payments, true);
+  assert.equal(admin.integrations.manage, true);
   const assignedOnly = normalizePermissions({
     chats: { view: 'assigned', reply: 'all', assign: true, delete: false },
     contacts: { view: true, create: false, edit: false, delete: false }
@@ -133,15 +140,18 @@ test('legacy channel and workspace permissions expand to new page actions', () =
   }, 'admin');
   assert.equal(legacy.channels.manage, true);
   assert.equal(legacy.channels.templates, true);
+  assert.equal(legacy.channels.payments, true);
   assert.equal(legacy.channels.import, true);
   assert.equal(legacy.automation.manage, true);
+  assert.equal(legacy.workspace.view, true);
 
   const split = normalizePermissions({
-    channels: { manage: true, templates: false, import: true },
+    channels: { manage: true, templates: false, payments: false, import: true },
     workspace: { edit: true },
     automation: { manage: false }
   }, 'admin');
   assert.equal(split.channels.templates, false);
+  assert.equal(split.channels.payments, false);
   assert.equal(split.channels.import, true);
   assert.equal(split.automation.manage, false);
 });
@@ -262,7 +272,14 @@ test('roles API returns permission catalog for signed-in owners', async () => {
   assert.ok(payload.items.some((role) => role.roleKey === 'owner' && role.isLocked));
   assert.ok(payload.catalog.some((group) => group.key === 'chats'));
   assert.ok(payload.catalog.some((group) => group.key === 'automation'));
+  assert.ok(payload.catalog.some((group) => group.key === 'integrations'));
+  assert.ok(payload.catalog.some((group) => group.key === 'settings'));
+  assert.ok(payload.catalog.some((group) => group.key === 'support'));
   const channels = payload.catalog.find((group) => group.key === 'channels');
   assert.ok(channels.fields.some((field) => field.key === 'templates'));
+  assert.ok(channels.fields.some((field) => field.key === 'payments'));
   assert.ok(channels.fields.some((field) => field.key === 'import'));
+  const workspace = payload.catalog.find((group) => group.key === 'workspace');
+  assert.ok(workspace.fields.some((field) => field.key === 'view'));
+  assert.ok(workspace.fields.some((field) => field.key === 'edit'));
 });

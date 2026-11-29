@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261129-whatsapp-payment-config">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261130-roles-pages">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261129-whatsapp-payment-config" defer></script>
+  <script src="./assets/app.js?v=20261130-roles-pages" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -84,7 +84,7 @@
       </a>
 
       <nav class="primary-nav" id="primaryNav">
-        <button class="nav-button is-active" type="button" data-route="inbox" aria-current="page">
+        <button class="nav-button is-active" type="button" data-route="inbox" data-permission="chats.view" aria-current="page">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5.2 4v-4.8A2.5 2.5 0 0 1 4 13.5z"/></svg>
           </span>
@@ -125,7 +125,7 @@
                 <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
                 <span>WhatsApp Templates</span>
               </button>
-              <button class="nav-button nav-subitem" type="button" data-route="whatsapp-payments" data-permission="channels.manage">
+              <button class="nav-button nav-subitem" type="button" data-route="whatsapp-payments" data-permission="channels.payments">
                 <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
                 <span>WhatsApp Payment</span>
               </button>
@@ -136,7 +136,7 @@
             </div>
           </div>
         </div>
-        <button class="nav-button" type="button" data-route="integrations">
+        <button class="nav-button" type="button" data-route="integrations" data-permission="integrations.manage">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M8 7h3v3H8zm5 0h3v3h-3zM8 12h3v3H8zm5 0h3v3h-3z"/><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z"/></svg>
           </span>
@@ -160,7 +160,7 @@
           </span>
           <span>Roles</span>
         </button>
-        <button class="nav-button" type="button" data-route="workspace">
+        <button class="nav-button" type="button" data-route="workspace" data-permission="workspace.view">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 11h2v2H9zm4 0h2v2h-2zm-4 5h2v2H9zm4 0h2v2h-2z"/></svg>
           </span>
@@ -172,13 +172,13 @@
           </span>
           <span>Automation</span>
         </button>
-        <button class="nav-button" type="button" data-route="settings">
+        <button class="nav-button" type="button" data-route="settings" data-permission="settings.view">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
           </span>
           <span>Settings</span>
         </button>
-        <button class="nav-button" type="button" data-route="support">
+        <button class="nav-button" type="button" data-route="support" data-permission="support.view">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 17.2h.01"/></svg>
           </span>
