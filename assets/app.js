@@ -12378,11 +12378,11 @@
     });
   }
 
-  function populatePaymentProductOptions(route = selectedComposerRoute(selectedConversation())) {
+  function populatePaymentProductOptions(route = selectedComposerRoute(selectedConversation()), { preferDefault = false } = {}) {
     const select = $("paymentItemSelect");
     if (!select) return;
     const settings = paymentChannelSettingsForRoute(route);
-    const current = String(select.value || "").trim();
+    const current = preferDefault ? "" : String(select.value || "").trim();
     select.replaceChildren();
     settings.products.forEach((product) => {
       select.append(new Option(product.label, product.id));
@@ -12391,13 +12391,14 @@
     const defaultValue = settings.defaultProductId && settings.products.some((item) => item.id === settings.defaultProductId)
       ? settings.defaultProductId
       : (settings.products[0]?.id || "custom");
-    select.value = settings.products.some((item) => item.id === current) || current === "custom"
-      ? current
-      : defaultValue;
+    const keepCurrent = !preferDefault && current && (
+      settings.products.some((item) => item.id === current) || current === "custom"
+    );
+    select.value = keepCurrent ? current : defaultValue;
   }
 
-  function applySelectedPaymentProduct(route = selectedComposerRoute(selectedConversation()), { forceBody = false } = {}) {
-    populatePaymentProductOptions(route);
+  function applySelectedPaymentProduct(route = selectedComposerRoute(selectedConversation()), { forceBody = false, preferDefault = false } = {}) {
+    populatePaymentProductOptions(route, { preferDefault });
     const select = $("paymentItemSelect");
     const selectedProduct = paymentProductById(select?.value || "", route);
     const itemInput = $("paymentItemName");
@@ -12461,7 +12462,26 @@
     syncPaymentSubmitState();
   }
 
-  function openPaymentDialog() {
+  async function ensurePaymentChannelSettingsForRoute(route) {
+    const channelId = String(route?.channelId || "").trim();
+    if (!channelId) return paymentChannelSettingsForRoute(route);
+    const channel = channelFor(channelId);
+    const existing = normalizeWhatsAppPaymentSettings(channel?.config?.paymentSettings || {}, channelId);
+    if (existing.products.length) return existing;
+    try {
+      const result = await state.api.getWhatsAppPaymentSettings(channelId);
+      const settings = normalizeWhatsAppPaymentSettings(result?.item || {}, channelId);
+      if (channel) {
+        channel.config ||= {};
+        channel.config.paymentSettings = clone(settings);
+      }
+      return settings;
+    } catch {
+      return existing;
+    }
+  }
+
+  async function openPaymentDialog() {
     closeComposerMoreMenu();
     const conversation = selectedConversation();
     const route = selectedComposerRoute(conversation);
@@ -12478,18 +12498,18 @@
       showToast("Reply window closed", "Payment requests need an open WhatsApp customer-care window. Send a template first if needed.", true);
       return;
     }
+    await ensurePaymentChannelSettingsForRoute(route);
     const form = $("paymentForm");
     form?.reset();
     if ($("paymentOrderId")) $("paymentOrderId").value = buildPaymentOrderId();
-    populatePaymentProductOptions(route);
     if ($("paymentCurrency")) $("paymentCurrency").value = paymentChannelSettingsForRoute(route).currency || "INR";
-    if ($("paymentItemName")) $("paymentItemName").value = "Service Charge";
+    if ($("paymentItemName")) $("paymentItemName").value = "";
     if ($("paymentQuantity")) $("paymentQuantity").value = "1";
     if ($("paymentTax")) $("paymentTax").value = "0";
     if ($("paymentAmount")) $("paymentAmount").value = "";
     state.paymentAutoBodyText = "";
     state.paymentConversationId = conversation.conversationId;
-    applySelectedPaymentProduct(route, { forceBody: true });
+    applySelectedPaymentProduct(route, { forceBody: true, preferDefault: true });
     $("paymentDialog").showModal();
     loadConversationPaymentConfigurations(conversation.conversationId);
   }
