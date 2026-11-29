@@ -12393,8 +12393,22 @@
     const menu = $("paymentProductOptions");
     if (!input || !menu) return;
     const selectedId = String(input.dataset.selectedProductId || "").trim();
-    searchableComboboxOptions(menu, paymentProductOptionPairs(route), query, selectedId);
-    if (open) setSearchableComboboxOpen(input, menu, Boolean(paymentProductCatalogue(route).length || String(query || "").trim()));
+    const options = paymentProductOptionPairs(route);
+    const needle = String(query || "").trim().toLocaleLowerCase();
+    const matchedCount = options.filter(([value, label]) => value && (!needle || String(label).toLocaleLowerCase().includes(needle))).length;
+    if (!matchedCount) {
+      // Typing a new product should not show an empty "No matching options" menu.
+      menu.replaceChildren();
+      setSearchableComboboxOpen(input, menu, false);
+      return;
+    }
+    searchableComboboxOptions(menu, options, query, selectedId);
+    if (open) setSearchableComboboxOpen(input, menu, true);
+  }
+
+  function selectPaymentFieldText(field) {
+    if (!field || field.disabled || field.readOnly) return;
+    try { field.select(); } catch {}
   }
 
   function applyPaymentProductFields(product, { forceBody = false } = {}) {
@@ -20727,10 +20741,12 @@
     const paymentProductOptions = $("paymentProductOptions");
     const paymentProductToggle = $("paymentProductToggle");
     paymentItemName?.addEventListener("focus", () => {
+      selectPaymentFieldText(paymentItemName);
       const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
       populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
     });
     paymentItemName?.addEventListener("click", () => {
+      selectPaymentFieldText(paymentItemName);
       const query = paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value;
       populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query, open: true });
     });
@@ -20784,6 +20800,11 @@
     });
     for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentCurrency"]) {
       $(id)?.addEventListener("input", () => syncPaymentFormDerivedFields());
+    }
+    for (const id of ["paymentQuantity", "paymentAmount", "paymentTax"]) {
+      const field = $(id);
+      field?.addEventListener("focus", () => selectPaymentFieldText(field));
+      field?.addEventListener("click", () => selectPaymentFieldText(field));
     }
     $("paymentBodyText")?.addEventListener("input", () => {
       const body = $("paymentBodyText");
