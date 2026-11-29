@@ -10642,7 +10642,7 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
 }
 
 function defaultWhatsAppPaymentMessageTemplate() {
-  return 'Please pay {{payment.total_formatted}} for {{payment.item_name}}.';
+  return 'Please pay {{payment.total}} for {{payment.item_name}}.';
 }
 
 function defaultWhatsAppPaymentSettings(channelId = '') {
