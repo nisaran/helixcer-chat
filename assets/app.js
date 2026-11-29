@@ -12099,23 +12099,34 @@
     const select = $("whatsappPaymentConfigSelect");
     const settings = activeWhatsAppPaymentSettings();
     if (!select) return;
+    const savedConfigurationName = String(settings.defaultConfigurationName || "").trim();
     select.replaceChildren();
     const items = asItems(state.paymentChannelConfigurations);
-    if (!items.length) {
+    const options = items.slice();
+    if (savedConfigurationName && !options.some((item) => item.configurationName === savedConfigurationName)) {
+      options.unshift({
+        configurationName: savedConfigurationName,
+        providerType: "saved",
+        providerName: "saved",
+        status: "Saved",
+        merchantVpa: "",
+      });
+    }
+    if (!options.length) {
       select.append(new Option("No Active payment configurations", ""));
       select.disabled = true;
       return;
     }
     select.append(new Option("Select a payment configuration…", ""));
-    items.forEach((item) => {
+    options.forEach((item) => {
       const label = item.providerType || item.providerName
         ? `${item.configurationName} · ${item.providerType || item.providerName}`
         : item.configurationName;
       select.append(new Option(label, item.configurationName));
     });
     select.disabled = false;
-    select.value = settings.defaultConfigurationName && items.some((item) => item.configurationName === settings.defaultConfigurationName)
-      ? settings.defaultConfigurationName
+    select.value = savedConfigurationName && options.some((item) => item.configurationName === savedConfigurationName)
+      ? savedConfigurationName
       : "";
   }
 
@@ -12142,14 +12153,21 @@
       setWhatsAppPaymentStatus(
         state.paymentChannelConfigurations.length
           ? `${state.paymentChannelConfigurations.length} Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} available for this channel.`
-          : "No Active payment configurations found for this channel. Activate one in WhatsApp Manager first."
+          : (activeWhatsAppPaymentSettings().defaultConfigurationName
+              ? "Live payment configurations could not be found, but the saved channel payment configuration is still selected below."
+              : "No Active payment configurations found for this channel. Activate one in WhatsApp Manager first.")
       );
     } catch (error) {
       if (state.paymentChannelSettingsChannelId !== channelId) return;
       state.paymentChannelConfigurations = [];
       state.paymentChannelConfigurationsChannelId = channelId;
       renderWhatsAppPaymentConfigurationSelect();
-      setWhatsAppPaymentStatus(`Payment configurations could not be loaded: ${error.message}`, true);
+      setWhatsAppPaymentStatus(
+        activeWhatsAppPaymentSettings().defaultConfigurationName
+          ? `Payment configurations could not be loaded from Meta, but the saved channel configuration is still available. ${error.message}`
+          : `Payment configurations could not be loaded: ${error.message}`,
+        true
+      );
     }
   }
 
@@ -12229,7 +12247,7 @@
     const settings = activeWhatsAppPaymentSettings();
     settings.products.push(normalizePaymentProduct({
       id: `product_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`,
-      label: "",
+      label: "Service Charge",
       amount: "0.00",
       quantity: 1,
       tax: "0.00",
