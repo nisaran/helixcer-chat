@@ -10645,6 +10645,14 @@ function defaultWhatsAppPaymentMessageTemplate() {
   return 'Please pay {{payment.total}} for {{payment.item_name}}.';
 }
 
+function normalizeWhatsAppPaymentMessageTemplate(template, fallback = '') {
+  const text = cleanOptionalText(typeof template === 'string' ? template : String(template || ''), 'Message template', 1024) || fallback;
+  return text
+    .replace(/\{\{\s*payment\.amount_(?:formatted|inr)\s*\}\}/gi, '{{payment.amount}}')
+    .replace(/\{\{\s*payment\.tax_(?:formatted|inr)\s*\}\}/gi, '{{payment.tax}}')
+    .replace(/\{\{\s*payment\.total_(?:formatted|inr)\s*\}\}/gi, '{{payment.total}}');
+}
+
 function defaultWhatsAppPaymentSettings(channelId = '') {
   return {
     channelId,
@@ -10689,7 +10697,7 @@ function normalizeWhatsAppPaymentSettings(channelId = '', raw = {}) {
   if (!isPlainObject(raw)) return base;
   const productsRaw = Array.isArray(raw.products) ? raw.products.slice(0, 100) : [];
   const products = productsRaw.map((item, index) => sanitizeWhatsAppPaymentProduct(item, index));
-  const defaultProductId = cleanOptionalText(raw.defaultProductId, 'Default product ID', 64);
+  const defaultProductId = raw.defaultProductId == null ? '' : cleanOptionalText(String(raw.defaultProductId), 'Default product ID', 64);
   const selectedDefault = defaultProductId && products.some((item) => item.id === defaultProductId)
     ? defaultProductId
     : (products[0]?.id || '');
@@ -10699,7 +10707,7 @@ function normalizeWhatsAppPaymentSettings(channelId = '', raw = {}) {
     currency: ['INR', 'BRL'].includes(String(raw.currency || '').trim().toUpperCase())
       ? String(raw.currency || '').trim().toUpperCase()
       : 'INR',
-    messageTemplate: cleanOptionalText(raw.messageTemplate, 'Message template', 1024) || defaultWhatsAppPaymentMessageTemplate(),
+    messageTemplate: normalizeWhatsAppPaymentMessageTemplate(raw.messageTemplate, defaultWhatsAppPaymentMessageTemplate()),
     defaultProductId: selectedDefault,
     products
   };

@@ -11984,6 +11984,14 @@
     };
   }
 
+  function normalizeWhatsAppPaymentMessageTemplate(template, fallback = "") {
+    const text = String(template || "").trim() || fallback;
+    return text
+      .replace(/\{\{\s*payment\.amount_(?:formatted|inr)\s*\}\}/gi, "{{payment.amount}}")
+      .replace(/\{\{\s*payment\.tax_(?:formatted|inr)\s*\}\}/gi, "{{payment.tax}}")
+      .replace(/\{\{\s*payment\.total_(?:formatted|inr)\s*\}\}/gi, "{{payment.total}}");
+  }
+
   function normalizeWhatsAppPaymentSettings(raw = {}, channelId = "") {
     const base = defaultWhatsAppPaymentSettings(channelId);
     const products = asItems(raw?.products).map(normalizePaymentProduct).filter((item) => item.label);
@@ -11994,7 +12002,7 @@
       currency: ["INR", "BRL"].includes(String(raw?.currency || "").trim().toUpperCase())
         ? String(raw.currency || "").trim().toUpperCase()
         : "INR",
-      messageTemplate: String(raw?.messageTemplate || "").trim() || base.messageTemplate,
+      messageTemplate: normalizeWhatsAppPaymentMessageTemplate(raw?.messageTemplate, base.messageTemplate),
       defaultProductId: products.some((item) => item.id === defaultProductId) ? defaultProductId : (products[0]?.id || ""),
       products,
     };
@@ -12338,9 +12346,6 @@
       "payment.tax": values.tax == null ? "" : formatPaymentCurrency(values.tax, currency),
       "payment.quantity": values.quantity == null ? "" : String(values.quantity),
       "payment.total": values.total == null ? "" : formatPaymentCurrency(values.total, currency),
-      "payment.amount_formatted": values.amount == null ? "" : formatPaymentCurrency(values.amount, currency),
-      "payment.tax_formatted": values.tax == null ? "" : formatPaymentCurrency(values.tax, currency),
-      "payment.total_formatted": values.total == null ? "" : formatPaymentCurrency(values.total, currency),
       "payment.currency": currency,
       "channel.name": String(channelFor(route?.channelId || "").name || "").trim(),
     };
