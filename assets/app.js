@@ -1026,6 +1026,28 @@
       return { items: items.slice(0, Math.max(1, Number(limit) || 50)) };
     }
 
+    async addNote(conversationId, text) {
+      await smallDelay(80);
+      const noteText = String(text || "").trim();
+      if (!noteText) throw new Error("Note text is required.");
+      const senderName = String(this.data.me?.displayName || this.data.me?.email || "You").trim() || "You";
+      const senderLogin = String(this.data.me?.email || "").trim();
+      const item = {
+        messageId: `demo-note-${Date.now()}`,
+        direction: "internal",
+        messageType: "note",
+        text: noteText,
+        timestamp: new Date().toISOString(),
+        status: "recorded",
+        senderName,
+        senderLogin,
+        event: { type: "note", actor: senderLogin, actorName: senderName },
+      };
+      this.data.messages[conversationId] ||= [];
+      this.data.messages[conversationId].push(item);
+      return { ok: true, message: clone(item) };
+    }
+
     async sendMessage(conversationId, text, replyToMessageId = "", route = {}) {
       const replyTarget = (this.data.messages[conversationId] || []).find((message) => message.messageId === replyToMessageId);
       const senderName = String(this.data.me?.displayName || this.data.me?.email || "You").trim() || "You";
@@ -2086,6 +2108,15 @@
           body: JSON.stringify({ text, ...(replyToMessageId ? { replyToMessageId } : {}),
             ...(route.channelId ? { channelId: route.channelId } : {}),
             ...(route.identityId ? { identityId: route.identityId } : {}) }),
+        });
+    }
+
+    addNote(conversationId, text) {
+      return this.isDemo
+        ? this.demo.addNote(conversationId, text)
+        : this.request(`/api/conversations/${encodeURIComponent(conversationId)}/notes`, {
+          method: "POST",
+          body: JSON.stringify({ text }),
         });
     }
 
@@ -5224,7 +5255,7 @@
 
   function conversationMessagePreview(message) {
     if (!message) return "";
-    if (message.direction === "internal" || message.messageType === "event") return "";
+    if (message.direction === "internal" || message.messageType === "event" || message.messageType === "note") return "";
     const attachment = message.attachment && typeof message.attachment === "object" ? message.attachment : null;
     const text = String(attachment?.caption || message.text || "").trim();
     const generatedType = generatedMediaPreviewMatch(text);
@@ -5530,6 +5561,9 @@
   }
 
   function createMessageRow(message, conversation) {
+    if (message.messageType === "note" || (message.direction === "internal" && String(message.event?.type || "").toLowerCase() === "note")) {
+      return createInternalNoteRow(message);
+    }
     if (message.direction === "internal" || message.messageType === "event") {
       return createAssignmentEventRow(message);
     }
@@ -5603,6 +5637,32 @@
     return row;
   }
 
+  function createInternalNoteRow(message) {
+    const row = element("div", "message-row is-note");
+    row.dataset.messageId = message.messageId;
+    row.dataset.messageTimestamp = String(new Date(message.timestamp).getTime() || 0);
+    const stack = element("div", "message-stack");
+    const bubble = element("div", "message-note-bubble");
+    bubble.append(element("span", "message-note-label", "Internal note"));
+    const text = element("p", "message-note-text");
+    text.textContent = String(message.text || "").trim();
+    bubble.append(text);
+    const foot = element("div", "message-note-foot");
+    const stamp = formatClock(message.timestamp);
+    if (stamp) {
+      const time = document.createElement("time");
+      time.dateTime = String(message.timestamp || "");
+      time.textContent = stamp;
+      foot.append(time);
+    }
+    const author = String(message.senderName || message.event?.actorName || message.senderLogin || "").trim();
+    if (author) foot.append(element("span", "message-note-author", author));
+    bubble.append(foot);
+    stack.append(bubble);
+    row.append(stack);
+    return row;
+  }
+
   function applyLocalAssignment(conversation, assignment, options = {}) {
     if (!conversation || !assignment?.conversation) return;
     const incoming = normalizeConversation({ ...conversation, ...assignment.conversation });
@@ -5660,12 +5720,13 @@
     if (!conversation || conversation.conversationId !== conversationId) return false;
     const host = $("messageThread");
     const stayAtBottom = messageThreadNearBottom(host);
-    const visibleAnchor = [...host.querySelectorAll(".message-row")]
+    const threadNodes = () => [...host.querySelectorAll(".message-row, .message-event")];
+    const visibleAnchor = threadNodes()
       .find((row) => row.offsetTop + row.offsetHeight >= host.scrollTop);
     const anchorId = visibleAnchor?.dataset.messageId || "";
     const anchorOffset = visibleAnchor ? visibleAnchor.offsetTop - host.scrollTop : 0;
     host.querySelector(".empty-list")?.remove();
-    const existing = host.querySelector(`.message-row[data-message-id="${CSS.escape(message.messageId)}"]`);
+    const existing = host.querySelector(`.message-row[data-message-id="${CSS.escape(message.messageId)}"], .message-event[data-message-id="${CSS.escape(message.messageId)}"]`);
     const isNewInbound = !existing && message.direction === "inbound";
     clearUnreadMarkerAfterOutbound(message, conversationId);
     const replacement = createMessageRow(message, conversation);
@@ -5673,7 +5734,7 @@
       existing.replaceWith(replacement);
     } else {
       const timestamp = Number(replacement.dataset.messageTimestamp || 0);
-      const nextRow = [...host.querySelectorAll(".message-row")]
+      const nextRow = threadNodes()
         .find((row) => Number(row.dataset.messageTimestamp || 0) > timestamp);
       if (nextRow) host.insertBefore(replacement, nextRow);
       else host.append(replacement);
@@ -5683,7 +5744,7 @@
       resetNewMessagesBelow(conversationId);
     }
     else if (anchorId) {
-      const restoredAnchor = host.querySelector(`.message-row[data-message-id="${CSS.escape(anchorId)}"]`);
+      const restoredAnchor = host.querySelector(`.message-row[data-message-id="${CSS.escape(anchorId)}"], .message-event[data-message-id="${CSS.escape(anchorId)}"]`);
       if (restoredAnchor) host.scrollTop = Math.max(0, restoredAnchor.offsetTop - anchorOffset);
     }
     if (!stayAtBottom && isNewInbound) {
@@ -6161,8 +6222,16 @@
     const attach = $("attachmentButton");
     const greeting = document.querySelector('#messageForm [data-action="insert-greeting"]');
     const template = $("templateButton");
+    const note = $("noteButton");
     renderComposerReply();
     template.hidden = !whatsapp || permissionBlocked;
+    if (note) {
+      note.hidden = !conversation;
+      note.disabled = !conversation || permissionBlocked;
+      note.title = permissionBlocked
+        ? "You cannot add notes in this conversation"
+        : "Add internal note";
+    }
     input.disabled = blocked;
     send.disabled = blocked;
     const attachmentSupported = supportsChatAttachments(conversation);
@@ -11751,6 +11820,54 @@
     $("templateDialog").showModal();
     loadWhatsAppTemplateMappings().catch(() => {});
     loadConversationTemplates(conversation.conversationId);
+  }
+
+  function openNoteDialog() {
+    const conversation = selectedConversation();
+    if (!conversation) {
+      showToast("Choose a conversation", "Open a chat before adding an internal note.", true);
+      return;
+    }
+    if (!hasChatReplyAccess(conversation)) {
+      showToast("Notes unavailable", "You do not have permission to add notes in this conversation.", true);
+      return;
+    }
+    const form = $("noteForm");
+    form?.reset();
+    $("noteDialog")?.showModal();
+    requestAnimationFrame(() => $("noteInput")?.focus());
+  }
+
+  function closeNoteDialog() {
+    $("noteDialog")?.close();
+  }
+
+  async function saveConversationNote(form) {
+    const conversation = selectedConversation();
+    if (!conversation) return;
+    if (!hasChatReplyAccess(conversation)) {
+      showToast("Notes unavailable", "You do not have permission to add notes in this conversation.", true);
+      return;
+    }
+    const text = String(new FormData(form).get("text") || $("noteInput")?.value || "").trim();
+    if (!text) {
+      showToast("Note required", "Write a note before saving.", true);
+      return;
+    }
+    const submit = $("noteSubmit");
+    if (submit) submit.disabled = true;
+    try {
+      const result = await state.api.addNote(conversation.conversationId, text);
+      const message = normalizeMessage(result.message || result.item || result);
+      upsertMessage(conversation.conversationId, message);
+      upsertRenderedMessage(message, conversation.conversationId);
+      closeNoteDialog();
+      showToast("Note saved", "Only your team can see this note.");
+    } catch (error) {
+      showToast("Note was not saved", error.message, true);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   }
 
   async function sendCurrentTemplate(form) {
@@ -18734,6 +18851,8 @@
           "close-attachment-preview": closeAttachmentPreview,
           "open-template": openTemplateDialog,
           "close-template": closeTemplateDialog,
+          "open-note": openNoteDialog,
+          "close-note": closeNoteDialog,
           "reload-templates": () => state.templateConversationId && loadConversationTemplates(state.templateConversationId, { refresh: true }),
           "insert-greeting": () => {
             const input = $("messageInput");
@@ -19454,6 +19573,10 @@
     renderTagInput(tagInputRoot("edit"), []);
     renderTagInput(tagInputRoot("create"), []);
     $("templateForm").addEventListener("submit", (event) => { event.preventDefault(); sendCurrentTemplate(event.currentTarget); });
+    $("noteForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveConversationNote(event.currentTarget).catch(() => {});
+    });
     $("createWhatsAppTemplateForm")?.addEventListener("submit", submitCreateWhatsAppTemplate);
     $("mapWhatsAppTemplatesForm")?.addEventListener("submit", submitMapWhatsAppTemplates);
     $("mapTemplateCombobox")?.addEventListener("mousedown", (event) => {

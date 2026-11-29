@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261128-role-signout">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261129-chat-notes">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261128-role-signout" defer></script>
+  <script src="./assets/app.js?v=20261129-chat-notes" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -389,6 +389,9 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
                       </button>
                       <button class="template-button" id="templateButton" type="button" data-action="open-template" hidden>Template</button>
+                      <button class="composer-icon note-button" id="noteButton" type="button" data-action="open-note" aria-label="Add internal note" title="Add internal note">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M15 3v4h4M8 12h8M8 16h6"/></svg>
+                      </button>
                     </div>
                     <div class="send-group">
                       <span class="send-hint" id="sendHint">Use Send to send</span>
@@ -1642,6 +1645,29 @@
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="cancel-confirmation">Cancel</button>
         <button class="danger-button" id="confirmationSubmit" type="submit">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal note-modal" id="noteDialog" aria-labelledby="noteDialogTitle">
+    <form class="modal-card note-card" id="noteForm">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Internal only</p>
+          <h2 id="noteDialogTitle">Add note</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-note" aria-label="Close note dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="modal-copy">Notes stay in Helixcer for your team. Customers never see them.</p>
+      <label class="field-label" for="noteInput">
+        Note
+        <textarea class="text-field workspace-textarea" id="noteInput" name="text" rows="5" maxlength="4000" required placeholder="Add context for your teammates…"></textarea>
+      </label>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-note">Cancel</button>
+        <button class="primary-button" id="noteSubmit" type="submit">Save note</button>
       </div>
     </form>
   </dialog>
