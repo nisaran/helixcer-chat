@@ -6967,12 +6967,15 @@
         row.append(selectCell);
       }
       const identityCell = document.createElement("td");
+      identityCell.className = "contact-name-col";
       const identity = element("div", "contact-cell");
       identity.append(element("strong", "", contact.displayName));
       identityCell.append(identity);
       row.append(identityCell);
 
-      row.append(tableCell(contact.company || "—"));
+      const companyCell = tableCell(contact.company || "—");
+      companyCell.className = "contact-company-col";
+      row.append(companyCell);
 
       const platformsCell = document.createElement("td");
       platformsCell.className = "contact-platforms-col";
@@ -6992,14 +6995,18 @@
       row.append(platformsCell);
 
       const tagCell = document.createElement("td");
+      tagCell.className = "contact-tags-col";
       const tagWrap = element("div", "tag-list");
       (contact.tags.length ? contact.tags.slice(0, 2) : ["—"]).forEach((tag) => tagWrap.append(element("span", "tag", tag)));
       tagCell.append(tagWrap);
       row.append(tagCell);
 
       const lastActive = contactLastActive(contact);
-      row.append(tableCell(lastActive ? relativeTime(lastActive) : "—"));
+      const activityCell = tableCell(lastActive ? relativeTime(lastActive) : "—");
+      activityCell.className = "contact-activity-col";
+      row.append(activityCell);
       const statusCell = document.createElement("td");
+      statusCell.className = "contact-status-col";
       const closed = contact.status === "inactive";
       statusCell.append(element("span", `status-chip${closed ? " is-inactive" : ""}`, closed ? "Closed" : "Open"));
       row.append(statusCell);
