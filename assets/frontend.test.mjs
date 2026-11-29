@@ -427,7 +427,8 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /const request = \{ name, language: \{ code: languageCode \}, previewText \}/);
   assert.match(html, /class="modal viewport-fit-modal"[^>]*id="templateDialog"/);
   assert.match(html, /class="modal viewport-fit-modal"[^>]*id="paymentDialog"/);
-  assert.match(styles, /\.viewport-fit-modal\s*\{[^}]*max-height:\s*calc\(var\(--vv-height, 100dvh\) - 24px\)[^}]*overflow-y:\s*auto/);
+  assert.match(styles, /\.viewport-fit-modal\s*\{[^}]*max-height:\s*calc\(var\(--vv-height, 100dvh\) - 24px\)[^}]*overflow:\s*hidden/);
+  assert.match(styles, /\.viewport-fit-modal \.modal-card\s*\{[^}]*overflow-y:\s*auto[^}]*-webkit-overflow-scrolling:\s*touch/);
   assert.match(styles, /\.viewport-fit-modal \.modal-actions\s*\{[^}]*position:\s*sticky/);
   assert.match(app, /function syncVisualViewportInsets/);
   assert.match(app, /visualViewport\?\.addEventListener\("resize"/);
