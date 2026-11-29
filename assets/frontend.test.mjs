@@ -739,8 +739,12 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(instagramLogo, /stroke-width="2\.35"/);
   assert.match(instagramLogo, /instagram-gradient/);
   assert.match(styles, /\.composer-route-menu\s*\{/);
-  assert.match(styles, /\.template-button\s*\{[^}]*border:\s*1\.5px solid #5cbc8f;[^}]*border-radius:\s*50%;[^}]*background:\s*transparent;[^}]*color:\s*#5cbc8f/);
+  assert.match(styles, /\.template-button\s*\{[^}]*color:\s*#5cbc8f/);
+  assert.match(styles, /\.template-button::before\s*\{[^}]*border:\s*1\.5px solid currentColor;[^}]*border-radius:\s*50%/);
   assert.match(html, /class="composer-icon template-button"[^>]*>T</);
+  assert.match(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*><path d="m7 14 5-5 5 5"\/><\/svg>/);
+  assert.doesNotMatch(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*>[^<]*<circle/);
+  assert.match(styles, /\.composer-icon\s*\{[^}]*width:\s*31px;[^}]*height:\s*31px/);
   assert.match(styles, /\.composer-more-menu\s*\{/);
   assert.match(styles, /\.composer-more-item-icon\.payment-icon\s*\{/);
   assert.match(app, /function toggleComposerMoreMenu/);
@@ -818,7 +822,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261130-roles-pages/);
+  assert.match(html, /app\.js\?v=20261130-composer-icons/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1225,8 +1229,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261130-roles-pages/);
-  assert.match(html, /assets\/styles\.css\?v=20261130-roles-pages/);
+  assert.match(html, /assets\/app\.js\?v=20261130-composer-icons/);
+  assert.match(html, /assets\/styles\.css\?v=20261130-composer-icons/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
