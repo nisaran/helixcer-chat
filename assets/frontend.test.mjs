@@ -709,7 +709,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(instagramLogo, /stroke-width="2\.35"/);
   assert.match(instagramLogo, /instagram-gradient/);
   assert.match(styles, /\.composer-route-menu\s*\{/);
-  assert.match(styles, /\.template-button\s*\{[^}]*border-radius:\s*50%;[^}]*background:\s*#177a55/);
+  assert.match(styles, /\.template-button\s*\{[^}]*border:\s*1\.5px solid #5cbc8f;[^}]*border-radius:\s*50%;[^}]*background:\s*transparent;[^}]*color:\s*#5cbc8f/);
   assert.match(html, /class="composer-icon template-button"[^>]*>T</);
   assert.match(styles, /\.composer-more-menu\s*\{/);
   assert.match(styles, /\.composer-more-item-icon\.payment-icon\s*\{/);
