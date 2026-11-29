@@ -4818,6 +4818,39 @@ test('google members can create a password with forgot-password reset', async ()
   database.close();
 });
 
+test('forgot-password does not resend within the email cooldown window', async () => {
+  const { database, DB } = await testDatabase();
+  const sent = [];
+  const env = envFor(DB, {
+    APP_ORIGIN: 'https://chat.helixcer.com',
+    RESEND_API_KEY: 're_test',
+    EMAIL_FROM: 'Helixcer Chat <noreply@helixcer.com>'
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    if (String(input) === 'https://api.resend.com/emails') {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ id: `email_${sent.length}` }), { status: 200 });
+    }
+    return originalFetch(input, init);
+  };
+  try {
+    await performOwnerLogin(env);
+    assert.equal((await requestPasswordReset(env, { email: 'owner@example.com' })).ok, true);
+    assert.equal((await requestPasswordReset(env, { email: 'owner@example.com' })).ok, true);
+    assert.equal((await requestPasswordReset(env, { email: 'owner@example.com' })).ok, true);
+    assert.equal(sent.length, 1);
+    const active = await DB.prepare(
+      `SELECT COUNT(*) AS n FROM password_reset_tokens
+       WHERE lower(email)=lower(?) AND consumed_at IS NULL`
+    ).bind('owner@example.com').first();
+    assert.equal(Number(active.n), 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  database.close();
+});
+
 test('pending invitations can set a first password through forgot-password', async () => {
   const { database, DB } = await testDatabase();
   const sent = [];

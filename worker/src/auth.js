@@ -784,6 +784,8 @@ const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 128;
 const PASSWORD_PBKDF2_ITERATIONS = 100000;
 const PASSWORD_RESET_TTL_SECONDS = 60 * 60;
+/** Skip creating/sending another reset email for the same address within this window. */
+const PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS = 15 * 60;
 
 export async function previewInvitation(env, token) {
   const raw = String(token || '').trim();
@@ -864,6 +866,18 @@ export async function requestPasswordReset(env, payload = {}) {
         ORDER BY created_at DESC LIMIT 1`).bind(email, nowIso).first();
   if (!user && !invite) return generic;
 
+  const cooldownCutoff = new Date(now.getTime() - PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS * 1000).toISOString();
+  const recent = await env.DB.prepare(`SELECT created_at FROM password_reset_tokens
+      WHERE lower(email)=?1 AND created_at>?2
+      ORDER BY created_at DESC LIMIT 1`).bind(email, cooldownCutoff).first();
+  if (recent) {
+    console.log('password_reset_throttled', {
+      emailDomain: email.includes('@') ? email.slice(email.lastIndexOf('@') + 1) : '',
+      since: recent.created_at
+    });
+    return generic;
+  }
+
   const token = randomToken(32);
   const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_SECONDS * 1000).toISOString();
   await env.DB.batch([
@@ -882,6 +896,7 @@ export async function requestPasswordReset(env, payload = {}) {
     const delivered = await sendTransactionalEmail(env, { to: email, ...content });
     console.log('password_reset_email_sent', {
       provider: delivered?.provider || '',
+      emailDomain: email.includes('@') ? email.slice(email.lastIndexOf('@') + 1) : '',
       hasUser: Boolean(user),
       hasInvite: Boolean(invite)
     });

@@ -14743,7 +14743,10 @@ function corsHeaders(origin, configured) {
 }
 
 async function cleanupExpiredAuth(env) {
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  // Keep consumed reset rows briefly so per-email resend cooldown can see them.
+  const resetRetainCutoff = new Date(nowMs - 60 * 60 * 1000).toISOString();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM oauth_states WHERE expires_at<=?1').bind(now),
     env.DB.prepare('DELETE FROM google_business_oauth_states WHERE expires_at<=?1').bind(now),
@@ -14751,7 +14754,8 @@ async function cleanupExpiredAuth(env) {
     env.DB.prepare('DELETE FROM instagram_login_oauth_states WHERE expires_at<=?1').bind(now),
     env.DB.prepare('DELETE FROM mobile_auth_challenges WHERE expires_at<=?1 OR consumed_at IS NOT NULL').bind(now),
     env.DB.prepare('DELETE FROM sessions WHERE expires_at<=?1 OR revoked_at IS NOT NULL').bind(now),
-    env.DB.prepare('DELETE FROM password_reset_tokens WHERE expires_at<=?1 OR consumed_at IS NOT NULL').bind(now),
+    env.DB.prepare(`DELETE FROM password_reset_tokens
+      WHERE expires_at<=?1 OR (consumed_at IS NOT NULL AND created_at<=?2)`).bind(now, resetRetainCutoff),
     env.DB.prepare("UPDATE invitations SET status='expired',updated_at=?1 WHERE status='pending' AND expires_at<=?1").bind(now)
   ]);
 }
