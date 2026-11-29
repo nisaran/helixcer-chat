@@ -1095,38 +1095,42 @@ test("opening unread conversations preserves a WhatsApp-style unread divider unt
   assert.match(styles, /\.unread-divider \{/);
 });
 
-test("the chat header shows a live WhatsApp reply-window countdown only for inbound WhatsApp routes", () => {
+test("the chat header shows a live reply-window countdown for WhatsApp, Facebook, and Instagram routes", () => {
   assert.match(html, /id="whatsappReplyCountdown"[^>]*role="timer"[^>]*hidden/);
-  assert.match(html, /assets\/whatsapp-window-timer\.png/);
+  assert.doesNotMatch(html, /assets\/whatsapp-window-timer\.png/);
   assert.match(html, /id="whatsappReplyCountdownText"/);
   assert.match(styles, /\.whatsapp-reply-countdown\s*\{/);
-  assert.match(styles, /\.whatsapp-reply-countdown img\s*\{/);
+  assert.doesNotMatch(styles, /\.whatsapp-reply-countdown img\s*\{/);
   assert.match(styles, /\.whatsapp-reply-countdown\s*\{[^}]*height:\s*31px;[^}]*font:\s*750 12px\/1/);
-  assert.match(styles, /\.whatsapp-reply-countdown img\s*\{[^}]*width:\s*19px;[^}]*height:\s*19px/);
   assert.match(styles, /\.whatsapp-reply-countdown\[hidden\]\s*\{\s*display:\s*none/);
 
   const formatterStart = app.indexOf("function replyWindowCountdownText");
-  const formatterEnd = app.indexOf("function latestInboundWhatsAppReplyWindow", formatterStart);
+  const formatterEnd = app.indexOf("function selectedRouteReplyWindow", formatterStart);
   const { replyWindowCountdownText } = Function(`${app.slice(formatterStart, formatterEnd)}\nreturn { replyWindowCountdownText };`)();
   const now = Date.parse("2026-10-29T00:00:00.000Z");
   assert.equal(replyWindowCountdownText(new Date(now + ((18 * 3600 + 45 * 60 + 23) * 1000)).toISOString(), now), "18:45:23");
   assert.equal(replyWindowCountdownText(new Date(now - 1000).toISOString(), now), "00:00:00");
   assert.equal(replyWindowCountdownText("not-a-date", now), "");
 
-  const resolver = app.slice(app.indexOf("function latestInboundWhatsAppReplyWindow"), app.indexOf("function stopWhatsAppReplyCountdown"));
-  assert.match(resolver, /conversationRoutes\(conversation\)\.filter\(isWhatsAppRoute\)/);
-  assert.match(resolver, /message\.direction !== "inbound"/);
+  assert.match(app, /function isTimedReplyRoute/);
+  assert.match(app, /function selectedRouteReplyWindow/);
+  assert.match(app, /facebook_messenger[\s\S]*instagram/);
+  const resolver = app.slice(app.indexOf("function selectedRouteReplyWindow"), app.indexOf("function stopWhatsAppReplyCountdown"));
+  assert.match(resolver, /selectedComposerRoute\(conversation\)/);
+  assert.match(resolver, /isTimedReplyRoute\(route\)/);
   assert.match(resolver, /route\.replyWindowExpiresAt/);
   assert.match(resolver, /inboundAt \+ WHATSAPP_REPLY_WINDOW_MS/);
 
   const timer = app.slice(app.indexOf("function stopWhatsAppReplyCountdown"), app.indexOf("function closeComposerRouteMenu"));
   assert.match(timer, /clearInterval\(whatsappReplyCountdownTimer\)/);
-  assert.match(timer, /conversation\.conversationId}:\$\{windowState\.routeKey}:\$\{windowState\.expiresAt}/);
+  assert.match(timer, /conversation\.conversationId}:\$\{windowState\.routeKey}:\$\{windowState\.expiresAt \|\| 0}/);
   assert.match(timer, /setInterval\(update, 1000\)/);
   assert.match(timer, /textHost\.textContent = remaining \|\| "00:00:00"/);
   assert.match(timer, /stopWhatsAppReplyCountdown\(\{ hide: true \}\)/);
   assert.doesNotMatch(timer, /renderSelectedConversation|renderMessages|renderComposerState/);
   assert.match(app, /renderAttachmentQueue\(\);\s*syncWhatsAppReplyCountdown\(conversation\);/);
+  assert.match(app, /timedRoute && !windowState\.allowed/);
+  assert.match(app, /has not messaged on \$\{providerLabel\} in the last 24 hours/);
 });
 
 test("new inbound messages below the viewport are counted on a jump-to-latest control", () => {
