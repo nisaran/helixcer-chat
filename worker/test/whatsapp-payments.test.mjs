@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   activePaymentConfigurations,
   buildWhatsAppPaymentInteractive,
+  findActivePaymentConfiguration,
   formatInrPreview,
   normalizePaymentConfigurations,
   parsePaymentAmountRupees,
@@ -152,4 +153,36 @@ test('normalizePaymentConfigurations accepts upi_vpa field aliases and RazorPay 
   assert.equal(rows[1].providerType, 'razorpay');
   const active = activePaymentConfigurations(rows);
   assert.equal(active.length, 2);
+});
+
+test('findActivePaymentConfiguration matches exact Active VPA config among multiples', () => {
+  const rows = normalizePaymentConfigurations({
+    data: [{
+      payment_configurations: [
+        {
+          configuration_name: 'Federal_3250_UPI',
+          status: 'Active',
+          provider_name: 'upi_vpa',
+          merchant_vpa: 'helixcer1@fbl'
+        },
+        {
+          configuration_name: 'Second_VPA',
+          status: 'Active',
+          provider_name: 'upi_vpa',
+          merchant_vpa: 'helixcer2@fbl'
+        },
+        {
+          configuration_name: 'pending-vpa',
+          status: 'Needs_Connecting',
+          provider_name: 'upi_vpa',
+          merchant_vpa: 'pending@fbl'
+        }
+      ]
+    }]
+  });
+  const match = findActivePaymentConfiguration(rows, 'Second_VPA');
+  assert.equal(match?.configurationName, 'Second_VPA');
+  assert.equal(match?.merchantVpa, 'helixcer2@fbl');
+  assert.equal(findActivePaymentConfiguration(rows, 'pending-vpa'), null);
+  assert.equal(findActivePaymentConfiguration(rows, 'missing'), null);
 });

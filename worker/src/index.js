@@ -107,6 +107,7 @@ import {
   buildWhatsAppPaymentInteractive,
   buildWhatsAppPaymentMessagePayload,
   fetchWhatsAppPaymentConfigurations,
+  findActivePaymentConfiguration,
   formatCurrencyPreview,
   formatInrPreview,
   parsePaymentAmountRupees,
@@ -10774,6 +10775,28 @@ async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload,
   };
 }
 
+async function resolveActiveWhatsAppPaymentConfiguration(env, channel, configurationName) {
+  const credentials = await readChannelCredentials(env, channel);
+  let rows;
+  try {
+    rows = await fetchWhatsAppPaymentConfigurations(env, channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  }
+  const match = findActivePaymentConfiguration(rows, configurationName);
+  if (!match) {
+    const activeNames = activePaymentConfigurations(rows).map((row) => row.configurationName).filter(Boolean);
+    const wanted = String(configurationName || '').trim() || '(empty)';
+    throw httpError(
+      422,
+      activeNames.length
+        ? `Payment configuration "${wanted}" is not Active on this WhatsApp Business Account. Active configs: ${activeNames.join(', ')}.`
+        : `Payment configuration "${wanted}" is not Active on this WhatsApp Business Account.`
+    );
+  }
+  return match;
+}
+
 async function createConversationPaymentRequest(env, workspaceId, conversationId, payload, principal) {
   if (!isPlainObject(payload)) throw httpError(400, 'Payment request payload must be an object.');
   rejectUnknownKeys(payload, new Set([
@@ -10795,6 +10818,14 @@ async function createConversationPaymentRequest(env, workspaceId, conversationId
   } catch (error) {
     throw httpError(error.status || 400, error.message || 'Payment request is invalid.');
   }
+  // Resolve against live Meta Active configs so multi-VPA setups always send an exact
+  // configuration_name WhatsApp can charge against (send can succeed while checkout fails otherwise).
+  const matchedConfig = await resolveActiveWhatsAppPaymentConfiguration(env, target.channel, request.configurationName);
+  request = {
+    ...request,
+    configurationName: matchedConfig.configurationName,
+    providerType: matchedConfig.providerType || matchedConfig.providerName || request.providerType
+  };
   const sender = outboundSenderAttribution(principal);
   const previewText = `Payment request · ${formatCurrencyPreview(request.totalValue, request.currency)} · ${request.itemName}`;
   const now = new Date().toISOString();
@@ -11684,7 +11715,19 @@ async function sendWhatsAppPaymentRequest(env, channel, recipient, paymentReques
   const token = credentials.accessToken;
   const phoneNumberId = channel.config?.phoneNumberId;
   if (!token || !phoneNumberId) throw nonRetryableError('WhatsApp credentials are not configured.');
-  const request = validatePaymentRequestInput(paymentRequest);
+  let request = validatePaymentRequestInput(paymentRequest);
+  const matchedConfig = findActivePaymentConfiguration(
+    await fetchWhatsAppPaymentConfigurations(env, channel, credentials),
+    request.configurationName
+  );
+  if (!matchedConfig) {
+    throw nonRetryableError(`Payment configuration "${request.configurationName}" is not Active on this WhatsApp Business Account.`);
+  }
+  request = {
+    ...request,
+    configurationName: matchedConfig.configurationName,
+    providerType: matchedConfig.providerType || matchedConfig.providerName || request.providerType
+  };
   const interactive = buildWhatsAppPaymentInteractive(request);
   const version = metaApiVersion(channel.config?.apiVersion);
   const body = buildWhatsAppPaymentMessagePayload(

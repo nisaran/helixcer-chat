@@ -70,6 +70,12 @@ export function activePaymentConfigurations(rows) {
   });
 }
 
+export function findActivePaymentConfiguration(rows, configurationName) {
+  const wanted = String(configurationName || '').trim();
+  if (!wanted) return null;
+  return activePaymentConfigurations(rows).find((row) => row.configurationName === wanted) || null;
+}
+
 export function formatCurrencyPreview(amountValue, currency = 'INR') {
   const value = Number(amountValue) || 0;
   const rupees = value / AMOUNT_OFFSET;

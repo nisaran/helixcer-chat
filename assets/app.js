@@ -12095,6 +12095,15 @@
     });
   }
 
+  function paymentConfigurationOptionLabel(item = {}) {
+    const name = String(item.configurationName || "").trim();
+    const vpa = String(item.merchantVpa || "").trim();
+    const provider = String(item.providerType || item.providerName || "").trim();
+    if (vpa) return `${name} · ${vpa}`;
+    if (provider) return `${name} · ${provider}`;
+    return name;
+  }
+
   function renderWhatsAppPaymentConfigurationSelect() {
     const select = $("whatsappPaymentConfigSelect");
     const settings = activeWhatsAppPaymentSettings();
@@ -12119,10 +12128,7 @@
     }
     select.append(new Option("Select a payment configuration…", ""));
     options.forEach((item) => {
-      const label = item.providerType || item.providerName
-        ? `${item.configurationName} · ${item.providerType || item.providerName}`
-        : item.configurationName;
-      select.append(new Option(label, item.configurationName));
+      select.append(new Option(paymentConfigurationOptionLabel(item), item.configurationName));
     });
     select.disabled = false;
     select.value = savedConfigurationName && options.some((item) => item.configurationName === savedConfigurationName)
@@ -12599,11 +12605,9 @@
       }
       select.append(new Option("Choose a configuration…", ""));
       for (const item of items) {
-        const label = item.providerType || item.providerName
-          ? `${item.configurationName} · ${item.providerType || item.providerName}`
-          : item.configurationName;
-        const option = new Option(label, item.configurationName);
+        const option = new Option(paymentConfigurationOptionLabel(item), item.configurationName);
         option.dataset.providerType = item.providerType || item.providerName || "";
+        option.dataset.merchantVpa = item.merchantVpa || "";
         select.append(option);
       }
       select.disabled = false;
