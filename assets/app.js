@@ -4968,6 +4968,7 @@
       hideConversationStatusToast();
       closeConversationActionMenu();
       closeComposerRouteMenu();
+      closeEmojiPicker();
       state.unreadMarker = markRead && unreadCount > 0 ? { conversationId, count: unreadCount } : null;
     }
     // In-app navigation leaves deep-link solo-list mode; hash-driven opens keep it.
@@ -6137,12 +6138,72 @@
     if (restoreFocus) button.focus();
   }
 
+  const COMPOSER_EMOJI_OPTIONS = Object.freeze([
+    "😀", "😁", "😂", "🤣", "😊", "😍", "🥰", "😘",
+    "😎", "🤔", "😅", "😢", "😭", "😡", "👍", "👎",
+    "👏", "🙏", "🔥", "✨", "💯", "🎉", "❤️", "🧡",
+    "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "⭐",
+    "✅", "❌", "⚠️", "📌", "📎", "📝", "📞", "💬",
+    "👋", "🤝", "💪", "🙌", "👌", "✌️", "🤞", "🫡"
+  ]);
+
+  function ensureEmojiPickerPanel() {
+    const panel = $("emojiPickerPanel");
+    if (!panel || panel.dataset.ready === "1") return panel;
+    panel.replaceChildren();
+    COMPOSER_EMOJI_OPTIONS.forEach((emoji) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.action = "insert-emoji";
+      button.dataset.emoji = emoji;
+      button.setAttribute("aria-label", `Insert ${emoji}`);
+      button.textContent = emoji;
+      panel.append(button);
+    });
+    panel.dataset.ready = "1";
+    return panel;
+  }
+
+  function closeEmojiPicker({ restoreFocus = false } = {}) {
+    const panel = $("emojiPickerPanel");
+    const button = $("emojiPickerButton");
+    if (!panel || !button || panel.hidden) return;
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restoreFocus) button.focus();
+  }
+
+  function toggleEmojiPicker() {
+    const panel = ensureEmojiPickerPanel();
+    const button = $("emojiPickerButton");
+    if (!panel || !button || button.disabled) return;
+    const opening = panel.hidden;
+    if (opening) closeComposerRouteMenu();
+    panel.hidden = !opening;
+    button.setAttribute("aria-expanded", String(opening));
+    if (opening) panel.querySelector("button")?.focus();
+  }
+
+  function insertComposerEmoji(emoji) {
+    const value = String(emoji || "").trim();
+    const input = $("messageInput");
+    if (!value || !input || input.disabled) return;
+    const start = Number.isFinite(input.selectionStart) ? input.selectionStart : input.value.length;
+    const end = Number.isFinite(input.selectionEnd) ? input.selectionEnd : start;
+    input.setRangeText(value, start, end, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    resizeComposer();
+    closeEmojiPicker();
+    input.focus();
+  }
+
   function toggleComposerRouteMenu() {
     const conversation = selectedConversation();
     const menu = $("composerRouteMenu");
     const button = $("composerRouteButton");
     if (!conversation || !menu || !button || button.disabled) return;
     const opening = menu.hidden;
+    if (opening) closeEmojiPicker();
     menu.hidden = !opening;
     button.setAttribute("aria-expanded", String(opening));
     if (opening) menu.querySelector("button:not(:disabled)")?.focus();
@@ -6223,7 +6284,7 @@
     const input = $("messageInput");
     const send = $("sendButton");
     const attach = $("attachmentButton");
-    const greeting = document.querySelector('#messageForm [data-action="insert-greeting"]');
+    const emojiButton = $("emojiPickerButton");
     const template = $("templateButton");
     const note = $("noteButton");
     renderComposerReply();
@@ -6239,7 +6300,10 @@
     send.disabled = blocked;
     const attachmentSupported = supportsChatAttachments(conversation);
     attach.disabled = blocked || !attachmentSupported;
-    greeting.disabled = blocked;
+    if (emojiButton) {
+      emojiButton.disabled = blocked;
+      if (blocked) closeEmojiPicker();
+    }
     input.placeholder = permissionBlocked
       ? (chatPermissionScope("reply") === "assigned"
         ? "You can only reply to conversations assigned to you"
@@ -17825,6 +17889,7 @@
     hideConversationStatusToast();
     closeConversationActionMenu();
     closeComposerRouteMenu();
+    closeEmojiPicker();
     saveComposerDraft(conversationId);
     if (state.templateConversationId === conversationId) closeTemplateDialog();
     if (state.inboxFocusConversationId) {
@@ -18404,6 +18469,7 @@
       if (!event.target.closest(".conversation-filter-desktop")) closeConversationFilterMenu();
       if (!event.target.closest(".conversation-menu-wrap")) closeConversationActionMenu();
       if (!event.target.closest(".composer-route-wrap")) closeComposerRouteMenu();
+      if (!event.target.closest(".composer-emoji-wrap")) closeEmojiPicker();
       if (!event.target.closest(".notification-bell-wrap") && !event.target.closest("[data-action='toggle-notifications']")) {
         closeNotificationPanel();
       }
@@ -18857,13 +18923,8 @@
           "open-note": openNoteDialog,
           "close-note": closeNoteDialog,
           "reload-templates": () => state.templateConversationId && loadConversationTemplates(state.templateConversationId, { refresh: true }),
-          "insert-greeting": () => {
-            const input = $("messageInput");
-            const name = selectedConversation()?.subject?.split(" ")[0] || "there";
-            input.value = `Hi ${name}, `;
-            resizeComposer();
-            input.focus();
-          },
+          "toggle-emoji-picker": () => toggleEmojiPicker(),
+          "insert-emoji": () => insertComposerEmoji(actionButton.dataset.emoji),
           "open-invite": openInviteDialog,
           "close-invite": () => $("inviteDialog").close(),
           "open-create-role": () => { $("createRoleForm").reset(); $("createRoleDialog").showModal(); },
@@ -19770,6 +19831,8 @@
         closeContactRouteMenu({ restoreFocus: true });
         closeContactPlatformMenu({ restoreFocus: true });
         closeConversationActionMenu({ restoreFocus: true });
+        closeComposerRouteMenu({ restoreFocus: true });
+        closeEmojiPicker({ restoreFocus: true });
         closeTemplateFilterMenus("", { restoreFocus: true });
         closeConversationFilterMenu({ restoreFocus: true });
         closeMobileMenu();

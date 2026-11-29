@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261129-chat-menu-order">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261129-emoji-picker">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261129-chat-menu-order" defer></script>
+  <script src="./assets/app.js?v=20261129-emoji-picker" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -385,9 +385,12 @@
                       <button class="composer-icon" id="attachmentButton" type="button" data-action="choose-attachment" aria-label="Attach a file">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20.5 11.5-8.8 8.8a6 6 0 0 1-8.5-8.5l9.5-9.5a4 4 0 0 1 5.7 5.7l-9.6 9.5a2 2 0 1 1-2.8-2.8l8.8-8.8"/></svg>
                       </button>
-                      <button class="composer-icon" type="button" data-action="insert-greeting" aria-label="Insert greeting">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
-                      </button>
+                      <div class="composer-emoji-wrap">
+                        <button class="composer-icon" id="emojiPickerButton" type="button" data-action="toggle-emoji-picker" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded="false" aria-controls="emojiPickerPanel" title="Insert emoji">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
+                        </button>
+                        <div class="composer-emoji-picker" id="emojiPickerPanel" role="dialog" aria-label="Choose an emoji" hidden></div>
+                      </div>
                       <button class="template-button" id="templateButton" type="button" data-action="open-template" hidden>Template</button>
                       <button class="composer-icon note-button" id="noteButton" type="button" data-action="open-note" aria-label="Add internal note" title="Add internal note">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M15 3v4h4M8 12h8M8 16h6"/></svg>

@@ -1063,6 +1063,43 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
 .composer-icon:hover { background: #f2f4f1; color: var(--ink); }
 .composer-icon:disabled { cursor: not-allowed; opacity: .42; }
 .composer-icon svg { width: 18px; height: 18px; }
+.composer-emoji-wrap { position: relative; flex: 0 0 auto; }
+.composer-emoji-picker {
+  position: absolute;
+  z-index: 56;
+  left: 0;
+  bottom: calc(100% + 8px);
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  width: min(292px, calc(100vw - 28px));
+  max-height: min(236px, 42dvh);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 16px 44px rgba(20,29,26,.2);
+  padding: 8px;
+}
+.composer-emoji-picker[hidden] { display: none; }
+.composer-emoji-picker button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.composer-emoji-picker button:hover,
+.composer-emoji-picker button:focus-visible {
+  background: #f2f4f1;
+  outline: 0;
+}
 .template-button { height: 34px; min-height: 34px; border: 1px solid #cce2d7; border-radius: 10px; background: #eff9f4; color: var(--green); padding: 0 10px; font-size: 10px; font-weight: 800; }
 .template-button:hover { border-color: #9fcbb6; background: #e4f5ec; }
 .attachment-status { border-top: 1px solid #edf0ed; color: var(--green); margin-top: 7px; padding: 8px 2px 1px; font-size: 10px; font-weight: 650; overflow-wrap: anywhere; }
