@@ -9,6 +9,25 @@ const MAX_ITEM_NAME = 60;
 const MAX_BODY_TEXT = 1024;
 const MAX_CONFIG_NAME = 60;
 const GATEWAY_TYPES = new Set(['razorpay', 'payu', 'billdesk', 'zaakpay']);
+const UPI_VPA_TYPE = 'upi_vpa';
+const SUPPORTED_TYPES = new Set([...GATEWAY_TYPES, UPI_VPA_TYPE]);
+
+function resolveProviderType(row = {}) {
+  const merchantVpa = String(row?.merchant_vpa || row?.merchantVpa || '').trim();
+  const candidates = [
+    row?.provider_name,
+    row?.provider,
+    row?.type,
+    row?.providerType,
+    row?.providerName
+  ].map((value) => String(value || '').trim().toLowerCase());
+  for (const candidate of candidates) {
+    if (SUPPORTED_TYPES.has(candidate)) return candidate;
+    if (candidate === 'vpa' || candidate === 'upi') return UPI_VPA_TYPE;
+  }
+  if (merchantVpa) return UPI_VPA_TYPE;
+  return '';
+}
 
 export function normalizePaymentConfigurations(payload) {
   const rows = [];
@@ -21,12 +40,8 @@ export function normalizePaymentConfigurations(payload) {
       const configurationName = String(row?.configuration_name || '').trim();
       if (!configurationName || configurationName.length > MAX_CONFIG_NAME) continue;
       const status = String(row?.status || '').trim();
-      const providerName = String(row?.provider_name || row?.provider || '').trim().toLowerCase();
-      const providerType = GATEWAY_TYPES.has(providerName)
-        ? providerName
-        : (GATEWAY_TYPES.has(String(row?.type || '').trim().toLowerCase())
-          ? String(row.type).trim().toLowerCase()
-          : '');
+      const providerType = resolveProviderType(row);
+      const providerName = String(row?.provider_name || row?.provider || providerType || '').trim().toLowerCase();
       rows.push({
         configurationName,
         status,
@@ -46,10 +61,10 @@ export function activePaymentConfigurations(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row) => {
     const status = String(row?.status || '').replace(/\s+/g, '_');
     const providerType = String(row?.providerType || row?.providerName || '').trim().toLowerCase();
-    // Inbox payment requests use payment_gateway order_details (not UPI intent / payment links).
+    // Active gateway configs (Razorpay/PayU/…) or Active UPI VPA configs.
     return /^active$/i.test(status)
       && Boolean(row.configurationName)
-      && GATEWAY_TYPES.has(providerType);
+      && SUPPORTED_TYPES.has(providerType);
   });
 }
 
@@ -105,8 +120,8 @@ export function validatePaymentRequestInput(payload = {}) {
     throw error;
   }
   const providerType = String(payload.providerType || payload.providerName || '').trim().toLowerCase();
-  if (!GATEWAY_TYPES.has(providerType)) {
-    const error = new Error('Payment configuration provider must be razorpay, payu, billdesk, or zaakpay.');
+  if (!SUPPORTED_TYPES.has(providerType)) {
+    const error = new Error('Payment configuration provider must be upi_vpa, razorpay, payu, billdesk, or zaakpay.');
     error.status = 400;
     throw error;
   }
@@ -161,38 +176,45 @@ export function validatePaymentRequestInput(payload = {}) {
 
 export function buildWhatsAppPaymentInteractive(request) {
   const amount = { value: request.amountValue, offset: AMOUNT_OFFSET };
+  const parameters = {
+    reference_id: request.referenceId,
+    type: request.goodsType,
+    currency: 'INR',
+    total_amount: amount,
+    order: {
+      status: 'pending',
+      items: [{
+        name: request.itemName,
+        amount,
+        quantity: 1,
+        country_of_origin: request.countryOfOrigin,
+        importer_name: request.importerName,
+        // Meta's Payments API documents this misspelled key.
+        importer_adress: request.importerAddress
+      }],
+      subtotal: amount,
+      tax: { value: 0, offset: AMOUNT_OFFSET }
+    }
+  };
+  if (request.providerType === UPI_VPA_TYPE) {
+    // Older UPI VPA payment-configuration flow (WhatsApp Manager → VPA).
+    parameters.payment_type = 'upi';
+    parameters.payment_configuration = request.configurationName;
+  } else {
+    parameters.payment_settings = [{
+      type: 'payment_gateway',
+      payment_gateway: {
+        type: request.providerType,
+        configuration_name: request.configurationName
+      }
+    }];
+  }
   return {
     type: 'order_details',
     body: { text: request.bodyText },
     action: {
       name: 'review_and_pay',
-      parameters: {
-        reference_id: request.referenceId,
-        type: request.goodsType,
-        payment_settings: [{
-          type: 'payment_gateway',
-          payment_gateway: {
-            type: request.providerType,
-            configuration_name: request.configurationName
-          }
-        }],
-        currency: 'INR',
-        total_amount: amount,
-        order: {
-          status: 'pending',
-          items: [{
-            name: request.itemName,
-            amount,
-            quantity: 1,
-            country_of_origin: request.countryOfOrigin,
-            importer_name: request.importerName,
-            // Meta's Payments API documents this misspelled key.
-            importer_adress: request.importerAddress
-          }],
-          subtotal: amount,
-          tax: { value: 0, offset: AMOUNT_OFFSET }
-        }
-      }
+      parameters
     }
   };
 }

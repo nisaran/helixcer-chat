@@ -11869,7 +11869,7 @@
       if (!items.length) {
         select.append(new Option("No Active payment configurations", ""));
         status.textContent = result?.allCount
-          ? "Meta returned payment configurations, but none are Active gateway configs (Razorpay, PayU, BillDesk, or Zaakpay)."
+          ? "Meta returned payment configurations, but none are Active yet. Use an Active UPI VPA config, or finish Needs Testing for Razorpay/PayU/BillDesk/Zaakpay."
           : "No Active payment configurations on this WhatsApp Business Account. Add one in WhatsApp Manager → Payment configurations.";
         return;
       }
