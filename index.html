@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261130-roles-pages">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261130-wa-profile">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261130-roles-pages" defer></script>
+  <script src="./assets/app.js?v=20261130-wa-profile" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1686,6 +1686,47 @@
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="close-google-reviews-location">Cancel</button>
         <button class="primary-button" id="googleReviewsLocationSubmit" type="submit" disabled>Connect location</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="whatsappProfileDialog" aria-labelledby="whatsappProfileDialogTitle">
+    <form class="modal-card whatsapp-profile-card" id="whatsappProfileForm" autocomplete="off">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">WhatsApp</p>
+          <h2 id="whatsappProfileDialogTitle">Business profile</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-whatsapp-profile" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy" id="whatsappProfileDialogCopy">Update the public WhatsApp business profile on Meta. All fields are optional.</p>
+      <input type="hidden" name="channelId" id="whatsappProfileChannelId">
+      <div class="whatsapp-profile-picture-row">
+        <div class="whatsapp-profile-picture-preview" id="whatsappProfilePicturePreview" aria-hidden="true"></div>
+        <label class="field-label whatsapp-profile-picture-field">Profile picture
+          <input class="text-field" type="file" name="picture" id="whatsappProfilePictureInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+          <span class="field-help">JPEG or PNG, up to 5 MB. Leave empty to keep the current photo.</span>
+        </label>
+      </div>
+      <label class="field-label">Category
+        <select class="text-field" name="vertical" id="whatsappProfileVertical"></select>
+      </label>
+      <label class="field-label">Description
+        <textarea class="text-field" name="description" id="whatsappProfileDescription" rows="3" maxlength="512" placeholder="Short description of your business"></textarea>
+      </label>
+      <label class="field-label">Address
+        <textarea class="text-field" name="address" id="whatsappProfileAddress" rows="2" maxlength="256" placeholder="Business address"></textarea>
+      </label>
+      <label class="field-label">Email
+        <input class="text-field" type="email" name="email" id="whatsappProfileEmail" maxlength="128" placeholder="hello@example.com" autocomplete="off">
+      </label>
+      <label class="field-label">Website
+        <input class="text-field" type="url" name="website" id="whatsappProfileWebsite" maxlength="256" placeholder="https://example.com" autocomplete="off">
+      </label>
+      <p class="field-help" id="whatsappProfileStatus" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-whatsapp-profile">Cancel</button>
+        <button class="primary-button" id="whatsappProfileSubmit" type="submit">Save to Meta</button>
       </div>
     </form>
   </dialog>

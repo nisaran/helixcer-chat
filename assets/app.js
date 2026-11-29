@@ -1404,6 +1404,98 @@
       return { ok: true, channelId, item: clone(channel.config.paymentSettings) };
     }
 
+    async getWhatsAppBusinessProfile(channelId) {
+      await smallDelay(80);
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      const profile = channel.config?.businessProfile || {
+        about: "",
+        address: "Demo Street 1",
+        description: "Demo WhatsApp business profile",
+        email: "hello@helixcer.demo",
+        profilePictureUrl: "",
+        websites: ["https://helixcer.demo"],
+        website: "https://helixcer.demo",
+        vertical: "RETAIL",
+        messagingProduct: "whatsapp",
+      };
+      return {
+        channelId,
+        item: clone(profile),
+        verticals: [
+          { value: "", label: "Not set" },
+          { value: "OTHER", label: "Other" },
+          { value: "RETAIL", label: "Shopping and Retail" },
+          { value: "PROF_SERVICES", label: "Professional Services" },
+        ],
+      };
+    }
+
+    async updateWhatsAppBusinessProfile(payload) {
+      await smallDelay(120);
+      const channelId = String(payload?.channelId || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      channel.config ||= {};
+      const website = String(payload?.website || "").trim();
+      channel.config.businessProfile = {
+        about: String(channel.config.businessProfile?.about || ""),
+        address: String(payload?.address || "").trim(),
+        description: String(payload?.description || "").trim(),
+        email: String(payload?.email || "").trim(),
+        profilePictureUrl: String(channel.config.businessProfile?.profilePictureUrl || ""),
+        websites: website ? [website] : [],
+        website,
+        vertical: String(payload?.vertical || "").trim().toUpperCase(),
+        messagingProduct: "whatsapp",
+      };
+      return {
+        ok: true,
+        channelId,
+        item: clone(channel.config.businessProfile),
+        updatedFields: ["description", "address", "email", "website", "vertical"],
+        verticals: (await this.getWhatsAppBusinessProfile(channelId)).verticals,
+      };
+    }
+
+    async uploadWhatsAppBusinessProfilePicture(formData) {
+      await smallDelay(140);
+      const channelId = String(formData?.get?.("channelId") || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      channel.config ||= {};
+      channel.config.businessProfile ||= {
+        about: "",
+        address: "",
+        description: "",
+        email: "",
+        profilePictureUrl: "",
+        websites: [],
+        website: "",
+        vertical: "",
+        messagingProduct: "whatsapp",
+      };
+      const file = formData?.get?.("file");
+      if (file && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        channel.config.businessProfile.profilePictureUrl = URL.createObjectURL(file);
+      }
+      return {
+        ok: true,
+        channelId,
+        profilePictureHandle: "demo-handle",
+        mimeType: String(file?.type || "image/jpeg"),
+        size: Number(file?.size || 0),
+        filename: String(file?.name || "profile.jpg"),
+        item: clone(channel.config.businessProfile),
+      };
+    }
+
     async listWhatsAppPaymentConfigurations(channelId) {
       await smallDelay(80);
       const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
@@ -2369,6 +2461,31 @@
       return this.isDemo
         ? this.demo.listWhatsAppPaymentConfigurations(channelId)
         : this.request(`/api/channel-data/whatsapp-payments/configurations?${query}`);
+    }
+
+    getWhatsAppBusinessProfile(channelId) {
+      const query = new URLSearchParams({ channelId: String(channelId || "") });
+      return this.isDemo
+        ? this.demo.getWhatsAppBusinessProfile(channelId)
+        : this.request(`/api/channel-data/whatsapp-business-profile?${query}`);
+    }
+
+    updateWhatsAppBusinessProfile(payload) {
+      return this.isDemo
+        ? this.demo.updateWhatsAppBusinessProfile(payload)
+        : this.request("/api/channel-data/whatsapp-business-profile", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
+    uploadWhatsAppBusinessProfilePicture(formData) {
+      return this.isDemo
+        ? this.demo.uploadWhatsAppBusinessProfilePicture(formData)
+        : this.request("/api/channel-data/whatsapp-business-profile/picture", {
+          method: "POST",
+          body: formData,
+        });
     }
 
     importChat(payload, { signal } = {}) {
@@ -8561,7 +8678,15 @@
     expand.dataset.channelId = channel.channelId;
     expand.setAttribute("aria-expanded", String(expanded));
     expand.setAttribute("aria-controls", `channel-details-${channel.channelId}`);
-    headActions.append(providerLink, edit, expand);
+    if (channel.connectorType === "whatsapp_cloud") {
+      const profileBtn = element("button", "secondary-button compact-button", "Profile");
+      profileBtn.type = "button";
+      profileBtn.dataset.action = "edit-whatsapp-profile";
+      profileBtn.dataset.channelId = channel.channelId;
+      headActions.append(providerLink, edit, profileBtn, expand);
+    } else {
+      headActions.append(providerLink, edit, expand);
+    }
     head.append(identity, headActions);
 
     const conversations = state.conversations.filter((item) => item.channelId === channel.channelId);
@@ -17651,6 +17776,154 @@
     $("channelDialog").showModal();
   }
 
+  const DEFAULT_WHATSAPP_PROFILE_VERTICALS = Object.freeze([
+    { value: "", label: "Not set" },
+    { value: "OTHER", label: "Other" },
+    { value: "AUTO", label: "Automotive" },
+    { value: "BEAUTY", label: "Beauty, Spa and Salon" },
+    { value: "APPAREL", label: "Clothing and Apparel" },
+    { value: "EDU", label: "Education" },
+    { value: "ENTERTAIN", label: "Entertainment" },
+    { value: "EVENT_PLAN", label: "Event Planning and Service" },
+    { value: "FINANCE", label: "Finance and Banking" },
+    { value: "GROCERY", label: "Food and Grocery" },
+    { value: "GOVT", label: "Public Service" },
+    { value: "HOTEL", label: "Hotel and Lodging" },
+    { value: "HEALTH", label: "Medical and Health" },
+    { value: "NONPROFIT", label: "Non-profit" },
+    { value: "PROF_SERVICES", label: "Professional Services" },
+    { value: "RETAIL", label: "Shopping and Retail" },
+    { value: "TRAVEL", label: "Travel and Transportation" },
+    { value: "RESTAURANT", label: "Restaurant" },
+    { value: "ALCOHOL", label: "Alcoholic Beverages" },
+    { value: "ONLINE_GAMBLING", label: "Online Gambling & Gaming" },
+    { value: "PHYSICAL_GAMBLING", label: "Non-Online Gambling & Gaming" },
+    { value: "OTC_DRUGS", label: "Over-the-Counter Drugs" },
+  ]);
+
+  function setWhatsAppProfileStatus(message = "", isError = false) {
+    const status = $("whatsappProfileStatus");
+    if (!status) return;
+    status.textContent = message || "";
+    status.classList.toggle("is-error", Boolean(message && isError));
+    status.classList.toggle("is-ok", Boolean(message && !isError));
+  }
+
+  function fillWhatsAppProfileVerticalOptions(verticals, selected = "") {
+    const select = $("whatsappProfileVertical");
+    if (!select) return;
+    const rows = Array.isArray(verticals) && verticals.length ? verticals : DEFAULT_WHATSAPP_PROFILE_VERTICALS;
+    select.replaceChildren();
+    rows.forEach((row) => {
+      const option = document.createElement("option");
+      option.value = String(row?.value ?? "");
+      option.textContent = String(row?.label || row?.value || "Not set");
+      select.append(option);
+    });
+    const value = String(selected || "").toUpperCase();
+    select.value = [...select.options].some((option) => option.value === value) ? value : "";
+  }
+
+  function setWhatsAppProfilePicturePreview(url = "") {
+    const preview = $("whatsappProfilePicturePreview");
+    if (!preview) return;
+    preview.replaceChildren();
+    const src = String(url || "").trim();
+    if (!src) return;
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = "";
+    preview.append(image);
+  }
+
+  function fillWhatsAppProfileForm(profile = {}) {
+    $("whatsappProfileDescription").value = String(profile.description || "");
+    $("whatsappProfileAddress").value = String(profile.address || "");
+    $("whatsappProfileEmail").value = String(profile.email || "");
+    $("whatsappProfileWebsite").value = String(profile.website || (Array.isArray(profile.websites) ? profile.websites[0] : "") || "");
+    fillWhatsAppProfileVerticalOptions(state.whatsappProfileVerticals, profile.vertical || "");
+    setWhatsAppProfilePicturePreview(profile.profilePictureUrl || "");
+    const pictureInput = $("whatsappProfilePictureInput");
+    if (pictureInput) pictureInput.value = "";
+  }
+
+  async function openWhatsAppProfileDialog(channelId = "") {
+    if (!hasPermission("channels.manage")) {
+      showToast("Profile unavailable", "You do not have permission to manage channels.", true);
+      return;
+    }
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    if (!channel || channel.connectorType !== "whatsapp_cloud") {
+      showToast("Profile unavailable", "Choose a WhatsApp channel.", true);
+      return;
+    }
+    const dialog = $("whatsappProfileDialog");
+    const submit = $("whatsappProfileSubmit");
+    $("whatsappProfileChannelId").value = channel.channelId;
+    $("whatsappProfileDialogTitle").textContent = `Profile · ${channel.name}`;
+    fillWhatsAppProfileVerticalOptions(DEFAULT_WHATSAPP_PROFILE_VERTICALS, "");
+    fillWhatsAppProfileForm({});
+    setWhatsAppProfileStatus("Loading profile from Meta…");
+    submit.disabled = true;
+    submit.textContent = "Save to Meta";
+    dialog.showModal();
+    try {
+      const result = await state.api.getWhatsAppBusinessProfile(channel.channelId);
+      if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
+      state.whatsappProfileVerticals = Array.isArray(result?.verticals) ? result.verticals : DEFAULT_WHATSAPP_PROFILE_VERTICALS;
+      fillWhatsAppProfileForm(result?.item || {});
+      setWhatsAppProfileStatus("Loaded from Meta. Edit any fields and save.");
+      submit.disabled = false;
+    } catch (error) {
+      if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
+      setWhatsAppProfileStatus(error.message || "Profile could not be loaded.", true);
+      submit.disabled = false;
+    }
+  }
+
+  async function saveWhatsAppProfile(form) {
+    const channelId = String($("whatsappProfileChannelId")?.value || "").trim();
+    if (!channelId) return;
+    const submit = $("whatsappProfileSubmit");
+    const pictureInput = $("whatsappProfilePictureInput");
+    const file = pictureInput?.files?.[0] || null;
+    submit.disabled = true;
+    submit.textContent = "Saving…";
+    setWhatsAppProfileStatus(file ? "Uploading profile picture to Meta…" : "Saving profile to Meta…");
+    try {
+      if (file) {
+        const formData = new FormData();
+        formData.set("channelId", channelId);
+        formData.set("file", file);
+        await state.api.uploadWhatsAppBusinessProfilePicture(formData);
+      }
+      const result = await state.api.updateWhatsAppBusinessProfile({
+        channelId,
+        description: String($("whatsappProfileDescription")?.value || "").trim(),
+        address: String($("whatsappProfileAddress")?.value || "").trim(),
+        email: String($("whatsappProfileEmail")?.value || "").trim(),
+        website: String($("whatsappProfileWebsite")?.value || "").trim(),
+        vertical: String($("whatsappProfileVertical")?.value || "").trim(),
+      });
+      fillWhatsAppProfileForm(result?.item || {
+        description: $("whatsappProfileDescription").value,
+        address: $("whatsappProfileAddress").value,
+        email: $("whatsappProfileEmail").value,
+        website: $("whatsappProfileWebsite").value,
+        vertical: $("whatsappProfileVertical").value,
+      });
+      setWhatsAppProfileStatus("Saved to Meta.");
+      showToast("WhatsApp profile updated", "Changes were saved to Meta.");
+      $("whatsappProfileDialog")?.close();
+    } catch (error) {
+      setWhatsAppProfileStatus(error.message || "Profile could not be saved.", true);
+      showToast("WhatsApp profile was not saved", error.message, true);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Save to Meta";
+    }
+  }
+
   function setProviderSetupMode(mode = "") {
     const normalized = String(mode || "").trim();
     // manual → show credential fields; facebook/login → hide them and use OAuth
@@ -19954,6 +20227,14 @@
           openChannelDialog(actionButton.dataset.channelId);
           return;
         }
+        if (actionButton.dataset.action === "edit-whatsapp-profile") {
+          openWhatsAppProfileDialog(actionButton.dataset.channelId);
+          return;
+        }
+        if (actionButton.dataset.action === "close-whatsapp-profile") {
+          $("whatsappProfileDialog")?.close();
+          return;
+        }
         if (actionButton.dataset.action === "toggle-channel") {
           toggleChannel(actionButton.dataset.channelId, actionButton);
           return;
@@ -20729,6 +21010,17 @@
 
     $("channelForm").addEventListener("submit", (event) => { event.preventDefault(); saveChannel(event.currentTarget); });
     $("webhookTokenForm").addEventListener("submit", (event) => { event.preventDefault(); saveWebhookVerifyToken(event.currentTarget); });
+    $("whatsappProfileForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveWhatsAppProfile(event.currentTarget);
+    });
+    $("whatsappProfilePictureInput")?.addEventListener("change", () => {
+      const file = $("whatsappProfilePictureInput")?.files?.[0];
+      if (!file) return;
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        setWhatsAppProfilePicturePreview(URL.createObjectURL(file));
+      }
+    });
     $("googleReviewsLocationForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       confirmGoogleReviewsLocation(event.currentTarget);

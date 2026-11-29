@@ -114,6 +114,12 @@ import {
   validatePaymentRequestInput
 } from './whatsapp-payments.js';
 import {
+  WHATSAPP_BUSINESS_VERTICALS,
+  WHATSAPP_PROFILE_PICTURE_LIMITS,
+  fetchWhatsAppBusinessProfile,
+  updateWhatsAppBusinessProfileOnMeta
+} from './whatsapp-business-profile.js';
+import {
   assertChatAccess,
   attachPrincipalPermissions,
   chatScope,
@@ -906,6 +912,36 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       requirePermission(principal, 'channels.payments');
       const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
       return withCors(json(await listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-business-profile' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+      return withCors(json(await getWorkspaceWhatsAppBusinessProfile(env, workspaceId, channelId, principal)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-business-profile' && request.method === 'PUT') {
+      requirePermission(principal, 'channels.manage');
+      const result = await updateWorkspaceWhatsAppBusinessProfile(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_business_profile', result.channelId, {
+          fields: result.updatedFields
+        });
+      } catch (error) {
+        console.error('whatsapp_business_profile_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-business-profile/picture' && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const result = await uploadWorkspaceWhatsAppBusinessProfilePicture(env, workspaceId, request, principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_business_profile_picture', result.channelId, {
+          mimeType: result.mimeType,
+          size: result.size
+        });
+      } catch (error) {
+        console.error('whatsapp_business_profile_picture_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channel-data/import-chat' && request.method === 'POST') {
       requirePermission(principal, 'channels.import');
@@ -10725,6 +10761,128 @@ async function loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId) 
   if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
   if (channel.connectorType !== 'whatsapp_cloud') throw httpError(409, 'Payment settings are available only for WhatsApp channels.');
   return channel;
+}
+
+async function loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal) {
+  const id = cleanId(channelId, 'Channel ID');
+  assertPrincipalChannelAccess(principal, id);
+  const channel = await getChannel(env, id, '', workspaceId);
+  if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
+  if (channel.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Business profile is available only for WhatsApp channels.');
+  }
+  return channel;
+}
+
+async function getWorkspaceWhatsAppBusinessProfile(env, workspaceId, channelId, principal) {
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  let item;
+  try {
+    item = await fetchWhatsAppBusinessProfile(env, channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not load the WhatsApp business profile.');
+  }
+  return {
+    channelId: channel.channelId,
+    item,
+    verticals: WHATSAPP_BUSINESS_VERTICALS
+  };
+}
+
+async function updateWorkspaceWhatsAppBusinessProfile(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'WhatsApp business profile payload must be an object.');
+  rejectUnknownKeys(payload, new Set([
+    'channelId', 'description', 'address', 'email', 'website', 'websites', 'vertical',
+    'profilePictureHandle', 'profile_picture_handle'
+  ]), 'WhatsApp business profile');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  try {
+    await updateWhatsAppBusinessProfileOnMeta(env, channel, credentials, payload);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not update the WhatsApp business profile.');
+  }
+  let item;
+  try {
+    item = await fetchWhatsAppBusinessProfile(env, channel, credentials);
+  } catch {
+    item = null;
+  }
+  const updatedFields = ['description', 'address', 'email', 'website', 'websites', 'vertical', 'profilePictureHandle', 'profile_picture_handle']
+    .filter((key) => Object.prototype.hasOwnProperty.call(payload, key));
+  return {
+    ok: true,
+    channelId,
+    item,
+    updatedFields,
+    verticals: WHATSAPP_BUSINESS_VERTICALS
+  };
+}
+
+function validateWhatsAppBusinessProfilePictureFile(file) {
+  if (!file || typeof file !== 'object' || typeof file.arrayBuffer !== 'function') {
+    throw httpError(400, 'A profile picture file is required.');
+  }
+  const mimeType = String(file.type || '').toLowerCase().split(';', 1)[0].trim();
+  if (!WHATSAPP_PROFILE_PICTURE_LIMITS.mimeTypes.has(mimeType)) {
+    throw httpError(415, 'Profile pictures must be JPEG or PNG.');
+  }
+  const size = Number(file.size || 0);
+  if (!Number.isFinite(size) || size <= 0) throw httpError(400, 'The profile picture file is empty.');
+  if (size > WHATSAPP_PROFILE_PICTURE_LIMITS.maxBytes) {
+    throw httpError(413, 'Profile pictures may not exceed 5 MB.');
+  }
+  const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
+  const rawName = String(file.name || `profile.${normalizedMime.split('/')[1] || 'bin'}`)
+    .replace(/[\u0000-\u001f\u007f\\/]+/g, ' ').trim();
+  const filename = metaTemplateSampleFileName(rawName || 'profile', normalizedMime);
+  return { mimeType: normalizedMime, size, filename };
+}
+
+async function uploadWorkspaceWhatsAppBusinessProfilePicture(env, workspaceId, request, principal) {
+  const contentType = request.headers.get('Content-Type') || '';
+  if (!contentType.toLowerCase().startsWith('multipart/form-data;')) {
+    throw httpError(415, 'Content-Type must be multipart/form-data.');
+  }
+  const declaredLength = Number(request.headers.get('Content-Length'));
+  if (Number.isFinite(declaredLength) && declaredLength > WHATSAPP_PROFILE_PICTURE_LIMITS.maxBytes + 1024 * 1024) {
+    throw httpError(413, 'Profile picture request is too large.');
+  }
+  let form;
+  try { form = await request.formData(); } catch { throw httpError(400, 'Multipart profile picture upload is invalid.'); }
+  const channelId = cleanId(form.get('channelId'), 'Channel ID');
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  const file = form.get('file');
+  const attachment = validateWhatsAppBusinessProfilePictureFile(file);
+  const appId = await resolveMetaAppIdForWhatsAppToken(credentials, channel.config?.apiVersion);
+  const profilePictureHandle = await uploadMetaResumableTemplateSample(
+    credentials, channel.config?.apiVersion, appId, file, attachment.mimeType, attachment.filename);
+  try {
+    await updateWhatsAppBusinessProfileOnMeta(env, channel, credentials, { profilePictureHandle });
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not update the WhatsApp profile picture.');
+  }
+  let item;
+  try {
+    item = await fetchWhatsAppBusinessProfile(env, channel, credentials);
+  } catch {
+    item = null;
+  }
+  return {
+    ok: true,
+    channelId,
+    profilePictureHandle,
+    mimeType: attachment.mimeType,
+    size: attachment.size,
+    filename: attachment.filename,
+    item
+  };
 }
 
 async function getWorkspaceWhatsAppPaymentSettings(env, workspaceId, channelId) {
