@@ -2842,7 +2842,37 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .switch-control input:focus-visible + span { outline: 3px solid rgba(109,59,234,.24); outline-offset: 2px; }
 .switch-control input:disabled + span { opacity: .5; }
 .switch-control em { color: #53605d; font-size: 11px; font-style: normal; font-weight: 750; }
-#templateDialog { width: min(1120px, calc(100vw - 28px)); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#templateDialog {
+  width: min(1120px, calc(100vw - 28px));
+}
+.viewport-fit-modal {
+  max-height: calc(var(--vv-height, 100dvh) - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  margin: max(12px, var(--vv-offset-top, 0px)) auto auto;
+}
+.viewport-fit-modal .modal-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.viewport-fit-modal .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 16px;
+  margin-inline: -21px;
+  margin-bottom: -21px;
+  border-top: 1px solid var(--line);
+  background: white;
+  padding: 14px 21px calc(14px + env(safe-area-inset-bottom, 0px));
+}
+html.vv-keyboard-open .viewport-fit-modal {
+  max-height: calc(var(--vv-height, 100dvh) - 12px);
+  margin-top: max(8px, var(--vv-offset-top, 0px));
+}
 .searchable-combobox { position: relative; display: block; margin-top: 6px; }
 .field-label > .searchable-combobox .text-field { margin-top: 0; }
 .searchable-combobox.is-clickable { cursor: pointer; }
@@ -3738,6 +3768,24 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   .channel-modal .modal-card { padding: 18px 15px; }
   .channel-modal .modal-actions { flex-wrap: wrap; }
   .channel-modal .modal-danger-action { width: 100%; margin-right: 0; }
+  .viewport-fit-modal {
+    width: min(520px, calc(100vw - 16px));
+    max-height: calc(var(--vv-height, 100dvh) - 16px);
+    margin-top: max(8px, var(--vv-offset-top, 0px));
+  }
+  #templateDialog.viewport-fit-modal {
+    width: min(1120px, calc(100vw - 16px));
+  }
+  .viewport-fit-modal .modal-card { padding: 16px 14px; }
+  .viewport-fit-modal .modal-actions {
+    margin-inline: -14px;
+    margin-bottom: -16px;
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .viewport-fit-modal .modal-head h2 { font-size: 20px; }
+  .viewport-fit-modal .modal-copy { font-size: 12px; margin: 8px 0 0; }
+  .viewport-fit-modal .form-grid { margin-top: 12px; gap: 10px; }
+  .viewport-fit-modal .field-help { margin-top: 8px; }
   .provider-fields { padding: 13px; }
   .channel-enabled { align-items: flex-start; }
   .auth-card { padding: 25px 20px; border-radius: 20px; }

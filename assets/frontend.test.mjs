@@ -418,7 +418,13 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /\[descriptor\.mediaType\]: \{ link: value \}/);
   assert.match(app, /\[descriptor\.mediaType\]: \{ id: uploaded\.mediaId \}/);
   assert.match(app, /const request = \{ name, language: \{ code: languageCode \}, previewText \}/);
-  assert.match(styles, /#templateDialog\s*\{[^}]*max-height:\s*calc\(100dvh - 24px\)[^}]*overflow-y:\s*auto/);
+  assert.match(html, /class="modal viewport-fit-modal"[^>]*id="templateDialog"/);
+  assert.match(html, /class="modal viewport-fit-modal"[^>]*id="paymentDialog"/);
+  assert.match(styles, /\.viewport-fit-modal\s*\{[^}]*max-height:\s*calc\(var\(--vv-height, 100dvh\) - 24px\)[^}]*overflow-y:\s*auto/);
+  assert.match(styles, /\.viewport-fit-modal \.modal-actions\s*\{[^}]*position:\s*sticky/);
+  assert.match(app, /function syncVisualViewportInsets/);
+  assert.match(app, /visualViewport\?\.addEventListener\("resize"/);
+  assert.match(app, /function scrollViewportFitFieldIntoView/);
   assert.match(app, /\["", "Choose source"\]/);
   assert.match(app, /suggestedTemplateSource\(descriptor/);
   assert.match(app, /\["customer_name", "displayName"\]/);
@@ -788,7 +794,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261129-template-outline/);
+  assert.match(html, /app\.js\?v=20261129-modal-keyboard/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1195,8 +1201,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261129-payment-form/);
-  assert.match(html, /assets\/styles\.css\?v=20261129-payment-form/);
+  assert.match(html, /assets\/app\.js\?v=20261129-modal-keyboard/);
+  assert.match(html, /assets\/styles\.css\?v=20261129-modal-keyboard/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
