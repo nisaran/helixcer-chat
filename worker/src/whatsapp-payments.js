@@ -14,17 +14,18 @@ const SUPPORTED_TYPES = new Set([...GATEWAY_TYPES, UPI_VPA_TYPE]);
 export const META_PAYMENT_CURRENCIES = ['INR', 'BRL'];
 
 function resolveProviderType(row = {}) {
-  const merchantVpa = String(row?.merchant_vpa || row?.merchantVpa || '').trim();
+  const merchantVpa = String(row?.merchant_vpa || row?.merchantVpa || row?.upi_vpa || row?.upiVpa || '').trim();
   const candidates = [
     row?.provider_name,
     row?.provider,
     row?.type,
     row?.providerType,
     row?.providerName
-  ].map((value) => String(value || '').trim().toLowerCase());
+  ].map((value) => String(value || '').trim().toLowerCase().replace(/\s+/g, '_'));
   for (const candidate of candidates) {
     if (SUPPORTED_TYPES.has(candidate)) return candidate;
-    if (candidate === 'vpa' || candidate === 'upi') return UPI_VPA_TYPE;
+    if (candidate === 'vpa' || candidate === 'upi' || candidate === 'upi-vpa') return UPI_VPA_TYPE;
+    if (candidate === 'razor_pay' || candidate === 'razor-pay') return 'razorpay';
   }
   if (merchantVpa) return UPI_VPA_TYPE;
   return '';
@@ -49,7 +50,7 @@ export function normalizePaymentConfigurations(payload) {
         providerName: providerName || providerType || '',
         providerType,
         providerMid: String(row?.provider_mid || '').trim(),
-        merchantVpa: String(row?.merchant_vpa || '').trim(),
+        merchantVpa: String(row?.merchant_vpa || row?.upi_vpa || '').trim(),
         createdTimestamp: Number(row?.created_timestamp) || 0,
         updatedTimestamp: Number(row?.updated_timestamp) || 0
       });
