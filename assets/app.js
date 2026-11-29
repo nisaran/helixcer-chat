@@ -538,8 +538,8 @@
         { apiKeyId: "demo-api-key", name: "Order notifications", keyPrefix: "hxc_live_demo…", scopes: ["whatsapp:template:send", "messages:read", "contacts:write"], status: "active", createdAt: ago(1440), lastUsedAt: ago(8), expiresAt: "" },
       ],
       channels: [
-        { channelId: "wa-sales", name: "Sales WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012345", phoneNumberId: "123456789012346", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", messageTemplate: "Hi {{contact.name}}, please pay {{payment.total_inr}} for {{payment.item_name}}. Order {{payment.order_id}}.", defaultProductId: "service_charge", products: [{ id: "service_charge", label: "Service Charge", amount: "100.00", quantity: 1, tax: "0.00" }, { id: "consultation", label: "Consultation", amount: "250.00", quantity: 1, tax: "18.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(120), webhookVerifiedAt: ago(118), lastWebhookAt: ago(3), verifiedName: "Helixcer Sales", verifiedPhoneNumber: "+91 98765 43210" } },
-        { channelId: "wa-service", name: "Service WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012347", phoneNumberId: "123456789012348", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", messageTemplate: "Please pay {{payment.total_inr}} for {{payment.item_name}}.", defaultProductId: "repair", products: [{ id: "repair", label: "Repair Service", amount: "420.00", quantity: 1, tax: "0.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(95), webhookVerifiedAt: ago(94), lastWebhookAt: ago(11), verifiedName: "Helixcer Service", verifiedPhoneNumber: "+91 91234 56780" } },
+        { channelId: "wa-sales", name: "Sales WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012345", phoneNumberId: "123456789012346", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", currency: "INR", messageTemplate: "Hi {{contact.name}}, please pay {{payment.total_formatted}} for {{payment.item_name}}. Order {{payment.order_id}}.", defaultProductId: "service_charge", products: [{ id: "service_charge", label: "Service Charge", amount: "100.00", quantity: 1, tax: "0.00" }, { id: "consultation", label: "Consultation", amount: "250.00", quantity: 1, tax: "18.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(120), webhookVerifiedAt: ago(118), lastWebhookAt: ago(3), verifiedName: "Helixcer Sales", verifiedPhoneNumber: "+91 98765 43210" } },
+        { channelId: "wa-service", name: "Service WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012347", phoneNumberId: "123456789012348", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", currency: "INR", messageTemplate: "Please pay {{payment.total_formatted}} for {{payment.item_name}}.", defaultProductId: "repair", products: [{ id: "repair", label: "Repair Service", amount: "420.00", quantity: 1, tax: "0.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(95), webhookVerifiedAt: ago(94), lastWebhookAt: ago(11), verifiedName: "Helixcer Service", verifiedPhoneNumber: "+91 91234 56780" } },
         { channelId: "telegram-support", name: "Support Bot", connectorType: "telegram", enabled: true, health: "connected", config: {}, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(160), webhookVerifiedAt: ago(158), lastWebhookAt: ago(18), verifiedName: "helixcer_support_bot" } },
         { channelId: "instagram-main", name: "Helixcer Instagram", connectorType: "instagram", enabled: true, health: "connected", config: { instagramAccountId: "17841400000000000", appId: "123456789012345", username: "helixcer", authMode: "unified_login" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(200), webhookVerifiedAt: ago(198), subscribedAppsAt: ago(198), lastWebhookAt: ago(57), verifiedName: "helixcer", verifiedUsername: "helixcer", verifiedProviderId: "17841400000000000", authMode: "unified_login", callbackPath: "/webhooks/instagram-app" } },
         { channelId: "messenger-main", name: "Helixcer Messenger", connectorType: "facebook_messenger", enabled: true, health: "connected", config: { pageId: "109876543210987", appId: "123456789012345", pageName: "Helixcer", apiVersion: "v26.0" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(190), webhookVerifiedAt: ago(188), lastWebhookAt: ago(42), verifiedName: "Helixcer" } },
@@ -1325,7 +1325,8 @@
         item: clone(channel.config?.paymentSettings || {
           channelId,
           defaultConfigurationName: "",
-          messageTemplate: "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+          currency: "INR",
+          messageTemplate: "Please pay {{payment.total_formatted}} for {{payment.item_name}}.",
           defaultProductId: "",
           products: [],
         }),
@@ -1341,7 +1342,8 @@
       channel.config.paymentSettings = clone({
         channelId,
         defaultConfigurationName: String(payload?.defaultConfigurationName || "").trim(),
-        messageTemplate: String(payload?.messageTemplate || "").trim() || "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+        currency: String(payload?.currency || "INR").trim().toUpperCase() || "INR",
+        messageTemplate: String(payload?.messageTemplate || "").trim() || "Please pay {{payment.total_formatted}} for {{payment.item_name}}.",
         defaultProductId: String(payload?.defaultProductId || "").trim(),
         products: asItems(payload?.products).map((item, index) => ({
           id: String(item?.id || `product_${index + 1}`),
@@ -11955,16 +11957,21 @@
     { token: "{{payment.order_id}}", label: "Order ID" },
     { token: "{{payment.item_name}}", label: "Product / service" },
     { token: "{{payment.amount_inr}}", label: "Unit amount" },
+    { token: "{{payment.amount_formatted}}", label: "Unit amount formatted" },
     { token: "{{payment.quantity}}", label: "Quantity" },
     { token: "{{payment.tax_inr}}", label: "Tax" },
+    { token: "{{payment.tax_formatted}}", label: "Tax formatted" },
     { token: "{{payment.total_inr}}", label: "Total" },
+    { token: "{{payment.total_formatted}}", label: "Total formatted" },
+    { token: "{{payment.currency}}", label: "Currency code" },
   ];
 
   function defaultWhatsAppPaymentSettings(channelId = "") {
     return {
       channelId,
       defaultConfigurationName: "",
-      messageTemplate: "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+      currency: "INR",
+      messageTemplate: "Please pay {{payment.total_formatted}} for {{payment.item_name}}.",
       defaultProductId: "",
       products: [],
     };
@@ -11987,6 +11994,9 @@
     return {
       channelId: String(raw?.channelId || channelId || ""),
       defaultConfigurationName: String(raw?.defaultConfigurationName || "").trim(),
+      currency: ["INR", "BRL"].includes(String(raw?.currency || "").trim().toUpperCase())
+        ? String(raw.currency || "").trim().toUpperCase()
+        : "INR",
       messageTemplate: String(raw?.messageTemplate || "").trim() || base.messageTemplate,
       defaultProductId: products.some((item) => item.id === defaultProductId) ? defaultProductId : (products[0]?.id || ""),
       products,
@@ -12151,7 +12161,8 @@
 
   function fillWhatsAppPaymentForm(settings = activeWhatsAppPaymentSettings()) {
     const messageField = $("whatsappPaymentMessageTemplate");
-    if (messageField) messageField.value = settings.messageTemplate || "Please pay {{payment.total_inr}} for {{payment.item_name}}.";
+    if ($("whatsappPaymentCurrencySelect")) $("whatsappPaymentCurrencySelect").value = settings.currency || "INR";
+    if (messageField) messageField.value = settings.messageTemplate || "Please pay {{payment.total_formatted}} for {{payment.item_name}}.";
     renderWhatsAppPaymentProductList();
     renderWhatsAppPaymentConfigurationSelect();
   }
@@ -12245,7 +12256,8 @@
     const payload = {
       channelId,
       defaultConfigurationName: String($("whatsappPaymentConfigSelect")?.value || "").trim(),
-      messageTemplate: String($("whatsappPaymentMessageTemplate")?.value || "").trim() || "Please pay {{payment.total_inr}} for {{payment.item_name}}.",
+      currency: String($("whatsappPaymentCurrencySelect")?.value || "INR").trim().toUpperCase() || "INR",
+      messageTemplate: String($("whatsappPaymentMessageTemplate")?.value || "").trim() || "Please pay {{payment.total_formatted}} for {{payment.item_name}}.",
       defaultProductId: currentWhatsAppPaymentDefaultProductId() || products[0]?.id || "",
       products,
     };
@@ -12291,9 +12303,11 @@
     return `pay-${stamp}${rand}`.slice(0, 35);
   }
 
-  function formatPaymentInr(rupees) {
+  function formatPaymentCurrency(rupees, currency = "INR") {
     const value = Number(rupees) || 0;
-    return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const options = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    if (currency === "BRL") return `R$${value.toLocaleString("pt-BR", options)}`;
+    return `₹${value.toLocaleString("en-IN", options)}`;
   }
 
   function paymentChannelSettingsForRoute(route = selectedComposerRoute(selectedConversation())) {
@@ -12315,6 +12329,7 @@
     const fullName = String(contact?.displayName || conversation?.subject || "").trim();
     const firstName = fullName.split(/\s+/).filter(Boolean)[0] || fullName;
     const phone = String(contact?.phone || contact?.channelProfileId || "").trim();
+    const currency = values.currency || "INR";
     return {
       "contact.name": fullName,
       "contact.first_name": firstName,
@@ -12322,10 +12337,14 @@
       "contact.phone": phone,
       "payment.order_id": String($("paymentOrderId")?.value || "").trim(),
       "payment.item_name": values.itemName || "",
-      "payment.amount_inr": values.amount == null ? "" : formatPaymentInr(values.amount).replace(/^₹/, ""),
+      "payment.amount_inr": values.amount == null ? "" : formatPaymentCurrency(values.amount, currency).replace(/^[^0-9-]+/, ""),
       "payment.quantity": values.quantity == null ? "" : String(values.quantity),
-      "payment.tax_inr": values.tax == null ? "" : formatPaymentInr(values.tax).replace(/^₹/, ""),
-      "payment.total_inr": values.total == null ? "" : formatPaymentInr(values.total),
+      "payment.tax_inr": values.tax == null ? "" : formatPaymentCurrency(values.tax, currency).replace(/^[^0-9-]+/, ""),
+      "payment.total_inr": values.total == null ? "" : formatPaymentCurrency(values.total, currency),
+      "payment.amount_formatted": values.amount == null ? "" : formatPaymentCurrency(values.amount, currency),
+      "payment.tax_formatted": values.tax == null ? "" : formatPaymentCurrency(values.tax, currency),
+      "payment.total_formatted": values.total == null ? "" : formatPaymentCurrency(values.total, currency),
+      "payment.currency": currency,
       "channel.name": String(channelFor(route?.channelId || "").name || "").trim(),
     };
   }
@@ -12394,12 +12413,13 @@
     const quantityRaw = Number(String($("paymentQuantity")?.value || "1").trim());
     const quantity = Number.isInteger(quantityRaw) && quantityRaw >= 1 && quantityRaw <= 100 ? quantityRaw : null;
     const itemName = String($("paymentItemName")?.value || "Service Charge").trim() || "Service Charge";
+    const currency = String($("paymentCurrency")?.value || "INR").trim().toUpperCase() || "INR";
     const total = amount != null && quantity != null ? (amount * quantity) + tax : null;
-    return { amount, tax, quantity, itemName, total };
+    return { amount, tax, quantity, itemName, total, currency };
   }
 
   function paymentDefaultBodyText(values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
-    const template = paymentChannelSettingsForRoute(route).messageTemplate || "Please pay {{payment.total_inr}} for {{payment.item_name}}.";
+    const template = paymentChannelSettingsForRoute(route).messageTemplate || "Please pay {{payment.total_formatted}} for {{payment.item_name}}.";
     return renderPaymentMessageTemplate(template, values, conversation, route);
   }
 
@@ -12408,7 +12428,7 @@
     const route = selectedComposerRoute(conversation);
     const values = paymentFormValues();
     const totalField = $("paymentTotal");
-    if (totalField) totalField.value = values.total == null ? "—" : formatPaymentInr(values.total);
+    if (totalField) totalField.value = values.total == null ? "—" : formatPaymentCurrency(values.total, values.currency);
     const body = $("paymentBodyText");
     if (body) {
       const nextBody = paymentDefaultBodyText(values, conversation, route);
@@ -12441,6 +12461,7 @@
     form?.reset();
     if ($("paymentOrderId")) $("paymentOrderId").value = buildPaymentOrderId();
     populatePaymentProductOptions(route);
+    if ($("paymentCurrency")) $("paymentCurrency").value = paymentChannelSettingsForRoute(route).currency || "INR";
     if ($("paymentItemName")) $("paymentItemName").value = "Service Charge";
     if ($("paymentQuantity")) $("paymentQuantity").value = "1";
     if ($("paymentTax")) $("paymentTax").value = "0";
@@ -12537,6 +12558,7 @@
     const referenceId = String($("paymentOrderId")?.value || "").trim();
     const amount = String($("paymentAmount")?.value || "").trim();
     const tax = String($("paymentTax")?.value || "0").trim() || "0";
+    const currency = String($("paymentCurrency")?.value || "INR").trim().toUpperCase() || "INR";
     const quantity = String($("paymentQuantity")?.value || "1").trim() || "1";
     const itemName = String($("paymentItemName")?.value || "Service Charge").trim() || "Service Charge";
     const bodyText = String($("paymentBodyText")?.value || "").trim();
@@ -12566,6 +12588,7 @@
         providerType,
         amount,
         tax,
+        currency,
         quantity: Number(quantity),
         itemName,
         bodyText,
@@ -20622,7 +20645,8 @@
     });
     $("paymentConfigSelect")?.addEventListener("change", syncPaymentSubmitState);
     $("paymentItemSelect")?.addEventListener("change", () => applySelectedPaymentProduct());
-    for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentItemName"]) {
+    $("paymentCurrency")?.addEventListener("change", () => syncPaymentFormDerivedFields({ forceBody: true }));
+    for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentItemName", "paymentCurrency"]) {
       $(id)?.addEventListener("input", () => syncPaymentFormDerivedFields());
     }
     $("paymentBodyText")?.addEventListener("input", () => {

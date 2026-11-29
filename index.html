@@ -1027,9 +1027,16 @@
                   <option value="">Choose a channel first…</option>
                 </select>
               </label>
+              <label class="field-label" for="whatsappPaymentCurrencySelect">
+                Default currency
+                <select class="text-field" id="whatsappPaymentCurrencySelect" name="currency" required>
+                  <option value="INR">INR · Indian Rupee</option>
+                  <option value="BRL">BRL · Brazilian Real</option>
+                </select>
+              </label>
               <label class="field-label form-span" for="whatsappPaymentMessageTemplate">
                 Custom message template
-                <textarea class="text-field" id="whatsappPaymentMessageTemplate" name="messageTemplate" rows="4" maxlength="1024" placeholder="Please pay {{payment.total_inr}} for {{payment.item_name}}."></textarea>
+                <textarea class="text-field" id="whatsappPaymentMessageTemplate" name="messageTemplate" rows="4" maxlength="1024" placeholder="Please pay {{payment.total_formatted}} for {{payment.item_name}}."></textarea>
               </label>
             </div>
             <div class="template-library-notice" id="whatsappPaymentStatus" role="status">Select a WhatsApp channel to load its payment setup.</div>
@@ -1985,17 +1992,23 @@
         <label class="field-label">Amount (INR)
           <input class="text-field" id="paymentAmount" name="amount" inputmode="decimal" placeholder="420.00" required>
         </label>
-        <label class="field-label">Tax (INR)
+        <label class="field-label">Tax
           <input class="text-field" id="paymentTax" name="tax" inputmode="decimal" placeholder="0.00" value="0" required>
         </label>
-        <label class="field-label form-span">Total (INR)
+        <label class="field-label">Currency
+          <select class="text-field" id="paymentCurrency" name="currency" required>
+            <option value="INR">INR · Indian Rupee</option>
+            <option value="BRL">BRL · Brazilian Real</option>
+          </select>
+        </label>
+        <label class="field-label form-span">Total
           <input class="text-field" id="paymentTotal" name="total" readonly tabindex="-1" value="₹0.00">
         </label>
         <label class="field-label form-span">Message
           <textarea class="text-field" id="paymentBodyText" name="bodyText" rows="3" maxlength="1024" placeholder="Please pay for your order." required></textarea>
         </label>
       </div>
-      <p class="field-help form-span" id="paymentDialogHelp">Supports Active UPI VPA and Active gateway configs (Razorpay, PayU, BillDesk, Zaakpay). Total = (amount × quantity) + tax. Message is sent as the WhatsApp order body text.</p>
+      <p class="field-help form-span" id="paymentDialogHelp">Meta currently accepts INR for India payments and BRL for Brazil payments. This Helixcer send flow currently submits the India payment payload shape, so use INR on Indian WhatsApp payment channels. Total = (amount × quantity) + tax. Message is sent as the WhatsApp order body text.</p>
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="close-payment">Cancel</button>
         <button class="primary-button" id="paymentSubmit" type="submit" disabled>Send payment request</button>

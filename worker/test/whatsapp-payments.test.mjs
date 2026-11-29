@@ -114,3 +114,13 @@ test('UPI VPA configs use payment_type and payment_configuration', () => {
   assert.equal(interactive.action.parameters.payment_configuration, 'Federal_3250_UPI');
   assert.equal(interactive.action.parameters.payment_settings, undefined);
 });
+
+test('non-INR currencies are validated but BRL is rejected for the current India flow', () => {
+  assert.throws(() => validatePaymentRequestInput({
+    configurationName: 'Federal_3250_UPI',
+    providerType: 'upi_vpa',
+    currency: 'BRL',
+    amount: '100.00',
+    itemName: 'Service Charge'
+  }), /BRL is not implemented/i);
+});

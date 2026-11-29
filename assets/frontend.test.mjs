@@ -258,6 +258,7 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(channelNav, /data-route="whatsapp-payments"[\s\S]*?>WhatsApp Payment<\/span>/);
   assert.match(html, /id="whatsappTemplatesRoute" data-route-panel="whatsapp-templates"/);
   assert.match(html, /id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments"/);
+  assert.match(html, /id="whatsappPaymentCurrencySelect"/);
   assert.match(app, /"whatsapp-templates": "WhatsApp Templates"/);
   assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "channels"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.templates"\) && route === "whatsapp-templates"\)/);
@@ -389,6 +390,7 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(html, /id="paymentButton"/);
   assert.match(html, /id="paymentOrderId"/);
   assert.match(html, /id="paymentItemSelect"/);
+  assert.match(html, /id="paymentCurrency"/);
   assert.match(html, /id="paymentQuantity"/);
   assert.match(html, /id="paymentTax"/);
   assert.match(html, /id="paymentTotal"[^>]*readonly/);
@@ -401,6 +403,7 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /sendCurrentPaymentRequest/);
   assert.match(app, /renderPaymentMessageTemplate/);
   assert.match(app, /applySelectedPaymentProduct/);
+  assert.match(app, /formatPaymentCurrency/);
   assert.match(app, /getWhatsAppPaymentSettings|\/api\/channel-data\/whatsapp-payments/);
   assert.match(app, /buildPaymentOrderId/);
   assert.match(app, /syncPaymentFormDerivedFields/);
