@@ -5656,7 +5656,10 @@
       foot.append(time);
     }
     const author = String(message.senderName || message.event?.actorName || message.senderLogin || "").trim();
-    if (author) foot.append(element("span", "message-note-author", author));
+    if (author) {
+      if (stamp) foot.append(element("span", "message-note-sep", "·"));
+      foot.append(element("span", "message-note-author", author));
+    }
     bubble.append(foot);
     stack.append(bubble);
     row.append(stack);
