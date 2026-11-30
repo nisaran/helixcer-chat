@@ -13962,7 +13962,7 @@
   }
 
   function androidPermissionHelp() {
-    return "In Android Chrome, tap the site-controls icon beside the address bar, open Permissions, and allow Notifications. If Chrome itself is blocked, open Android Settings → Apps → Chrome → Notifications.";
+    return "In Chrome's Permissions sheet, Notifications says Not allowed. Tap Reset permissions. The Android Allow notification switch does not change that. Then return here, turn Enable on, and tap Allow.";
   }
 
   function readNotificationPermission() {
@@ -14122,7 +14122,7 @@
     }
     if (state.notificationsEnabled && !state.pushSubscriptionReady) {
       status.textContent = permission === "denied"
-        ? `Chrome will not ask again until Notifications are allowed for this site. ${androidPermissionHelp()} Then return to this page.`
+        ? `Notifications for this site are Not allowed in Chrome. ${androidPermissionHelp()}`
         : "Notifications are not enabled yet. Allow Chrome's permission request, or allow Notifications in the site-controls icon beside the address bar.";
       return;
     }
@@ -14131,7 +14131,7 @@
         ? "Background notifications are enabled on this device."
         : "Permission granted; background notifications are currently off.")
       : permission === "denied"
-        ? `Notifications are off because Chrome blocked permission. ${androidPermissionHelp()}`
+        ? `Notifications for this site are Not allowed in Chrome. ${androidPermissionHelp()}`
         : "Notifications are off. Chrome will ask for permission when you enable this setting.";
   }
 
@@ -14163,7 +14163,7 @@
       state.pushActionPending = false;
       armNotificationRecheck();
       renderNotificationSetting();
-      showToast("Allow notifications in Chrome", `${androidPermissionHelp()} Come back to this page after allowing them.`, true);
+      showToast("Reset Chrome site permission", androidPermissionHelp(), true);
       toggle.blur();
       return;
     }
@@ -14221,7 +14221,7 @@
       if (blocked && initialPermission !== "granted") {
         armNotificationRecheck();
         renderNotificationSetting();
-        showToast("Allow notifications in Chrome", `${androidPermissionHelp()} Come back to this page after allowing them.`, true);
+        showToast("Reset Chrome site permission", androidPermissionHelp(), true);
         toggle.blur();
         return;
       }
