@@ -874,7 +874,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261130-wa-profile-load/);
+  assert.match(html, /app\.js\?v=20261130-chat-height/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1281,8 +1281,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261130-wa-profile-load/);
-  assert.match(html, /assets\/styles\.css\?v=20261130-wa-profile-load/);
+  assert.match(html, /assets\/app\.js\?v=20261130-chat-height/);
+  assert.match(html, /assets\/styles\.css\?v=20261130-chat-height/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
@@ -1366,11 +1366,11 @@ test("chat history fills the available viewport without covering the composer", 
   assert.match(styles, /\.main\s*\{[^}]*grid-template-rows:\s*50px minmax\(0, 1fr\)[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
   assert.match(styles, /\.route\s*\{[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
   assert.match(styles, /\.inbox-grid\s*\{[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
-  assert.match(styles, /\.chat-content\s*\{[^}]*grid-template-rows:\s*auto auto minmax\(0, 1fr\) auto auto auto[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
+  assert.match(styles, /\.chat-content\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*height:\s*100%[^}]*overflow:\s*hidden/i);
   assert.match(styles, /\.chat-header\s*\{[^}]*min-height:\s*52px[^}]*padding:\s*5px 12px/i);
   assert.match(styles, /\.chat-title\s*\{[^}]*font:\s*720 14px\/1\.2/i);
-  assert.match(styles, /\.message-thread\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/i);
-  assert.match(styles, /\.composer\s*\{[^}]*padding:[^;}]*env\(safe-area-inset-bottom\)/i);
+  assert.match(styles, /\.message-thread\s*\{[^}]*flex:\s*1 1 0[^}]*min-height:\s*0[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/i);
+  assert.match(styles, /\.composer\s*\{[^}]*flex:\s*0 0 auto[^}]*padding:[^;}]*env\(safe-area-inset-bottom\)/i);
   assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.main\s*\{\s*grid-template-rows:\s*52px minmax\(0, 1fr\)[\s\S]*?\.chat-header\s*\{[\s\S]*?padding:\s*6px 8px[\s\S]*?\.chat-title\s*\{\s*font-size:\s*15px/i);
 });
 
