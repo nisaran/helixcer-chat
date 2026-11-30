@@ -20175,15 +20175,26 @@
     if (!event.repeat) sendCurrentMessage();
   }
 
+  let layoutViewportHeight = 0;
+
   function syncVisualViewportInsets() {
     const root = document.documentElement;
     const vv = window.visualViewport;
     const height = Math.max(1, Math.round(vv?.height || window.innerHeight || 0));
     const offsetTop = Math.max(0, Math.round(vv?.offsetTop || 0));
     const layoutHeight = Math.max(height, Math.round(window.innerHeight || height));
+    if (!layoutViewportHeight) layoutViewportHeight = layoutHeight;
+    const keyboardOpen = usesMobileComposerKeyboard() && height < layoutViewportHeight * 0.88;
+    if (!keyboardOpen) layoutViewportHeight = Math.max(layoutHeight, height);
     root.style.setProperty("--vv-height", `${height}px`);
     root.style.setProperty("--vv-offset-top", `${offsetTop}px`);
-    root.classList.toggle("vv-keyboard-open", height < layoutHeight * 0.88);
+    const wasOpen = root.classList.contains("vv-keyboard-open");
+    root.classList.toggle("vv-keyboard-open", keyboardOpen);
+    if (keyboardOpen && window.scrollY) window.scrollTo(0, 0);
+    if (keyboardOpen && !wasOpen) {
+      const thread = $("messageThread");
+      if (thread) thread.scrollTop = thread.scrollHeight;
+    }
   }
 
   function scrollViewportFitFieldIntoView(target) {
@@ -20204,7 +20215,16 @@
     window.visualViewport?.addEventListener("resize", syncVisualViewportInsets);
     window.visualViewport?.addEventListener("scroll", syncVisualViewportInsets);
     window.addEventListener("resize", syncVisualViewportInsets);
-    document.addEventListener("focusin", (event) => scrollViewportFitFieldIntoView(event.target));
+    document.addEventListener("focusin", (event) => {
+      scrollViewportFitFieldIntoView(event.target);
+      if (event.target?.id !== "messageInput") return;
+      window.setTimeout(syncVisualViewportInsets, 50);
+      window.setTimeout(syncVisualViewportInsets, 300);
+    });
+    document.addEventListener("focusout", (event) => {
+      if (event.target?.id !== "messageInput") return;
+      window.setTimeout(syncVisualViewportInsets, 80);
+    });
     document.addEventListener("click", (event) => {
       if (state.contactRouteMenu &&
           !state.contactRouteMenu.menu.contains(event.target) &&
