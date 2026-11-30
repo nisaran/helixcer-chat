@@ -141,6 +141,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   min-height: 0;
   overflow: hidden;
 }
+/* Android Chrome leaves the layout at full height and covers the composer. Pin the shell to the visible viewport. */
+html.vv-keyboard-open,
+html.vv-keyboard-open body {
+  height: var(--vv-height);
+  overflow: hidden;
+}
+html.vv-keyboard-open .app-shell {
+  position: fixed;
+  top: var(--vv-offset-top, 0px);
+  right: 0;
+  left: 0;
+  width: 100%;
+  height: var(--vv-height, 100dvh);
+}
+html.vv-keyboard-open .composer {
+  padding-bottom: 12px;
+}
 
 .sidebar {
   position: relative;
