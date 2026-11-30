@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261130-composer-overflow">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261130-android-chat">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261130-composer-overflow" defer></script>
+  <script src="./assets/app.js?v=20261130-android-chat" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -338,11 +338,15 @@
                 </button>
                 <div class="chat-actions">
                   <label class="sr-only" for="conversationAssignee">Assigned agent</label>
-                  <select class="compact-select assignee-select" id="conversationAssignee" aria-label="Assigned agent">
-                    <option value="">Unassigned</option>
-                  </select>
+                  <span class="chat-pill assignee-pill">
+                    <span class="chat-pill-label" id="assigneePillLabel" aria-hidden="true"></span>
+                    <select class="compact-select assignee-select" id="conversationAssignee" aria-label="Assigned agent">
+                      <option value="">Unassigned</option>
+                    </select>
+                  </span>
                   <div class="conversation-status-wrap">
                     <label class="sr-only" for="conversationStatus">Conversation status</label>
+                    <span class="chat-pill-label" id="statusPillLabel" aria-hidden="true"></span>
                     <select class="compact-select" id="conversationStatus">
                       <option value="open">Open</option>
                       <option value="pending">Pending</option>
