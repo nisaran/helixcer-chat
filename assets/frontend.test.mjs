@@ -486,8 +486,12 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /label: "Review and pay"/);
   assert.match(app, /label: "Pay now"/);
   assert.match(app, /dataset\.action = "review-payment-request"/);
+  assert.match(app, /action\.addEventListener\("click"/);
+  assert.match(app, /openPaymentRequestReview\(messageId, intent\)/);
   assert.match(app, /"copy-payment-request-order"/);
   assert.match(app, /"open-payment-request-whatsapp"/);
+  assert.match(app, /\.message-payment-actions,\.message-template-actions/);
+  assert.match(app, /Delay setPointerCapture until a horizontal swipe is confirmed/);
   assert.match(html, /id="paymentRequestViewDialog"/);
   assert.match(html, /id="paymentRequestViewCopyOrder"/);
   assert.match(styles, /\.message-bubble\.is-payment-request\s*\{/);
@@ -497,6 +501,8 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(styles, /\.message-payment-total\s*\{/);
   assert.match(styles, /\.message-payment-action\s*\{/);
   assert.match(styles, /\.message-payment-action[^}]*color:\s*#027a5e/);
+  assert.match(styles, /\.message-payment-actions\s*\{[^}]*touch-action:\s*manipulation/);
+  assert.match(styles, /\.message-payment-action\s*\{[^}]*min-height:\s*44px/);
   assert.match(styles, /button\.message-payment-action\.is-action/);
   assert.match(styles, /\.payment-request-view-grid\s*\{/);
 });
