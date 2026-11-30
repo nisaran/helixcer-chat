@@ -6828,7 +6828,8 @@
     template.hidden = !whatsapp || permissionBlocked;
     // Interactive payment requests require an open customer-care window (unlike templates).
     if (payment) {
-      payment.hidden = !whatsapp || permissionBlocked || windowBlocked;
+      // Keep Payment in the overflow menu when the reply window is closed so the menu is not empty.
+      payment.hidden = !whatsapp || permissionBlocked;
       payment.disabled = !whatsapp || permissionBlocked || windowBlocked;
       payment.title = permissionBlocked
         ? "You cannot reply in this conversation"
