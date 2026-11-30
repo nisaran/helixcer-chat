@@ -8416,6 +8416,10 @@ function paymentRequestMessageView(payload) {
     ? Math.floor(Number(value.totalValue))
     : (Math.floor(amountValue) * quantity) + taxValue;
   if (!configurationName || !referenceId || !Number.isFinite(amountValue) || amountValue <= 0) return null;
+  const itemName = providerText(value.itemName, 60) || 'Service Charge';
+  const amountLabel = formatCurrencyPreview(totalValue, currency);
+  const bodyText = providerMultilineText(value.bodyText, 1024)
+    || `Please pay ${amountLabel} for ${itemName}.`;
   return {
     configurationName,
     referenceId,
@@ -8423,8 +8427,9 @@ function paymentRequestMessageView(payload) {
     quantity,
     taxValue,
     totalValue,
-    amountLabel: formatCurrencyPreview(totalValue, currency),
-    itemName: providerText(value.itemName, 60) || 'Service Charge',
+    amountLabel,
+    itemName,
+    bodyText,
     providerType: providerText(value.providerType, 40),
     currency
   };
