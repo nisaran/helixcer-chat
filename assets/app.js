@@ -4160,6 +4160,38 @@
     };
   }
 
+  function normalizePaymentRequest(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const referenceId = String(raw.referenceId || "").trim().slice(0, 35);
+    const amountValue = Number(raw.amountValue);
+    if (!referenceId || !Number.isFinite(amountValue) || amountValue <= 0) return null;
+    const quantity = Math.max(1, Math.floor(Number(raw.quantity) || 1));
+    const taxValue = Math.max(0, Math.floor(Number(raw.taxValue) || 0));
+    const currency = String(raw.currency || "INR").trim().slice(0, 8) || "INR";
+    const totalRaw = Number(raw.totalValue);
+    const totalValue = Number.isFinite(totalRaw)
+      ? Math.floor(totalRaw)
+      : (Math.floor(amountValue) * quantity) + taxValue;
+    const itemName = String(raw.itemName || "Service Charge").trim().slice(0, 60) || "Service Charge";
+    const amountLabel = String(raw.amountLabel || "").trim()
+      || formatPaymentCurrency(totalValue / 100, currency);
+    const bodyText = String(raw.bodyText || "").trim().slice(0, 1024)
+      || `Please pay ${amountLabel} for ${itemName}.`;
+    return {
+      configurationName: String(raw.configurationName || "").trim().slice(0, 60),
+      referenceId,
+      amountValue: Math.floor(amountValue),
+      quantity,
+      taxValue,
+      totalValue,
+      amountLabel,
+      itemName,
+      bodyText,
+      providerType: String(raw.providerType || "").trim().slice(0, 40),
+      currency,
+    };
+  }
+
   function normalizeMessage(raw) {
     const replySource = raw?.reply && typeof raw.reply === "object" ? raw.reply : null;
     const templateSource = raw?.template && typeof raw.template === "object" ? raw.template : null;
@@ -4195,6 +4227,7 @@
         ? "internal"
         : "inbound";
     const eventSource = raw.event && typeof raw.event === "object" ? raw.event : null;
+    const paymentRequest = normalizePaymentRequest(raw?.paymentRequest);
     return {
       ...raw,
       messageId: String(raw.messageId || raw.id || `message-${Date.now()}-${Math.random().toString(36).slice(2)}`),
@@ -4213,6 +4246,7 @@
       error: String(raw.error || ""),
       statusHistory: normalizeMessageStatusHistory(raw.statusHistory || raw.delivery || null),
       template,
+      paymentRequest,
       reply,
       event: direction === "internal" ? {
         type: String(eventSource?.type || eventSource?.event || raw.messageType || "event"),
@@ -5749,6 +5783,57 @@
     return actions.childElementCount ? actions : null;
   }
 
+  function renderPaymentRequestCard(message) {
+    if (String(message?.messageType || "").toLocaleLowerCase() !== "payment_request") return null;
+    const payment = normalizePaymentRequest(message?.paymentRequest);
+    if (!payment) return null;
+    const card = element("div", "message-payment-card");
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", `Payment request ${payment.amountLabel}`);
+
+    card.append(element("div", "message-payment-order", `ORDER #${payment.referenceId}`));
+
+    const summary = element("div", "message-payment-summary");
+    const item = element("div", "message-payment-item");
+    item.append(element("div", "message-payment-item-name", payment.itemName));
+    item.append(element("div", "message-payment-item-qty", `Quantity ${payment.quantity}`));
+    summary.append(item);
+    const total = element("div", "message-payment-total");
+    total.append(element("span", "", "Total"));
+    total.append(element("strong", "", payment.amountLabel));
+    summary.append(total);
+    card.append(summary);
+
+    const bodyRow = element("div", "message-payment-body-row");
+    bodyRow.append(element("p", "message-payment-body", payment.bodyText));
+    const date = new Date(message.timestamp);
+    if (!Number.isNaN(date.getTime())) {
+      const hour = date.getHours() % 12 || 12;
+      const minute = String(date.getMinutes()).padStart(2, "0");
+      const period = date.getHours() < 12 ? "am" : "pm";
+      const time = document.createElement("time");
+      time.className = "message-payment-time";
+      time.dateTime = String(message.timestamp || "");
+      time.textContent = `${hour}:${minute} ${period}`;
+      bodyRow.append(time);
+    }
+    card.append(bodyRow);
+    return card;
+  }
+
+  function renderPaymentRequestActions() {
+    const actions = element("div", "message-payment-actions");
+    actions.setAttribute("role", "group");
+    actions.setAttribute("aria-label", "Payment actions");
+    ["Review and pay", "Pay now"].forEach((label) => {
+      const action = element("span", "message-payment-action", label);
+      action.setAttribute("role", "button");
+      action.setAttribute("aria-disabled", "true");
+      actions.append(action);
+    });
+    return actions;
+  }
+
   function messagePlainText(message, conversation) {
     const presentation = templateMessagePresentation(message, messageDisplayText(message));
     const labels = presentation.buttons.map((button) => String(button?.text || button?.label || "").trim()).filter(Boolean);
@@ -5875,13 +5960,24 @@
     if (quoted) bubble.append(quoted);
     const attachment = renderMessageAttachment(message);
     if (attachment) bubble.append(attachment);
-    const visibleText = message.attachment
-      ? String(message.attachment.caption || (!/^\[[^\]]+\]$/.test(message.text || "") ? message.text || "" : ""))
-      : messageDisplayText(message);
-    const presentation = templateMessagePresentation(message, stripOutboundSenderAttribution(visibleText, outboundSender));
+    const paymentCard = renderPaymentRequestCard(message);
+    const paymentActions = paymentCard ? renderPaymentRequestActions() : null;
+    let templateActions = null;
     const route = messageRoute(message, conversation) || defaultConversationRoute(conversation);
-    if (presentation.text) bubble.append(appendChannelFormattedText(element("p", "message-text"), presentation.text, route || conversation));
-    const templateActions = renderTemplateMessageActions(presentation.buttons);
+    if (paymentCard) {
+      bubble.classList.add("is-payment-request");
+      bubble.append(paymentCard);
+      if (paymentActions) bubble.append(paymentActions);
+    } else {
+      const visibleText = message.attachment
+        ? String(message.attachment.caption || (!/^\[[^\]]+\]$/.test(message.text || "") ? message.text || "" : ""))
+        : messageDisplayText(message);
+      const presentation = templateMessagePresentation(message, stripOutboundSenderAttribution(visibleText, outboundSender));
+      if (presentation.text) {
+        bubble.append(appendChannelFormattedText(element("p", "message-text"), presentation.text, route || conversation));
+      }
+      templateActions = renderTemplateMessageActions(presentation.buttons);
+    }
     const foot = element("div", "message-foot");
     const statusCluster = message.direction === "outbound" ? createOutboundStatusCluster(message) : null;
     foot.append(createMessageFootMain(route, message.timestamp, outboundSender, statusCluster));

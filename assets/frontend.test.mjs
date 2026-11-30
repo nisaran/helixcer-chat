@@ -476,6 +476,21 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /return sources\.get\(name\) \|\| ""/);
   assert.match(app, /refreshButton\.dataset\.action = "reload-templates"/);
   assert.match(app, /Payment requests need an open WhatsApp reply window/);
+  assert.match(app, /function normalizePaymentRequest/);
+  assert.match(app, /function renderPaymentRequestCard/);
+  assert.match(app, /function renderPaymentRequestActions/);
+  assert.match(app, /bubble\.classList\.add\("is-payment-request"\)/);
+  assert.match(app, /ORDER #\$\{payment\.referenceId\}/);
+  assert.match(app, /Quantity \$\{payment\.quantity\}/);
+  assert.match(app, /"Review and pay"/);
+  assert.match(app, /"Pay now"/);
+  assert.match(styles, /\.message-bubble\.is-payment-request\s*\{/);
+  assert.match(styles, /\.message-payment-card\s*\{/);
+  assert.match(styles, /\.message-payment-order\s*\{/);
+  assert.match(styles, /\.message-payment-summary\s*\{/);
+  assert.match(styles, /\.message-payment-total\s*\{/);
+  assert.match(styles, /\.message-payment-action\s*\{/);
+  assert.match(styles, /\.message-payment-action[^}]*color:\s*#027a5e/);
 });
 
 test("chat renders WhatsApp formatting and template actions without unsafe HTML", () => {
