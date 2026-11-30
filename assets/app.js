@@ -5808,17 +5808,6 @@
 
     const bodyRow = element("div", "message-payment-body-row");
     bodyRow.append(element("p", "message-payment-body", payment.bodyText));
-    const date = new Date(message.timestamp);
-    if (!Number.isNaN(date.getTime())) {
-      const hour = date.getHours() % 12 || 12;
-      const minute = String(date.getMinutes()).padStart(2, "0");
-      const period = date.getHours() < 12 ? "am" : "pm";
-      const time = document.createElement("time");
-      time.className = "message-payment-time";
-      time.dateTime = String(message.timestamp || "");
-      time.textContent = `${hour}:${minute} ${period}`;
-      bodyRow.append(time);
-    }
     card.append(bodyRow);
     return card;
   }
@@ -6040,6 +6029,8 @@
       }
       templateActions = renderTemplateMessageActions(presentation.buttons);
     }
+    if (templateActions) bubble.append(templateActions);
+    if (paymentActions) bubble.append(paymentActions);
     const foot = element("div", "message-foot");
     const statusCluster = message.direction === "outbound" ? createOutboundStatusCluster(message) : null;
     foot.append(createMessageFootMain(route, message.timestamp, outboundSender, statusCluster));
@@ -6048,9 +6039,6 @@
     if (errorText && ["failed", "error"].includes(String(message.status || "").toLocaleLowerCase())) {
       bubble.append(element("p", "message-error", errorText));
     }
-    if (templateActions) bubble.append(templateActions);
-    // Keep payment CTAs at the bottom of the bubble (WhatsApp order) and above any overlays.
-    if (paymentActions) bubble.append(paymentActions);
     stack.append(bubble);
     row.append(stack);
     if (canReplyToMessage(conversation, message)) {
