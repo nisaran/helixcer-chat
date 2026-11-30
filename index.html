@@ -2008,6 +2008,26 @@
     </form>
   </dialog>
 
+  <dialog class="modal viewport-fit-modal" id="paymentRequestViewDialog" aria-labelledby="paymentRequestViewTitle">
+    <div class="modal-card payment-request-view-card">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">WhatsApp payment</p>
+          <h2 id="paymentRequestViewTitle">Payment request</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-payment-request-view" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy" id="paymentRequestViewCopy">Customers complete this payment in WhatsApp. Use the details below to track or follow up.</p>
+      <dl class="payment-request-view-grid" id="paymentRequestViewDetails"></dl>
+      <p class="field-help" id="paymentRequestViewHelp" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-payment-request-view">Close</button>
+        <button class="secondary-button" type="button" id="paymentRequestViewWhatsApp" data-action="open-payment-request-whatsapp" hidden>Open WhatsApp</button>
+        <button class="primary-button" type="button" id="paymentRequestViewCopyOrder" data-action="copy-payment-request-order">Copy order ID</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="modal viewport-fit-modal" id="paymentDialog" aria-labelledby="paymentDialogTitle">
     <form class="modal-card" id="paymentForm" autocomplete="off">
       <div class="modal-head">

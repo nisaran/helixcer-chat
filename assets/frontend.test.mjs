@@ -479,11 +479,17 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /function normalizePaymentRequest/);
   assert.match(app, /function renderPaymentRequestCard/);
   assert.match(app, /function renderPaymentRequestActions/);
+  assert.match(app, /function openPaymentRequestReview/);
   assert.match(app, /bubble\.classList\.add\("is-payment-request"\)/);
   assert.match(app, /ORDER #\$\{payment\.referenceId\}/);
   assert.match(app, /Quantity \$\{payment\.quantity\}/);
-  assert.match(app, /"Review and pay"/);
-  assert.match(app, /"Pay now"/);
+  assert.match(app, /label: "Review and pay"/);
+  assert.match(app, /label: "Pay now"/);
+  assert.match(app, /dataset\.action = "review-payment-request"/);
+  assert.match(app, /"copy-payment-request-order"/);
+  assert.match(app, /"open-payment-request-whatsapp"/);
+  assert.match(html, /id="paymentRequestViewDialog"/);
+  assert.match(html, /id="paymentRequestViewCopyOrder"/);
   assert.match(styles, /\.message-bubble\.is-payment-request\s*\{/);
   assert.match(styles, /\.message-payment-card\s*\{/);
   assert.match(styles, /\.message-payment-order\s*\{/);
@@ -491,6 +497,8 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(styles, /\.message-payment-total\s*\{/);
   assert.match(styles, /\.message-payment-action\s*\{/);
   assert.match(styles, /\.message-payment-action[^}]*color:\s*#027a5e/);
+  assert.match(styles, /button\.message-payment-action\.is-action/);
+  assert.match(styles, /\.payment-request-view-grid\s*\{/);
 });
 
 test("chat renders WhatsApp formatting and template actions without unsafe HTML", () => {

@@ -1038,16 +1038,53 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   min-height: 40px;
   padding: 8px 12px;
   color: #027a5e;
   text-align: center;
+  font: inherit;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
   cursor: default;
 }
+button.message-payment-action.is-action { cursor: pointer; }
+button.message-payment-action.is-action:hover,
+button.message-payment-action.is-action:focus-visible {
+  background: rgba(2, 122, 94, .06);
+  outline: none;
+}
 .message-payment-action + .message-payment-action { border-top: 1px solid #e9edef; }
+.payment-request-view-card { max-width: 460px; }
+.payment-request-view-grid {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+}
+.payment-request-view-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.payment-request-view-row dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.payment-request-view-row dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .message-foot { display: block; min-width: 65px; margin-top: 5px; color: var(--chat-meta); font-size: 10px; }
 .message-foot-main { display: grid; justify-items: stretch; gap: 2px; width: 100%; min-width: 0; }
 .message-foot-status { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; margin-left: auto; flex: 0 0 auto; }

@@ -66,6 +66,7 @@
     paymentChannelSettingsError: "",
     paymentChannelConfigurations: [],
     paymentChannelConfigurationsChannelId: "",
+    paymentRequestView: null,
     whatsappTemplates: [],
     whatsappTemplateErrors: [],
     whatsappTemplateTruncatedChannels: [],
@@ -5821,17 +5822,118 @@
     return card;
   }
 
-  function renderPaymentRequestActions() {
+  function renderPaymentRequestActions(message) {
     const actions = element("div", "message-payment-actions");
     actions.setAttribute("role", "group");
     actions.setAttribute("aria-label", "Payment actions");
-    ["Review and pay", "Pay now"].forEach((label) => {
-      const action = element("span", "message-payment-action", label);
-      action.setAttribute("role", "button");
-      action.setAttribute("aria-disabled", "true");
+    const messageId = String(message?.messageId || "").trim();
+    [
+      { label: "Review and pay", intent: "review" },
+      { label: "Pay now", intent: "pay" },
+    ].forEach(({ label, intent }) => {
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "message-payment-action is-action";
+      action.textContent = label;
+      action.dataset.action = "review-payment-request";
+      action.dataset.paymentIntent = intent;
+      if (messageId) action.dataset.messageId = messageId;
+      action.title = intent === "pay"
+        ? "Open payment details. Customers pay in WhatsApp."
+        : "Review this payment request";
+      action.setAttribute("aria-label", label);
       actions.append(action);
     });
     return actions;
+  }
+
+  function paymentRequestWhatsAppUrl(message, conversation = selectedConversation()) {
+    const route = messageRoute(message, conversation) || defaultConversationRoute(conversation) || {};
+    const profileId = String(
+      message?.channelProfileId
+      || route.channelProfileId
+      || conversation?.channelProfileId
+      || ""
+    ).replace(/\D/g, "");
+    return profileId ? `https://wa.me/${profileId}` : "";
+  }
+
+  function openPaymentRequestReview(messageId, intent = "review") {
+    const conversation = selectedConversation();
+    const message = selectedMessageById(String(messageId || "").trim());
+    const payment = normalizePaymentRequest(message?.paymentRequest);
+    const dialog = $("paymentRequestViewDialog");
+    if (!dialog || !payment) {
+      showToast("Payment details unavailable", "Reload the chat and try again.", true);
+      return;
+    }
+    state.paymentRequestView = {
+      messageId: String(message.messageId || ""),
+      referenceId: payment.referenceId,
+      whatsappUrl: paymentRequestWhatsAppUrl(message, conversation),
+      intent: intent === "pay" ? "pay" : "review",
+    };
+    const title = $("paymentRequestViewTitle");
+    if (title) title.textContent = intent === "pay" ? "Pay now" : "Review and pay";
+    const copy = $("paymentRequestViewCopy");
+    if (copy) {
+      copy.textContent = intent === "pay"
+        ? "Customers tap Pay now in WhatsApp to complete UPI or gateway checkout. Copy the order ID or open their WhatsApp chat to follow up."
+        : "Review the order details below. Customers complete payment with Review and pay / Pay now inside WhatsApp.";
+    }
+    const details = $("paymentRequestViewDetails");
+    if (details) {
+      details.replaceChildren();
+      [
+        ["Order ID", payment.referenceId],
+        ["Item", payment.itemName],
+        ["Quantity", String(payment.quantity)],
+        ["Total", payment.amountLabel],
+        ["Currency", payment.currency],
+        ["Configuration", payment.configurationName || "—"],
+        ["Message", payment.bodyText || "—"],
+      ].forEach(([label, value]) => {
+        const row = element("div", "payment-request-view-row");
+        row.append(element("dt", "", label));
+        row.append(element("dd", "", value));
+        details.append(row);
+      });
+    }
+    const help = $("paymentRequestViewHelp");
+    if (help) help.textContent = "";
+    const whatsappButton = $("paymentRequestViewWhatsApp");
+    if (whatsappButton) {
+      const url = state.paymentRequestView.whatsappUrl;
+      whatsappButton.hidden = !url;
+      whatsappButton.disabled = !url;
+    }
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
+
+  async function copyPaymentRequestOrderId() {
+    const value = String(state.paymentRequestView?.referenceId || "").trim();
+    if (!value) {
+      showToast("Order ID unavailable", "Reload the chat and try again.", true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast("Order ID copied", value);
+      const help = $("paymentRequestViewHelp");
+      if (help) help.textContent = `Copied ${value}`;
+    } catch {
+      showToast("Copy was blocked", "Select the order ID and copy it manually.", true);
+    }
+  }
+
+  function openPaymentRequestWhatsApp() {
+    const url = String(state.paymentRequestView?.whatsappUrl || "").trim();
+    if (!url) {
+      showToast("WhatsApp chat unavailable", "This conversation has no WhatsApp number to open.", true);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   function messagePlainText(message, conversation) {
@@ -5961,7 +6063,7 @@
     const attachment = renderMessageAttachment(message);
     if (attachment) bubble.append(attachment);
     const paymentCard = renderPaymentRequestCard(message);
-    const paymentActions = paymentCard ? renderPaymentRequestActions() : null;
+    const paymentActions = paymentCard ? renderPaymentRequestActions(message) : null;
     let templateActions = null;
     const route = messageRoute(message, conversation) || defaultConversationRoute(conversation);
     if (paymentCard) {
@@ -20498,6 +20600,13 @@
           "close-template": closeTemplateDialog,
           "open-payment": openPaymentDialog,
           "close-payment": closePaymentDialog,
+          "review-payment-request": () => openPaymentRequestReview(
+            actionButton.dataset.messageId,
+            actionButton.dataset.paymentIntent
+          ),
+          "close-payment-request-view": () => $("paymentRequestViewDialog")?.close(),
+          "copy-payment-request-order": () => { copyPaymentRequestOrderId().catch(() => {}); },
+          "open-payment-request-whatsapp": openPaymentRequestWhatsApp,
           "reload-payment-configs": () => state.paymentConversationId
             && loadConversationPaymentConfigurations(state.paymentConversationId),
           "open-note": openNoteDialog,
