@@ -488,12 +488,14 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /dataset\.action = "review-payment-request"/);
   assert.match(app, /action\.addEventListener\("click"/);
   assert.match(app, /openPaymentRequestReview\(messageId, intent\)/);
-  assert.match(app, /"copy-payment-request-order"/);
-  assert.match(app, /"open-payment-request-whatsapp"/);
+  assert.match(app, /"close-payment-request-view"/);
+  assert.doesNotMatch(app, /"copy-payment-request-order"/);
+  assert.doesNotMatch(app, /"open-payment-request-whatsapp"/);
   assert.match(app, /\.message-payment-actions,\.message-template-actions/);
   assert.match(app, /Delay setPointerCapture until a horizontal swipe is confirmed/);
   assert.match(html, /id="paymentRequestViewDialog"/);
-  assert.match(html, /id="paymentRequestViewCopyOrder"/);
+  assert.match(html, /data-action="close-payment-request-view">Close</);
+  assert.doesNotMatch(html, /id="paymentRequestViewCopyOrder"|id="paymentRequestViewWhatsApp"/);
   assert.match(styles, /\.message-bubble\.is-payment-request\s*\{/);
   assert.match(styles, /\.message-payment-card\s*\{/);
   assert.match(styles, /\.message-payment-order\s*\{/);

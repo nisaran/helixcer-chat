@@ -5853,19 +5853,7 @@
     return actions;
   }
 
-  function paymentRequestWhatsAppUrl(message, conversation = selectedConversation()) {
-    const route = messageRoute(message, conversation) || defaultConversationRoute(conversation) || {};
-    const profileId = String(
-      message?.channelProfileId
-      || route.channelProfileId
-      || conversation?.channelProfileId
-      || ""
-    ).replace(/\D/g, "");
-    return profileId ? `https://wa.me/${profileId}` : "";
-  }
-
   function openPaymentRequestReview(messageId, intent = "review") {
-    const conversation = selectedConversation();
     const message = selectedMessageById(String(messageId || "").trim());
     const payment = normalizePaymentRequest(message?.paymentRequest);
     const dialog = $("paymentRequestViewDialog");
@@ -5876,7 +5864,6 @@
     state.paymentRequestView = {
       messageId: String(message.messageId || ""),
       referenceId: payment.referenceId,
-      whatsappUrl: paymentRequestWhatsAppUrl(message, conversation),
       intent: intent === "pay" ? "pay" : "review",
     };
     const title = $("paymentRequestViewTitle");
@@ -5884,7 +5871,7 @@
     const copy = $("paymentRequestViewCopy");
     if (copy) {
       copy.textContent = intent === "pay"
-        ? "Customers tap Pay now in WhatsApp to complete UPI or gateway checkout. Copy the order ID or open their WhatsApp chat to follow up."
+        ? "Customers tap Pay now in WhatsApp to complete UPI or gateway checkout."
         : "Review the order details below. Customers complete payment with Review and pay / Pay now inside WhatsApp.";
     }
     const details = $("paymentRequestViewDetails");
@@ -5905,41 +5892,8 @@
         details.append(row);
       });
     }
-    const help = $("paymentRequestViewHelp");
-    if (help) help.textContent = "";
-    const whatsappButton = $("paymentRequestViewWhatsApp");
-    if (whatsappButton) {
-      const url = state.paymentRequestView.whatsappUrl;
-      whatsappButton.hidden = !url;
-      whatsappButton.disabled = !url;
-    }
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
-  }
-
-  async function copyPaymentRequestOrderId() {
-    const value = String(state.paymentRequestView?.referenceId || "").trim();
-    if (!value) {
-      showToast("Order ID unavailable", "Reload the chat and try again.", true);
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(value);
-      showToast("Order ID copied", value);
-      const help = $("paymentRequestViewHelp");
-      if (help) help.textContent = `Copied ${value}`;
-    } catch {
-      showToast("Copy was blocked", "Select the order ID and copy it manually.", true);
-    }
-  }
-
-  function openPaymentRequestWhatsApp() {
-    const url = String(state.paymentRequestView?.whatsappUrl || "").trim();
-    if (!url) {
-      showToast("WhatsApp chat unavailable", "This conversation has no WhatsApp number to open.", true);
-      return;
-    }
-    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   function messagePlainText(message, conversation) {
@@ -20612,8 +20566,6 @@
             actionButton.dataset.paymentIntent
           ),
           "close-payment-request-view": () => $("paymentRequestViewDialog")?.close(),
-          "copy-payment-request-order": () => { copyPaymentRequestOrderId().catch(() => {}); },
-          "open-payment-request-whatsapp": openPaymentRequestWhatsApp,
           "reload-payment-configs": () => state.paymentConversationId
             && loadConversationPaymentConfigurations(state.paymentConversationId),
           "open-note": openNoteDialog,
