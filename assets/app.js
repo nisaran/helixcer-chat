@@ -5842,6 +5842,12 @@
         ? "Open payment details. Customers pay in WhatsApp."
         : "Review this payment request";
       action.setAttribute("aria-label", label);
+      // Bind directly so mobile reply-swipe / pointer-capture cannot swallow the tap.
+      action.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openPaymentRequestReview(messageId, intent);
+      });
       actions.append(action);
     });
     return actions;
@@ -6069,7 +6075,6 @@
     if (paymentCard) {
       bubble.classList.add("is-payment-request");
       bubble.append(paymentCard);
-      if (paymentActions) bubble.append(paymentActions);
     } else {
       const visibleText = message.attachment
         ? String(message.attachment.caption || (!/^\[[^\]]+\]$/.test(message.text || "") ? message.text || "" : ""))
@@ -6089,6 +6094,8 @@
       bubble.append(element("p", "message-error", errorText));
     }
     if (templateActions) bubble.append(templateActions);
+    // Keep payment CTAs at the bottom of the bubble (WhatsApp order) and above any overlays.
+    if (paymentActions) bubble.append(paymentActions);
     stack.append(bubble);
     row.append(stack);
     if (canReplyToMessage(conversation, message)) {
@@ -20735,9 +20742,19 @@
     });
     messageThread.addEventListener("pointerdown", (event) => {
       const row = event.target.closest(".message-row[data-replyable='true']");
-      if (!row || event.button > 0 || event.target.closest("button,a,input,video,audio")) return;
-      replySwipe = { row, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, offset: 0, horizontal: false };
-      row.setPointerCapture?.(event.pointerId);
+      // Ignore interactive controls so mobile taps (payment CTAs, links, inputs) stay clickable.
+      if (!row || event.button > 0 || event.target.closest("button,a,input,textarea,select,video,audio,label,.message-payment-actions,.message-template-actions")) return;
+      replySwipe = {
+        row,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        offset: 0,
+        horizontal: false,
+        captured: false,
+      };
+      // Delay setPointerCapture until a horizontal swipe is confirmed; capturing on
+      // pointerdown swallows taps on mobile webviews even near child buttons.
     });
     messageThread.addEventListener("pointermove", (event) => {
       if (!replySwipe || replySwipe.pointerId !== event.pointerId) return;
@@ -20748,18 +20765,27 @@
         replySwipe = null;
         return;
       }
-      replySwipe.horizontal = true;
+      if (!replySwipe.horizontal) {
+        replySwipe.horizontal = true;
+        if (!replySwipe.captured) {
+          replySwipe.row.setPointerCapture?.(event.pointerId);
+          replySwipe.captured = true;
+        }
+      }
       replySwipe.offset = Math.max(0, Math.min(72, dx));
       replySwipe.row.style.setProperty("--reply-swipe", `${replySwipe.offset}px`);
       replySwipe.row.classList.toggle("is-swipe-ready", replySwipe.offset >= 52);
     });
     const finishReplySwipe = (event) => {
       if (!replySwipe || (event.pointerId !== undefined && replySwipe.pointerId !== event.pointerId)) return;
-      const { row, offset } = replySwipe;
+      const { row, offset, horizontal, captured, pointerId } = replySwipe;
+      if (captured) {
+        try { row.releasePointerCapture?.(pointerId); } catch { /* already released */ }
+      }
       row.style.removeProperty("--reply-swipe");
       row.classList.remove("is-swipe-ready");
       replySwipe = null;
-      if (offset >= 52) startReplyToMessage(row.dataset.messageId);
+      if (horizontal && offset >= 52) startReplyToMessage(row.dataset.messageId);
     };
     messageThread.addEventListener("pointerup", finishReplySwipe);
     messageThread.addEventListener("pointercancel", finishReplySwipe);
