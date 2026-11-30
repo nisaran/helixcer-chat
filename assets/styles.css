@@ -986,8 +986,11 @@ a.message-template-action.is-link:focus-visible { background: rgba(109,59,234,.0
   color: #111b21;
 }
 .message-row.is-outbound .message-bubble.is-payment-request {
-  border-color: #e4e6e4;
-  background: #fff;
+  border-color: transparent;
+  background: var(--chat-outgoing);
+}
+.message-row.is-outbound .message-bubble.is-payment-request .message-payment-summary {
+  background: rgba(255, 255, 255, .45);
 }
 .message-payment-card { display: grid; gap: 0; padding: 12px 14px 10px; }
 .message-payment-order {
@@ -3852,7 +3855,9 @@ html.vv-keyboard-open .viewport-fit-modal {
     gap: 6px;
     padding: 6px 8px;
   }
-  .chat-contact-card { flex: 1 1 auto; min-width: 0; gap: 8px; padding-inline: 0; }
+  .chat-header { padding-left: 2px; gap: 2px; }
+  .mobile-back { width: 28px; height: 28px; }
+  .chat-contact-card { flex: 1 1 auto; min-width: 0; gap: 6px; padding-inline: 0; }
   .chat-header .contact-avatar { width: 36px; height: 36px; flex-basis: 36px; border-radius: 50%; font-size: 13px; }
   .chat-actions {
     flex: 0 0 auto;
