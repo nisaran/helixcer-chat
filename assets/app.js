@@ -14012,32 +14012,24 @@
     });
   }
 
-  function watchNotificationPermissionGrant() {
-    if (state.notificationGrantWatch || state.pushPaused || !state.notificationsEnabled) return;
-    state.notificationGrantWatch = true;
-    const finish = () => {
-      if (state.notificationGrantFinishing || state.pushPaused || !state.notificationsEnabled || state.pushSubscriptionReady) return;
-      state.notificationGrantFinishing = true;
-      subscribeBrowserPush().then(() => {
-        if (!state.pushSubscriptionReady || state.notificationGrantAnnounced) return;
-        state.notificationGrantAnnounced = true;
-        showToast("Background notifications enabled", "This device can receive alerts even when Helixcer Chat is closed.");
-      }).catch(() => {}).finally(() => {
-        state.notificationGrantFinishing = false;
-        renderNotificationSetting();
-      });
-    };
+  function armNotificationRecheck() {
+    const key = "helixcer-notification-recheck";
+    try { sessionStorage.setItem(key, "1"); } catch { /* Private mode can block session storage. */ }
+    if (state.notificationRecheckArmed) return;
+    state.notificationRecheckArmed = true;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") finish();
+      if (document.visibilityState !== "visible") return;
+      let pending = false;
+      try { pending = sessionStorage.getItem(key) === "1"; } catch { pending = false; }
+      if (!pending) return;
+      try { sessionStorage.removeItem(key); } catch { /* Ignore storage failures. */ }
+      if (readNotificationPermission() === "granted") {
+        prepareBrowserPush().catch(() => {});
+        return;
+      }
+      // Android Chrome keeps the old "denied" value until the page loads again.
+      location.reload();
     });
-    window.addEventListener("focus", finish);
-    const permissionsApi = typeof navigator === "undefined" ? null : navigator.permissions;
-    permissionsApi?.query?.({ name: "notifications" }).then((status) => {
-      status.addEventListener("change", () => {
-        if (status.state === "granted") finish();
-      });
-      if (status.state === "granted") finish();
-    }).catch(() => {});
   }
 
   function waitForNotificationDecision(timeoutMs = 8000) {
@@ -14130,7 +14122,7 @@
     }
     if (state.notificationsEnabled && !state.pushSubscriptionReady) {
       status.textContent = permission === "denied"
-        ? `Notifications are not enabled yet because Chrome blocked permission. ${androidPermissionHelp()}`
+        ? `Chrome will not ask again until Notifications are allowed for this site. ${androidPermissionHelp()} Then return to this page.`
         : "Notifications are not enabled yet. Allow Chrome's permission request, or allow Notifications in the site-controls icon beside the address bar.";
       return;
     }
@@ -14163,6 +14155,18 @@
     // Subscribe inside the tap. Android Chrome treats pushManager.subscribe as the permission prompt
     // and drops Allow when Notification.requestPermission runs after an await.
     const initialPermission = typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
+    if (initialPermission === "denied") {
+      // Chrome will not show Allow again. Another subscribe() call keeps the site blocked.
+      state.notificationsEnabled = true;
+      localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
+      state.pushSubscriptionReady = false;
+      state.pushActionPending = false;
+      armNotificationRecheck();
+      renderNotificationSetting();
+      showToast("Allow notifications in Chrome", `${androidPermissionHelp()} Come back to this page after allowing them.`, true);
+      toggle.blur();
+      return;
+    }
     const registrationReady = state.serviceWorkerRegistration;
     const pushConfig = state.pushConfig;
     let directSubscribe = null;
@@ -14215,9 +14219,9 @@
       state.pushActionPending = false;
       const blocked = error?.name === "NotAllowedError" || (typeof Notification !== "undefined" && Notification.permission === "denied");
       if (blocked && initialPermission !== "granted") {
-        watchNotificationPermissionGrant();
+        armNotificationRecheck();
         renderNotificationSetting();
-        showToast("Chrome permission is still needed", androidPermissionHelp(), true);
+        showToast("Allow notifications in Chrome", `${androidPermissionHelp()} Come back to this page after allowing them.`, true);
         toggle.blur();
         return;
       }
@@ -14263,12 +14267,7 @@
         return;
       }
       if (Notification.permission !== "granted") {
-        try {
-          await subscribeBrowserPush();
-          window.clearTimeout(state.pushRetryTimer);
-        } catch {
-          watchNotificationPermissionGrant();
-        }
+        state.pushSubscriptionReady = false;
         renderNotificationSetting();
         return;
       }
