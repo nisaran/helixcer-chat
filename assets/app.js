@@ -5383,6 +5383,7 @@
     $("chatPresence").textContent = `Active ${relativeTime(conversation.lastMessageAt)}`;
     $("conversationStatus").value = conversation.status;
     populateAssigneeSelect(conversation);
+    syncChatHeaderPills();
 
     $("detailsAvatar").textContent = initials(conversation.subject);
     $("detailsName").textContent = conversation.subject;
@@ -11762,6 +11763,21 @@
     }
     select.value = assignedTo;
     select.disabled = !conversation || !hasPermission("chats.assign");
+    syncChatHeaderPills();
+  }
+
+  function syncChatHeaderPills() {
+    const assignee = $("conversationAssignee");
+    const status = $("conversationStatus");
+    const assigneeLabel = $("assigneePillLabel");
+    const statusLabel = $("statusPillLabel");
+    if (assigneeLabel && assignee) {
+      const name = assignee.selectedOptions?.[0]?.textContent || "";
+      assigneeLabel.textContent = !name || name === "Unassigned" ? "—" : initials(name);
+    }
+    if (statusLabel && status) {
+      statusLabel.textContent = String(status.value || "open").charAt(0).toUpperCase();
+    }
   }
 
   function isAssignedToCurrentUser(conversation) {
@@ -21324,6 +21340,7 @@
       if (!conversation) return;
       const previous = conversation.status;
       const next = event.target.value;
+      syncChatHeaderPills();
       if (conversationStatusLeaveTimer) {
         clearTimeout(conversationStatusLeaveTimer);
         conversationStatusLeaveTimer = 0;
@@ -21373,6 +21390,7 @@
     });
 
     $("conversationAssignee").addEventListener("change", async (event) => {
+      syncChatHeaderPills();
       const conversation = selectedConversation();
       if (!conversation) return;
       const previous = conversation.assignedTo;
