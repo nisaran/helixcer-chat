@@ -1259,6 +1259,8 @@ button.message-payment-action.is-action:active {
 @keyframes type-dot { to { transform: translateY(-3px); opacity: .5; } }
 
 .composer {
+  position: relative;
+  z-index: 4;
   flex: 0 0 auto;
   background: rgba(247,248,252,.96);
   padding: 4px clamp(14px, 2.5vw, 30px) max(8px, env(safe-area-inset-bottom));
@@ -1365,7 +1367,7 @@ button.message-payment-action.is-action:active {
 .template-button:disabled {
   opacity: .42;
 }
-.composer-more-wrap { position: relative; flex: 0 0 auto; }
+.composer-more-wrap { position: relative; z-index: 6; flex: 0 0 auto; }
 .composer-more-button svg { width: 18px; height: 18px; }
 .composer-more-menu {
   position: absolute;

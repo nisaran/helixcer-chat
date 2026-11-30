@@ -797,8 +797,11 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*><path d="m7 14 5-5 5 5"\/><\/svg>/);
   assert.doesNotMatch(html, /id="composerMoreButton"[^>]*>\s*<svg[^>]*>[^<]*<circle/);
   assert.match(styles, /\.composer-icon\s*\{[^}]*width:\s*31px;[^}]*height:\s*31px/);
+  assert.match(styles, /\.composer\s*\{[^}]*z-index:\s*4/);
+  assert.match(styles, /\.composer-more-wrap\s*\{[^}]*z-index:\s*6/);
   assert.match(styles, /\.composer-more-menu\s*\{/);
   assert.match(styles, /\.composer-more-item-icon\.payment-icon\s*\{/);
+  assert.match(app, /payment\.hidden = !whatsapp \|\| permissionBlocked;/);
   assert.match(app, /function toggleComposerMoreMenu/);
   assert.match(app, /"toggle-composer-more": \(\) => toggleComposerMoreMenu\(\)/);
   assert.match(styles, /\.composer-route-button\s*\{[^}]*height:\s*34px/);
@@ -874,7 +877,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261130-button-arial/);
+  assert.match(html, /app\.js\?v=20261130-overflow-menu/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1281,8 +1284,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261130-button-arial/);
-  assert.match(html, /assets\/styles\.css\?v=20261130-button-arial/);
+  assert.match(html, /assets\/app\.js\?v=20261130-overflow-menu/);
+  assert.match(html, /assets\/styles\.css\?v=20261130-overflow-menu/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
