@@ -874,7 +874,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261130-chat-height/);
+  assert.match(html, /app\.js\?v=20261130-composer-line/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1281,8 +1281,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261130-chat-height/);
-  assert.match(html, /assets\/styles\.css\?v=20261130-chat-height/);
+  assert.match(html, /assets\/app\.js\?v=20261130-composer-line/);
+  assert.match(html, /assets\/styles\.css\?v=20261130-composer-line/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
@@ -1383,7 +1383,8 @@ test("mobile inbox and contacts keep key controls visible without wide table ove
   assert.match(mobileStyles, /\.contact-table thead\s*\{\s*display:\s*none/i);
   assert.match(mobileStyles, /\.contact-tags-col,\s*\.contact-activity-col\s*\{\s*display:\s*none/i);
   assert.match(mobileStyles, /\.filter-row\s*\{[^}]*display:\s*flex/i);
-  assert.match(mobileStyles, /\.composer-tools\s*\{[^}]*flex-wrap:\s*wrap/i);
+  assert.match(mobileStyles, /\.composer-tools\s*\{[^}]*flex-wrap:\s*nowrap/i);
+  assert.match(mobileStyles, /\.send-group\s*\{[^}]*width:\s*auto/i);
   assert.match(mobileStyles, /\.message-error\s*\{[^}]*overflow-wrap:\s*anywhere/i);
   assert.match(mobileStyles, /\.assignee-select\s*\{[^}]*display:\s*inline-flex/i);
   assert.doesNotMatch(mobileStyles, /\.assignee-select\s*\{\s*display:\s*none/i);
