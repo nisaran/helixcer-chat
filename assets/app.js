@@ -14016,15 +14016,15 @@
     if (state.notificationGrantWatch || state.pushPaused || !state.notificationsEnabled) return;
     state.notificationGrantWatch = true;
     const finish = () => {
-      if (state.notificationGrantFinishing || state.pushPaused || !state.notificationsEnabled) return;
-      if (readNotificationPermission() !== "granted") return;
+      if (state.notificationGrantFinishing || state.pushPaused || !state.notificationsEnabled || state.pushSubscriptionReady) return;
       state.notificationGrantFinishing = true;
-      prepareBrowserPush().finally(() => {
-        state.notificationGrantFinishing = false;
+      subscribeBrowserPush().then(() => {
         if (!state.pushSubscriptionReady || state.notificationGrantAnnounced) return;
         state.notificationGrantAnnounced = true;
-        renderNotificationSetting();
         showToast("Background notifications enabled", "This device can receive alerts even when Helixcer Chat is closed.");
+      }).catch(() => {}).finally(() => {
+        state.notificationGrantFinishing = false;
+        renderNotificationSetting();
       });
     };
     document.addEventListener("visibilitychange", () => {
@@ -14033,17 +14033,11 @@
     window.addEventListener("focus", finish);
     const permissionsApi = typeof navigator === "undefined" ? null : navigator.permissions;
     permissionsApi?.query?.({ name: "notifications" }).then((status) => {
-      status.addEventListener("change", finish);
+      status.addEventListener("change", () => {
+        if (status.state === "granted") finish();
+      });
       if (status.state === "granted") finish();
     }).catch(() => {});
-    const started = Date.now();
-    const timer = window.setInterval(() => {
-      if (!state.notificationsEnabled || Date.now() - started > 20000) {
-        window.clearInterval(timer);
-        return;
-      }
-      finish();
-    }, 500);
   }
 
   function waitForNotificationDecision(timeoutMs = 8000) {
@@ -14127,22 +14121,17 @@
       return;
     }
     const permission = Notification.permission;
-    const enabledOnDevice = permission === "granted" && state.notificationsEnabled && state.pushSubscriptionReady;
-    const waitingForGrant = state.notificationsEnabled && permission !== "granted";
-    toggle.checked = permission === "granted" ? state.notificationsEnabled : waitingForGrant;
-    toggle.disabled = state.pushActionPending && permission === "granted";
-    if (state.pushActionPending && permission === "granted") {
+    const enabledOnDevice = state.notificationsEnabled && state.pushSubscriptionReady;
+    toggle.checked = enabledOnDevice || state.pushActionPending;
+    toggle.disabled = state.pushActionPending;
+    if (state.pushActionPending) {
       status.textContent = "Creating this device's background notification subscription…";
       return;
     }
-    if (waitingForGrant) {
+    if (state.notificationsEnabled && !state.pushSubscriptionReady) {
       status.textContent = permission === "denied"
-        ? `Waiting for Chrome to allow notifications. ${androidPermissionHelp()}`
-        : "Waiting for Chrome to apply Allow. You can also allow notifications from the site-controls icon beside the address bar.";
-      return;
-    }
-    if (permission === "granted" && state.notificationsEnabled && !state.pushSubscriptionReady) {
-      status.textContent = "Reconnecting background notifications. Your preference is saved; alerts may be delayed until reconnected.";
+        ? `Notifications are not enabled yet because Chrome blocked permission. ${androidPermissionHelp()}`
+        : "Notifications are not enabled yet. Allow Chrome's permission request, or allow Notifications in the site-controls icon beside the address bar.";
       return;
     }
     status.textContent = permission === "granted"
@@ -14171,41 +14160,46 @@
       toggle.blur();
       return;
     }
-    // Ask before any await. Android Chrome ignores Allow when the request is no longer in the tap.
+    // Subscribe inside the tap. Android Chrome treats pushManager.subscribe as the permission prompt
+    // and drops Allow when Notification.requestPermission runs after an await.
     const initialPermission = typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
-    const permissionRequest = initialPermission === "granted" ? null : requestNotificationPermission();
-    state.pushSubscriptionReady = false;
-    renderNotificationSetting();
-    let permission = initialPermission;
-    if (permissionRequest) {
+    const registrationReady = state.serviceWorkerRegistration;
+    const pushConfig = state.pushConfig;
+    let directSubscribe = null;
+    if (initialPermission !== "granted" && registrationReady?.pushManager && pushConfig?.available && pushConfig.publicKey) {
       try {
-        permission = await permissionRequest;
-      } catch {
-        permission = readNotificationPermission();
-      }
-      if (permission !== "granted") {
-        const resolved = await resolveNotificationPermission().catch(() => permission);
-        if (resolved === "granted" || readNotificationPermission() === "granted") permission = "granted";
-      }
-      if (permission !== "granted") permission = await waitForNotificationDecision(4000);
-      if (readNotificationPermission() === "granted") permission = "granted";
-      if (permission !== "granted") {
-        state.notificationsEnabled = true;
-        localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
-        state.pushActionPending = false;
-        watchNotificationPermissionGrant();
-        renderNotificationSetting();
-        showToast("Waiting for Chrome permission", permission === "denied"
-          ? androidPermissionHelp()
-          : "If you tapped Allow, this device will start receiving alerts as soon as Chrome applies it.", true);
-        toggle.blur();
-        return;
+        directSubscribe = registrationReady.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey(pushConfig.publicKey)
+        });
+      } catch (error) {
+        directSubscribe = Promise.reject(error);
       }
     }
     state.pushActionPending = true;
+    state.pushSubscriptionReady = false;
     state.notificationsEnabled = true;
     localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
+    renderNotificationSetting();
     try {
+      if (directSubscribe) {
+        const subscription = await directSubscribe;
+        if (!subscription?.endpoint) throw new Error("Chrome did not create a Web Push subscription.");
+        await state.api.savePushSubscription({ deviceId: pushDeviceId(), subscription: subscription.toJSON() });
+        state.pushSubscriptionReady = true;
+        await registrationReady.showNotification("Helixcer notifications enabled", {
+          body: "This device can now receive new customer message alerts in the background.",
+          icon: "/assets/helixcer-chat-192.png?v=20261105-logo",
+          badge: "/assets/helixcer-chat-192.png?v=20261105-logo",
+          tag: "helixcer-notification-test",
+          data: { url: "/#inbox" }
+        }).catch(() => {});
+        state.pushActionPending = false;
+        renderNotificationSetting();
+        showToast("Background notifications enabled", "This device can receive alerts even when Helixcer Chat is closed.");
+        toggle.blur();
+        return;
+      }
       const registration = await subscribeBrowserPush();
       await registration.showNotification("Helixcer notifications enabled", {
         body: "This device can now receive new customer message alerts in the background.",
@@ -14219,6 +14213,14 @@
     } catch (error) {
       state.pushSubscriptionReady = false;
       state.pushActionPending = false;
+      const blocked = error?.name === "NotAllowedError" || (typeof Notification !== "undefined" && Notification.permission === "denied");
+      if (blocked && initialPermission !== "granted") {
+        watchNotificationPermissionGrant();
+        renderNotificationSetting();
+        showToast("Chrome permission is still needed", androidPermissionHelp(), true);
+        toggle.blur();
+        return;
+      }
       renderNotificationSetting();
       scheduleBrowserPushRetry();
       showToast("Notifications reconnecting", "Your preference is saved. Background alerts will resume when the connection is restored.", true);
@@ -14255,11 +14257,17 @@
         scheduleBrowserPushRetry();
         return;
       }
-      if (!state.notificationsEnabled || Notification.permission !== "granted") {
+      if (!state.notificationsEnabled) {
         state.pushSubscriptionReady = false;
-        if (state.notificationsEnabled) {
+        renderNotificationSetting();
+        return;
+      }
+      if (Notification.permission !== "granted") {
+        try {
+          await subscribeBrowserPush();
+          window.clearTimeout(state.pushRetryTimer);
+        } catch {
           watchNotificationPermissionGrant();
-          await removeBrowserPushSubscription();
         }
         renderNotificationSetting();
         return;
