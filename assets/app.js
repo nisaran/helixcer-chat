@@ -13984,55 +13984,101 @@
 
   function requestNotificationPermission() {
     return new Promise((resolve) => {
-      let settled = false;
       const finish = (value) => {
-        if (settled) return;
-        settled = true;
         const current = readNotificationPermission();
-        if (current === "granted" || current === "denied") resolve(current);
+        if (current === "granted" || value === "granted") resolve("granted");
         else resolve(value || current || "default");
       };
       try {
-        const result = Notification.requestPermission((value) => finish(value));
+        // Promise form only. Passing the deprecated callback makes Android Chrome
+        // settle with the previous "denied" value before the user taps Allow.
+        const result = Notification.requestPermission();
         if (result && typeof result.then === "function") {
           result.then(finish, () => finish(readNotificationPermission()));
-        } else if (result) finish(result);
+          return;
+        }
+        if (typeof result === "string") {
+          finish(result);
+          return;
+        }
+        Notification.requestPermission((value) => finish(value));
       } catch {
-        finish(readNotificationPermission());
+        try {
+          Notification.requestPermission((value) => finish(value));
+        } catch {
+          finish(readNotificationPermission());
+        }
       }
     });
   }
 
+  function watchNotificationPermissionGrant() {
+    if (state.notificationGrantWatch || state.pushPaused || !state.notificationsEnabled) return;
+    state.notificationGrantWatch = true;
+    const finish = () => {
+      if (state.notificationGrantFinishing || state.pushPaused || !state.notificationsEnabled) return;
+      if (readNotificationPermission() !== "granted") return;
+      state.notificationGrantFinishing = true;
+      prepareBrowserPush().finally(() => {
+        state.notificationGrantFinishing = false;
+        if (!state.pushSubscriptionReady || state.notificationGrantAnnounced) return;
+        state.notificationGrantAnnounced = true;
+        renderNotificationSetting();
+        showToast("Background notifications enabled", "This device can receive alerts even when Helixcer Chat is closed.");
+      });
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") finish();
+    });
+    window.addEventListener("focus", finish);
+    const permissionsApi = typeof navigator === "undefined" ? null : navigator.permissions;
+    permissionsApi?.query?.({ name: "notifications" }).then((status) => {
+      status.addEventListener("change", finish);
+      if (status.state === "granted") finish();
+    }).catch(() => {});
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (!state.notificationsEnabled || Date.now() - started > 20000) {
+        window.clearInterval(timer);
+        return;
+      }
+      finish();
+    }, 500);
+  }
+
   function waitForNotificationDecision(timeoutMs = 8000) {
     return new Promise((resolve) => {
-      const immediate = readNotificationPermission();
-      if (immediate === "granted" || immediate === "denied") {
-        resolve(immediate);
+      if (readNotificationPermission() === "granted") {
+        resolve("granted");
         return;
       }
       let status = null;
       let timer = 0;
+      let poll = 0;
       const done = (value) => {
         window.clearTimeout(timer);
+        window.clearInterval(poll);
         status?.removeEventListener?.("change", onChange);
         document.removeEventListener("visibilitychange", onVisible);
         const current = readNotificationPermission();
-        resolve(current === "granted" || current === "denied" ? current : (value || current || "default"));
+        resolve(current === "granted" ? "granted" : (value || current || "default"));
       };
       const onChange = () => {
         const current = status?.state || readNotificationPermission();
-        if (current === "granted" || current === "denied") done(current);
+        if (current === "granted") done("granted");
       };
       const onVisible = () => {
-        const current = readNotificationPermission();
-        if (current === "granted" || current === "denied") done(current);
+        if (readNotificationPermission() === "granted") done("granted");
       };
       timer = window.setTimeout(() => done(readNotificationPermission()), timeoutMs);
+      poll = window.setInterval(() => {
+        if (readNotificationPermission() === "granted") done("granted");
+      }, 400);
       document.addEventListener("visibilitychange", onVisible);
       const permissionsApi = typeof navigator === "undefined" ? null : navigator.permissions;
       permissionsApi?.query?.({ name: "notifications" }).then((permissionStatus) => {
         status = permissionStatus;
-        if (permissionStatus.state === "granted" || permissionStatus.state === "denied") done(permissionStatus.state);
+        if (permissionStatus.state === "granted") done("granted");
         else permissionStatus.addEventListener("change", onChange);
       }).catch(() => {});
     });
@@ -14082,12 +14128,17 @@
     }
     const permission = Notification.permission;
     const enabledOnDevice = permission === "granted" && state.notificationsEnabled && state.pushSubscriptionReady;
-    toggle.checked = permission === "granted" && state.notificationsEnabled;
-    toggle.disabled = state.pushActionPending;
-    if (state.pushActionPending) {
-      status.textContent = permission === "granted"
-        ? "Creating this device's background notification subscription…"
-        : "Waiting for Chrome's notification permission…";
+    const waitingForGrant = state.notificationsEnabled && permission !== "granted";
+    toggle.checked = permission === "granted" ? state.notificationsEnabled : waitingForGrant;
+    toggle.disabled = state.pushActionPending && permission === "granted";
+    if (state.pushActionPending && permission === "granted") {
+      status.textContent = "Creating this device's background notification subscription…";
+      return;
+    }
+    if (waitingForGrant) {
+      status.textContent = permission === "denied"
+        ? `Waiting for Chrome to allow notifications. ${androidPermissionHelp()}`
+        : "Waiting for Chrome to apply Allow. You can also allow notifications from the site-controls icon beside the address bar.";
       return;
     }
     if (permission === "granted" && state.notificationsEnabled && !state.pushSubscriptionReady) {
@@ -14120,40 +14171,38 @@
       toggle.blur();
       return;
     }
-    state.pushActionPending = true;
+    // Ask before any await. Android Chrome ignores Allow when the request is no longer in the tap.
+    const initialPermission = typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
+    const permissionRequest = initialPermission === "granted" ? null : requestNotificationPermission();
     state.pushSubscriptionReady = false;
     renderNotificationSetting();
-    let permission = typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
-    if (permission !== "granted") {
+    let permission = initialPermission;
+    if (permissionRequest) {
       try {
-        permission = await resolveNotificationPermission();
+        permission = await permissionRequest;
       } catch {
-        permission = typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
+        permission = readNotificationPermission();
       }
       if (permission !== "granted") {
-        try {
-          permission = await requestNotificationPermission();
-        } catch {
-          permission = readNotificationPermission();
-        }
-        permission = await resolveNotificationPermission() === "granted" ? "granted" : permission;
-        // Android Chrome can resolve the prompt before Allow is applied, or use a callback-only API.
-        if (permission !== "granted" && permission !== "denied") {
-          permission = await waitForNotificationDecision();
-        }
-        if (readNotificationPermission() === "granted") permission = "granted";
+        const resolved = await resolveNotificationPermission().catch(() => permission);
+        if (resolved === "granted" || readNotificationPermission() === "granted") permission = "granted";
       }
+      if (permission !== "granted") permission = await waitForNotificationDecision(4000);
+      if (readNotificationPermission() === "granted") permission = "granted";
       if (permission !== "granted") {
+        state.notificationsEnabled = true;
+        localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
         state.pushActionPending = false;
-        state.notificationsEnabled = false;
+        watchNotificationPermissionGrant();
         renderNotificationSetting();
-        showToast("Chrome permission is still needed", permission === "denied"
+        showToast("Waiting for Chrome permission", permission === "denied"
           ? androidPermissionHelp()
-          : `Chrome may show a quiet permission request. ${androidPermissionHelp()}`, true);
+          : "If you tapped Allow, this device will start receiving alerts as soon as Chrome applies it.", true);
         toggle.blur();
         return;
       }
     }
+    state.pushActionPending = true;
     state.notificationsEnabled = true;
     localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
     try {
@@ -14209,6 +14258,7 @@
       if (!state.notificationsEnabled || Notification.permission !== "granted") {
         state.pushSubscriptionReady = false;
         if (state.notificationsEnabled) {
+          watchNotificationPermissionGrant();
           await removeBrowserPushSubscription();
         }
         renderNotificationSetting();
