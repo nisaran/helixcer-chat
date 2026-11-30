@@ -17809,6 +17809,20 @@
     status.classList.toggle("is-ok", Boolean(message && !isError));
   }
 
+  function setWhatsAppProfileLoading(loading = false) {
+    const form = $("whatsappProfileForm");
+    const loadingEl = $("whatsappProfileLoading");
+    const fields = $("whatsappProfileFields");
+    const submit = $("whatsappProfileSubmit");
+    if (form) {
+      form.classList.toggle("is-loading", Boolean(loading));
+      form.setAttribute("aria-busy", loading ? "true" : "false");
+    }
+    if (loadingEl) loadingEl.hidden = !loading;
+    if (fields) fields.hidden = Boolean(loading);
+    if (submit && loading) submit.disabled = true;
+  }
+
   function fillWhatsAppProfileVerticalOptions(verticals, selected = "") {
     const select = $("whatsappProfileVertical");
     if (!select) return;
@@ -17876,18 +17890,21 @@
     if (!dialog.open) dialog.showModal();
     fillWhatsAppProfileVerticalOptions(DEFAULT_WHATSAPP_PROFILE_VERTICALS, "");
     fillWhatsAppProfileForm({});
-    setWhatsAppProfileStatus("Loading profile from Meta…");
+    setWhatsAppProfileStatus("");
     submit.disabled = true;
     submit.textContent = "Save to Meta";
+    setWhatsAppProfileLoading(true);
     try {
       const result = await state.api.getWhatsAppBusinessProfile(channel.channelId);
       if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
       state.whatsappProfileVerticals = Array.isArray(result?.verticals) ? result.verticals : DEFAULT_WHATSAPP_PROFILE_VERTICALS;
       fillWhatsAppProfileForm(result?.item || {});
+      setWhatsAppProfileLoading(false);
       setWhatsAppProfileStatus("Loaded from Meta. Edit any fields and save.");
       submit.disabled = false;
     } catch (error) {
       if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
+      setWhatsAppProfileLoading(false);
       setWhatsAppProfileStatus(error.message || "Profile could not be loaded.", true);
       submit.disabled = false;
     }
