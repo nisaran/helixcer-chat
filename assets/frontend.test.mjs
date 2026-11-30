@@ -124,7 +124,7 @@ test("channel management supports multiple provider accounts without hardcoded c
   assert.match(html, /<h2 id="channelsTitle">Channels<\/h2>/);
   assert.match(html, /data-action="open-channel"/);
   assert.match(html, /id="channelDialog"/);
-  assert.match(html, /id="whatsappProfileDialog"/);
+  assert.match(html, /class="modal viewport-fit-modal"[^>]*id="whatsappProfileDialog"/);
   assert.match(html, /id="whatsappProfileForm"/);
   assert.match(html, /id="whatsappProfilePictureInput"/);
   assert.match(html, /id="whatsappProfileVertical"/);
