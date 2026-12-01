@@ -1,41 +1,76 @@
 /**
- * Amazon Buyer-Seller Messaging mailboxes.
- * Each Helixcer Amazon channel uses {channelId}@{AMAZON_SELLER_EMAIL_DOMAIN}.
+ * Amazon India Seller Buyer-Seller Messaging mailboxes.
+ * Each Helixcer amazon_in_seller channel uses {channelId}@{AMAZON_IN_SELLER_EMAIL_DOMAIN}.
  */
 
-const DEFAULT_AMAZON_SELLER_EMAIL_DOMAIN = 'chat.amazon.helixcer.com';
+const DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN = 'chat.amazon.helixcer.com';
 
-export function amazonSellerEmailDomain(env = {}) {
-  const domain = String(env.AMAZON_SELLER_EMAIL_DOMAIN || DEFAULT_AMAZON_SELLER_EMAIL_DOMAIN)
+export function amazonInSellerEmailDomain(env = {}) {
+  const domain = String(
+    env.AMAZON_IN_SELLER_EMAIL_DOMAIN
+      || env.AMAZON_IN_EMAIL_DOMAIN
+      || env.AMAZON_SELLER_EMAIL_DOMAIN
+      || DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN
+  )
     .trim()
     .toLowerCase()
     .replace(/^@+/, '')
     .replace(/\.+$/, '');
   if (!domain || !domain.includes('.')) {
-    throw new Error('AMAZON_SELLER_EMAIL_DOMAIN must be a hostname like chat.amazon.helixcer.com');
+    throw new Error('AMAZON_IN_SELLER_EMAIL_DOMAIN must be a hostname like chat.amazon.helixcer.com');
   }
   return domain;
 }
 
-export function amazonSellerMailbox(env, channelId) {
+/** @deprecated Prefer amazonInSellerEmailDomain */
+export function amazonInEmailDomain(env = {}) {
+  return amazonInSellerEmailDomain(env);
+}
+
+/** @deprecated Prefer amazonInSellerEmailDomain */
+export function amazonSellerEmailDomain(env = {}) {
+  return amazonInSellerEmailDomain(env);
+}
+
+export function amazonInSellerMailbox(env, channelId) {
   const id = String(channelId || '').trim();
-  if (!id) throw new Error('channelId is required for the Amazon seller mailbox.');
+  if (!id) throw new Error('channelId is required for the Amazon India Seller mailbox.');
   if (!/^[A-Za-z0-9._+-]+$/.test(id)) {
     throw new Error('channelId has invalid characters for an email local-part.');
   }
-  return `${id}@${amazonSellerEmailDomain(env)}`;
+  return `${id}@${amazonInSellerEmailDomain(env)}`;
 }
 
-/** Parse `{channelId}@{AMAZON_SELLER_EMAIL_DOMAIN}` from an envelope recipient. */
-export function parseAmazonSellerRecipient(to, env = {}) {
+/** @deprecated Prefer amazonInSellerMailbox */
+export function amazonInMailbox(env, channelId) {
+  return amazonInSellerMailbox(env, channelId);
+}
+
+/** @deprecated Prefer amazonInSellerMailbox */
+export function amazonSellerMailbox(env, channelId) {
+  return amazonInSellerMailbox(env, channelId);
+}
+
+/** Parse `{channelId}@{AMAZON_IN_SELLER_EMAIL_DOMAIN}` from an envelope recipient. */
+export function parseAmazonInSellerRecipient(to, env = {}) {
   const raw = String(to || '').trim().toLowerCase();
   const match = raw.match(/^([^@\s]+)@([^@\s]+)$/);
   if (!match) return null;
   const local = match[1];
   const domain = match[2].replace(/\.+$/, '');
-  if (domain !== amazonSellerEmailDomain(env)) return null;
+  if (domain !== amazonInSellerEmailDomain(env)) return null;
   if (!/^[A-Za-z0-9._+-]+$/.test(local)) return null;
   return { channelId: local, domain, address: `${local}@${domain}` };
+}
+
+/** @deprecated Prefer parseAmazonInSellerRecipient */
+export function parseAmazonInRecipient(to, env = {}) {
+  return parseAmazonInSellerRecipient(to, env);
+}
+
+/** @deprecated Prefer parseAmazonInSellerRecipient */
+export function parseAmazonSellerRecipient(to, env = {}) {
+  return parseAmazonInSellerRecipient(to, env);
 }
 
 export function extractEmailLocalPart(address) {
@@ -81,19 +116,26 @@ function decodeMimeBody(body, fullRaw) {
   return body;
 }
 
-export function amazonInboundEventFromEmail({ from, to, subject, text, messageId, date }) {
-  const sender = extractEmailLocalPart(from) || String(from || '').trim().toLowerCase();
+export function amazonInboundEventFromEmail({
+  from = '',
+  to = '',
+  subject = '',
+  text = '',
+  messageId = '',
+  date = ''
+} = {}) {
+  const fromAddress = extractEmailLocalPart(from) || String(from || '').trim().toLowerCase();
   const body = String(text || '').trim();
-  const subjectText = String(subject || '').trim();
-  const preview = body || subjectText || '(empty Amazon message)';
+  const preview = body.slice(0, 240) || String(subject || '').trim() || 'Amazon India Seller message';
+  const timestamp = date ? new Date(date).toISOString() : new Date().toISOString();
   return {
-    channelProfileId: sender.slice(0, 254),
-    displayName: sender.split('@')[0] || sender,
-    text: [subjectText && `Subject: ${subjectText}`, body].filter(Boolean).join('\n\n').slice(0, 20000),
-    preview: preview.slice(0, 500),
+    channelProfileId: fromAddress,
+    displayName: fromAddress.split('@')[0] || 'Amazon buyer',
+    preview,
+    text: body || preview,
     messageType: 'text',
     providerMessageId: String(messageId || '').trim() || undefined,
-    dedupeKey: String(messageId || `${to}:${from}:${subject}:${date || ''}`).slice(0, 500),
-    timestamp: date || undefined
+    timestamp,
+    to
   };
 }

@@ -1,8 +1,8 @@
 import {
   amazonInboundEventFromEmail,
-  amazonSellerMailbox,
+  amazonInSellerMailbox,
   extractPlainTextFromMime,
-  parseAmazonSellerRecipient
+  parseAmazonInSellerRecipient
 } from './amazon-email.js';
 import {
   downloadVoucherMedia,
@@ -245,8 +245,8 @@ const EXTERNAL_API_DEFAULT_SCOPES = Object.freeze([
 const LEGACY_WORKSPACE_ID = 'ws_default';
 const WHATSAPP_TEMPLATE_CACHE_SECONDS = 5 * 60;
 const WHATSAPP_TEMPLATE_CACHE_ORIGIN = 'https://template-cache.helixcer.internal';
-const MANAGED_CONNECTORS = new Set(['whatsapp_cloud', 'telegram', 'instagram', 'facebook_messenger', 'google_reviews', 'amazon_seller']);
-const CONTACT_ID_PLATFORMS = Object.freeze(['whatsapp', 'telegram', 'instagram', 'facebook', 'email', 'google']);
+const MANAGED_CONNECTORS = new Set(['whatsapp_cloud', 'telegram', 'instagram', 'facebook_messenger', 'google_reviews', 'amazon_in_seller']);
+const CONTACT_ID_PLATFORMS = Object.freeze(['whatsapp', 'telegram', 'instagram', 'facebook', 'email', 'google', 'amazon_in_seller']);
 const CONTACT_ID_PLATFORM_SET = new Set(CONTACT_ID_PLATFORMS);
 // Only these providers expose an address that is portable between connected
 // accounts. Instagram/Facebook profile ids are account/app scoped, so an
@@ -284,8 +284,8 @@ const CONNECTOR_DEFINITIONS = {
     requiredConfig: ['accountId', 'locationId'], requiredCredentials: ['accessToken', 'refreshToken'],
     capabilities: ['reviews', 'text']
   },
-  amazon_seller: {
-    label: 'Amazon Seller', webhookPath: 'amazon-seller',
+  amazon_in_seller: {
+    label: 'Amazon India Seller', webhookPath: 'amazon-in-seller',
     configFields: [],
     requiredConfig: [], requiredCredentials: [],
     capabilities: ['text']
@@ -297,7 +297,7 @@ export default {
     return handleRequest(request, env, ctx);
   },
   async email(message, env, ctx) {
-    await handleAmazonSellerInboundEmail(message, env, ctx);
+    await handleAmazonInSellerInboundEmail(message, env, ctx);
   },
   scheduled(_event, env, ctx) {
     ctx.waitUntil(Promise.all([
@@ -796,7 +796,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
           { value: 'instagram', label: 'Instagram Messaging', capabilities: CONNECTOR_DEFINITIONS.instagram.capabilities },
           { value: 'facebook_messenger', label: 'Facebook Messenger', capabilities: CONNECTOR_DEFINITIONS.facebook_messenger.capabilities },
           { value: 'google_reviews', label: 'Google Reviews', capabilities: CONNECTOR_DEFINITIONS.google_reviews.capabilities },
-          { value: 'amazon_seller', label: 'Amazon Seller', capabilities: CONNECTOR_DEFINITIONS.amazon_seller.capabilities }
+          { value: 'amazon_in_seller', label: 'Amazon India Seller', capabilities: CONNECTOR_DEFINITIONS.amazon_in_seller.capabilities }
         ]
       }), cors);
     }
@@ -3991,8 +3991,8 @@ function channelHealth(row, config = safeJsonParse(row.config_json, {}), credent
   if (!config.credentialsVerifiedAt) return config.webhookVerifiedAt ? 'receiving' : 'configured';
   // Google Reviews uses OAuth + Pub/Sub / scheduled pull (no Meta-style channel webhook).
   if (connectorType === 'google_reviews') return 'connected';
-  // Amazon Seller uses Cloudflare Email Routing to the channel mailbox (no webhook).
-  if (connectorType === 'amazon_seller') return 'connected';
+  // Amazon India Seller uses Cloudflare Email Routing to the channel mailbox (no webhook).
+  if (connectorType === 'amazon_in_seller') return 'connected';
   if (!config.webhookVerifiedAt) return 'webhook_required';
   return 'connected';
 }
@@ -4017,7 +4017,7 @@ function channelSetupView(env, row, config = safeJsonParse(row.config_json, {}),
   const presence = Object.fromEntries(definition.requiredCredentials.map(key => [key, credentialFields.has(key)]));
   const callbackPath = connectorType === 'google_reviews'
     ? '/webhooks/google-reviews-pubsub'
-    : connectorType === 'amazon_seller'
+    : connectorType === 'amazon_in_seller'
       ? ''
       : connectorType === 'instagram' && usesSharedInstagramAppWebhook(env, config)
         ? metaInstagramAppWebhookPath()
@@ -4028,16 +4028,16 @@ function channelSetupView(env, row, config = safeJsonParse(row.config_json, {}),
             : connectorType === 'facebook_messenger' && config.appId
               ? `/webhooks/facebook-messenger-app/${encodeURIComponent(config.appId)}`
               : `/webhooks/${definition.webhookPath}/${encodeURIComponent(row.channel_id)}`;
-  const inboundEmail = connectorType === 'amazon_seller' ? amazonSellerMailbox(env, row.channel_id) : '';
+  const inboundEmail = connectorType === 'amazon_in_seller' ? amazonInSellerMailbox(env, row.channel_id) : '';
   return {
-    credentialsPresent: connectorType === 'amazon_seller'
+    credentialsPresent: connectorType === 'amazon_in_seller'
       ? Boolean(inboundEmail)
       : (definition.requiredConfig.every(key => Boolean(config[key])) && Object.values(presence).every(Boolean)),
     credentialFields: presence,
     authMode: connectorType === 'google_reviews'
       ? 'google_oauth'
-      : connectorType === 'amazon_seller'
-        ? 'amazon_seller_email'
+      : connectorType === 'amazon_in_seller'
+        ? 'amazon_in_seller_email'
         : (config.authMode || ''),
     coexistence: connectorType === 'whatsapp_cloud' ? Boolean(config.coexistence) : false,
     coexistenceSync: connectorType === 'whatsapp_cloud' ? publicCoexistenceSync(config.coexistenceSync) : null,
@@ -5889,15 +5889,15 @@ async function saveChannel(env, workspaceId, payload, principal, forcedChannelId
   invalidateChannelVerification(connectorType, config, changedConfigFields, Object.keys(credentialUpdates));
   const collision = await env.DB.prepare('SELECT workspace_id FROM channels WHERE channel_id=?1').bind(channelId).first();
   if (collision && collision.workspace_id !== workspaceId) throw httpError(409, 'Channel ID is already used by another workspace.');
-  const storageType = ['instagram', 'facebook_messenger', 'google_reviews', 'amazon_seller'].includes(connectorType)
+  const storageType = ['instagram', 'facebook_messenger', 'google_reviews', 'amazon_in_seller'].includes(connectorType)
     ? 'generic_http'
     : connectorType;
   const capabilities = CONNECTOR_DEFINITIONS[connectorType]?.capabilities || ['text'];
   const enabled = payload.enabled === undefined ? (existing ? Boolean(existing.enabled) : true) : payload.enabled !== false;
-  if (connectorType === 'amazon_seller' && !config.credentialsVerifiedAt) {
+  if (connectorType === 'amazon_in_seller' && !config.credentialsVerifiedAt) {
     config.credentialsVerifiedAt = now;
-    config.authMode = 'amazon_seller_email';
-    config.inboundEmail = amazonSellerMailbox(env, channelId);
+    config.authMode = 'amazon_in_seller_email';
+    config.inboundEmail = amazonInSellerMailbox(env, channelId);
     config.verifiedName = name;
   }
   let saved;
@@ -6799,7 +6799,8 @@ async function exportContactsCsv(env, workspaceId) {
       MAX(CASE WHEN flat.platform='instagram' THEN flat.profile_id ELSE '' END) AS instagram_id,
       MAX(CASE WHEN flat.platform='facebook' THEN flat.profile_id ELSE '' END) AS facebook_id,
       MAX(CASE WHEN flat.platform='email' THEN flat.profile_id ELSE '' END) AS email,
-      MAX(CASE WHEN flat.platform='google' THEN flat.profile_id ELSE '' END) AS google_id
+      MAX(CASE WHEN flat.platform='google' THEN flat.profile_id ELSE '' END) AS google_id,
+      MAX(CASE WHEN flat.platform='amazon_in_seller' THEN flat.profile_id ELSE '' END) AS amazon_in_seller_id
     FROM contacts c
     LEFT JOIN contact_platform_ids flat
       ON flat.workspace_id=c.workspace_id AND flat.contact_id=c.contact_id
@@ -6808,7 +6809,7 @@ async function exportContactsCsv(env, workspaceId) {
     ORDER BY lower(c.display_name),c.contact_id`).bind(workspaceId).all();
   const headers = [
     'contact_id', 'display_name', 'company', 'tags',
-    'whatsapp_id', 'telegram_id', 'instagram_id', 'facebook_id', 'email', 'google_id'
+    'whatsapp_id', 'telegram_id', 'instagram_id', 'facebook_id', 'email', 'google_id', 'amazon_in_seller_id'
   ];
   const lines = [headers.join(',')];
   for (const row of result.results || []) {
@@ -6822,7 +6823,8 @@ async function exportContactsCsv(env, workspaceId) {
       row.instagram_id,
       row.facebook_id,
       row.email,
-      row.google_id
+      row.google_id,
+      row.amazon_in_seller_id
     ].map(csvCell).join(','));
   }
   return new Response(`\uFEFF${lines.join('\r\n')}\r\n`, {
@@ -6840,7 +6842,9 @@ function canonicalIdentityPlatform(value) {
   const platform = raw === 'whatsapp_cloud' ? 'whatsapp'
     : (raw === 'facebook_messenger' || raw === 'messenger') ? 'facebook'
       : (raw === 'google_reviews' || raw === 'google_business') ? 'google'
-        : raw;
+        : (raw === 'amazon_seller' || raw === 'amazon_seller_email' || raw === 'amazon'
+          || raw === 'amazon_in' || raw === 'amazon_in_email') ? 'amazon_in_seller'
+          : raw;
   if (!/^[a-z][a-z0-9_-]{1,39}$/.test(platform)) throw httpError(400, 'Identity platform is invalid.');
   return platform;
 }
@@ -7121,7 +7125,7 @@ async function contactIdentityRows(env, workspaceId, contactIds = []) {
     LEFT JOIN conversations cv ON cv.workspace_id=ci.workspace_id AND cv.identity_id=ci.identity_id
       AND cv.channel_id=b.channel_id
     WHERE ci.workspace_id=?1 AND ci.contact_id IN (SELECT value FROM json_each(?2))
-      AND (ci.platform NOT IN ('whatsapp','telegram','instagram','facebook','email','google')
+      AND (ci.platform NOT IN ('whatsapp','telegram','instagram','facebook','email','google','amazon_in_seller')
         OR flat.identity_id IS NOT NULL)
     ORDER BY ci.created_at,ci.identity_id,b.last_seen_at DESC,b.created_at DESC`)
     .bind(workspaceId, JSON.stringify(ids)).all();
@@ -12326,16 +12330,16 @@ async function retryDueMessages(env, { campaignId = '', nonCampaignOnly = false 
   });
 }
 
-async function handleAmazonSellerInboundEmail(message, env, ctx) {
+async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   const recipient = String(message?.to || '').trim().toLowerCase();
-  const parsed = parseAmazonSellerRecipient(recipient, env);
+  const parsed = parseAmazonInSellerRecipient(recipient, env);
   if (!parsed) {
-    message.setReject('Mailbox is not configured for Amazon seller messaging.');
+    message.setReject('Mailbox is not configured for Amazon India Seller messaging.');
     return;
   }
   const channel = await getChannel(env, parsed.channelId);
-  if (!channel || channel.connectorType !== 'amazon_seller') {
-    message.setReject('Unknown Amazon seller mailbox.');
+  if (!channel || channel.connectorType !== 'amazon_in_seller') {
+    message.setReject('Unknown Amazon India Seller mailbox.');
     return;
   }
   const rawBuffer = await new Response(message.raw).arrayBuffer();
@@ -12352,23 +12356,22 @@ async function handleAmazonSellerInboundEmail(message, env, ctx) {
     messageId,
     date
   });
-  // Identity platform is email for Amazon relay buyers (marketplace relay addresses).
-  const emailChannel = { ...channel, connectorType: 'email' };
-  const stored = await storeInbound(env, emailChannel, event, {
-    source: 'amazon_seller_email',
+  // Buyer relay addresses are stored on the amazon_in_seller identity platform.
+  const stored = await storeInbound(env, channel, event, {
+    source: 'amazon_in_seller_email',
     from: message.from,
     to: recipient,
     subject,
     messageId
   });
-  console.log('amazon_seller_email_received', {
+  console.log('amazon_in_seller_email_received', {
     channelId: channel.channelId,
     workspaceId: channel.workspaceId,
     from: message.from,
     stored: Boolean(stored)
   });
   if (stored) {
-    afterInboundStored(ctx, env, emailChannel, {
+    afterInboundStored(ctx, env, channel, {
       conversationId: stored.conversationId,
       messageId: stored.messageId,
       senderName: event.displayName,

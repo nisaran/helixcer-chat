@@ -238,8 +238,9 @@
     messenger: { label: "Facebook", short: "FB", color: "#2768b2", soft: "#eaf2fb" },
     google_reviews: { label: "Google Reviews", short: "GR", color: "#4285f4", soft: "#e8f0fe" },
     google: { label: "Google Reviews", short: "GR", color: "#4285f4", soft: "#e8f0fe" },
-    amazon_seller: { label: "Amazon Seller", short: "AZ", color: "#ff9900", soft: "#fff4e5" },
-    amazon: { label: "Amazon Seller", short: "AZ", color: "#ff9900", soft: "#fff4e5" },
+    amazon_in_seller: { label: "Amazon India Seller", short: "IN", color: "#ff9900", soft: "#fff4e5" },
+    amazon_seller: { label: "Amazon India Seller", short: "IN", color: "#ff9900", soft: "#fff4e5" },
+    amazon: { label: "Amazon India Seller", short: "IN", color: "#ff9900", soft: "#fff4e5" },
     generic: { label: "Custom", short: "API", color: "#5e6c69", soft: "#edf0ef" },
   };
 
@@ -255,6 +256,7 @@
     messenger: "./assets/provider-facebook.svg",
     google_reviews: "./assets/provider-google.svg",
     google: "./assets/provider-google.svg",
+    amazon_in_seller: "./assets/provider-amazon.png",
     amazon_seller: "./assets/provider-amazon.png",
     amazon: "./assets/provider-amazon.png",
   };
@@ -306,11 +308,11 @@
       description: "Pull Google Business Profile reviews through Google sign-in. No API keys to paste.",
       setupUrl: "https://business.google.com/", setupLabel: "Open Business Profile",
     },
-    amazon_seller: {
-      label: "Amazon Seller", noun: "Amazon buyer email", placeholder: "buyer@marketplace.amazon.com",
-      help: "Buyers message through Amazon’s email relay. Paste the Helixcer mailbox into Seller Central.",
-      description: "Receive and reply to Amazon Buyer-Seller messages through a Helixcer channel mailbox.",
-      setupUrl: "https://sellercentral.amazon.com/", setupLabel: "Open Seller Central",
+    amazon_in_seller: {
+      label: "Amazon India Seller", noun: "Amazon.in buyer email", placeholder: "buyer@marketplace.amazon.in",
+      help: "Buyers message through Amazon.in’s email relay. Paste the Helixcer mailbox into Amazon.in Seller Central.",
+      description: "Receive and reply to Amazon.in Buyer-Seller messages through a Helixcer channel mailbox.",
+      setupUrl: "https://sellercentral.amazon.in/", setupLabel: "Open Seller Central",
     },
   };
 
@@ -321,6 +323,7 @@
     facebook: { label: "Facebook", profileLabel: "Facebook ID", profilePlaceholder: "Facebook profile ID or username" },
     email: { label: "Email", profileLabel: "Email Address", profilePlaceholder: "name@example.com" },
     google: { label: "Google", profileLabel: "Google Review ID", profilePlaceholder: "review:AbCdEf..." },
+    amazon_in_seller: { label: "Amazon India", profileLabel: "Amazon India ID", profilePlaceholder: "buyer@marketplace.amazon.in" },
   };
 
   const avatarPalettes = [
@@ -1973,8 +1976,8 @@
     async createChannel(payload) {
       await smallDelay(140);
       const channelId = `channel-${Date.now().toString(36)}`;
-      const isAmazonSeller = payload.connectorType === "amazon_seller";
-      const inboundEmail = isAmazonSeller ? `${channelId}@chat.amazon.helixcer.com` : "";
+      const isAmazonInSeller = payload.connectorType === "amazon_in_seller";
+      const inboundEmail = isAmazonInSeller ? `${channelId}@chat.amazon.helixcer.com` : "";
       const channel = {
         channelId,
         name: payload.name,
@@ -1982,19 +1985,19 @@
         enabled: payload.enabled !== false,
         config: {
           ...clone(payload.config || {}),
-          ...(isAmazonSeller ? { authMode: "amazon_seller_email", inboundEmail } : {}),
+          ...(isAmazonInSeller ? { authMode: "amazon_in_seller_email", inboundEmail } : {}),
         },
-        setup: isAmazonSeller
+        setup: isAmazonInSeller
           ? {
               credentialsPresent: true,
               credentialsVerifiedAt: new Date().toISOString(),
-              authMode: "amazon_seller_email",
+              authMode: "amazon_in_seller_email",
               inboundEmail,
               verifiedName: payload.name,
               callbackPath: "",
             }
           : { credentialsPresent: Object.values(payload.credentials || {}).some(Boolean) },
-        health: isAmazonSeller
+        health: isAmazonInSeller
           ? "connected"
           : (Object.values(payload.credentials || {}).some(Boolean) ? "configured" : "setup_required"),
       };
@@ -2626,13 +2629,13 @@
 
     exportContacts() {
       if (this.isDemo) {
-        const headers = ["Contact ID", "Name", "Company", "Tags", "WhatsApp ID", "Telegram ID", "Instagram ID", "Facebook ID", "Email ID", "Google ID"];
+        const headers = ["Contact ID", "Name", "Company", "Tags", "WhatsApp ID", "Telegram ID", "Instagram ID", "Facebook ID", "Email ID", "Google ID", "Amazon India Seller ID"];
         const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
         const rows = this.demo.data.contacts.map((raw) => {
           const contact = normalizeContact(raw);
           const ids = contactPlatformIds(contact);
           return [contact.contactId, contact.displayName, contact.company, contact.tags.join(", "), ids.whatsapp,
-            ids.telegram, ids.instagram, ids.facebook, ids.email, ids.google].map(escape).join(",");
+            ids.telegram, ids.instagram, ids.facebook, ids.email, ids.google, ids.amazon_in_seller].map(escape).join(",");
         });
         return Promise.resolve([headers.map(escape).join(","), ...rows].join("\r\n"));
       }
@@ -3813,7 +3816,9 @@
     if (["facebook", "facebook_messenger", "messenger", "fb"].includes(normalized)) return "facebook";
     if (["email", "gmail", "outlook", "mail"].includes(normalized)) return "email";
     if (["google", "google_reviews", "google_business", "gbp"].includes(normalized)) return "google";
-    if (["amazon", "amazon_seller", "amazon_seller_email"].includes(normalized)) return "email";
+    if (["amazon", "amazon_seller", "amazon_seller_email", "amazon_in", "amazon_in_seller", "amazon_in_seller_email"].includes(normalized)) {
+      return "amazon_in_seller";
+    }
     return identityPlatforms[normalized] ? normalized : "";
   }
 
@@ -8783,16 +8788,16 @@
       appendChannelDetailRow(list, "Google account",
         setup.accountName || config.accountName, { fallback: "—", allowEmpty: true });
       if (config.accountId) appendChannelDetailRow(list, "Account ID", config.accountId, { copyable: true });
-    } else if (channel.connectorType === "amazon_seller") {
+    } else if (channel.connectorType === "amazon_in_seller") {
       appendChannelDetailRow(list, "Channel mailbox",
         setup.inboundEmail || config.inboundEmail, {
           copyable: true,
           copyLabel: "Copy email",
-          copyTitle: "Copy Amazon channel mailbox",
+          copyTitle: "Copy Amazon India Seller mailbox",
           copyToast: "Mailbox copied",
           allowEmpty: true,
           fallback: "Generated after save",
-          help: "Paste this address in Seller Central → Notification Preferences → Buyer Messages, and enable Messaging Permissions for sending."
+          help: "Paste this address in Amazon.in Seller Central → Notification Preferences → Buyer Messages, and enable Messaging Permissions for sending."
         });
     } else if (channel.connectorType === "telegram") {
       appendChannelDetailRow(list, "Bot name", setup.verifiedName, { fallback: "Not verified yet", allowEmpty: true });
@@ -8881,12 +8886,12 @@
     const conversations = state.conversations.filter((item) => item.channelId === channel.channelId);
     const unread = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
     const metrics = element("div", "channel-metrics");
-    const activityLabel = channel.connectorType === "amazon_seller"
+    const activityLabel = channel.connectorType === "amazon_in_seller"
       ? "Last inbound"
       : channel.connectorType === "google_reviews"
         ? "Last sync"
         : "Last webhook";
-    const activityValue = channel.connectorType === "amazon_seller"
+    const activityValue = channel.connectorType === "amazon_in_seller"
       ? (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting")
       : channel.connectorType === "google_reviews"
         ? (channel.setup?.reviewsSync?.lastSyncAt
@@ -8916,14 +8921,14 @@
 
     const setup = element("section", "connection-setup");
     const isGoogleReviews = channel.connectorType === "google_reviews";
-    const isAmazonSeller = channel.connectorType === "amazon_seller";
+    const isAmazonInSeller = channel.connectorType === "amazon_in_seller";
     const isInstagramLogin = channel.connectorType === "instagram"
       && (channel.setup?.authMode === "unified_login" || channel.setup?.authMode === "instagram_login"
         || channel.config?.authMode === "unified_login" || channel.config?.authMode === "instagram_login");
     const credentialsReady = Boolean(channel.setup?.credentialsPresent || ["configured", "receiving", "webhook_required", "connected"].includes(channel.health));
     const identityVerified = Boolean(channel.setup?.credentialsVerifiedAt || ["webhook_required", "connected"].includes(channel.health));
-    const webhookVerified = Boolean(channel.setup?.webhookVerifiedAt || channel.health === "connected" || isGoogleReviews || isAmazonSeller);
-    const progressItems = (isGoogleReviews || isAmazonSeller)
+    const webhookVerified = Boolean(channel.setup?.webhookVerifiedAt || channel.health === "connected" || isGoogleReviews || isAmazonInSeller);
+    const progressItems = (isGoogleReviews || isAmazonInSeller)
       ? [credentialsReady, identityVerified]
       : [credentialsReady, identityVerified, webhookVerified];
     const progress = progressItems.filter(Boolean).length;
@@ -8937,7 +8942,7 @@
         readinessItem("Google sign-in", credentialsReady),
         readinessItem("Business location", identityVerified)
       );
-    } else if (isAmazonSeller) {
+    } else if (isAmazonInSeller) {
       readiness.append(
         readinessItem("Channel mailbox", credentialsReady || identityVerified),
         readinessItem("Seller Central email", identityVerified)
@@ -8988,8 +8993,8 @@
     const loginConnected = isLoginConnectedChannel(channel);
     // Manual Meta/Telegram connections still need callback + verify token on the card.
     // Login-connected WhatsApp/Instagram/Google use app-level or OAuth setup instead.
-    // Amazon Seller uses a channel mailbox (Email Routing), not a webhook callback.
-    if (!isGoogleReviews && !isAmazonSeller && !loginConnected) {
+    // Amazon India Seller uses a channel mailbox (Email Routing), not a webhook callback.
+    if (!isGoogleReviews && !isAmazonInSeller && !loginConnected) {
       const callbackUrl = channel.setup?.webhookUrl || state.api.webhookUrl(channel);
       const callbackBlock = element("div", "callback-block");
       callbackBlock.append(element("span", "callback-label", "Webhook callback"));
@@ -10921,19 +10926,19 @@
         return { label: "Live", className: "", summary: "Google Business reviews are connected through Google sign-in." };
       }
     }
-    if (channel.connectorType === "amazon_seller") {
+    if (channel.connectorType === "amazon_in_seller") {
       if (channel.health === "setup_required" || channel.health === "configured") {
         return {
           label: "Add mailbox in Seller Central",
           className: "is-warning",
-          summary: "Copy the Helixcer channel email into Amazon Seller Central Buyer Messages so buyer mail can reach the Inbox."
+          summary: "Copy the Helixcer channel email into Amazon.in Seller Central Buyer Messages so buyer mail can reach the Inbox."
         };
       }
       if (channel.health === "connected") {
         return {
           label: "Live",
           className: "",
-          summary: "Amazon Buyer-Seller messages route through this channel mailbox. Keep the address in Seller Central Notification Preferences."
+          summary: "Amazon.in Buyer-Seller messages route through this channel mailbox. Keep the address in Amazon.in Seller Central Notification Preferences."
         };
       }
     }
@@ -18652,7 +18657,7 @@
         ? { instagramAccountId: String(values.get("instagramAccountId") || "").trim(), appId: String(values.get("instagramAppId") || "").trim(), username: String(values.get("instagramUsername") || "").trim(), authMode: "instagram_login", apiVersion: "v26.0" }
         : connectorType === "facebook_messenger"
           ? { pageId: String(values.get("messengerPageId") || "").trim(), appId: String(values.get("messengerAppId") || "").trim(), pageName: String(values.get("messengerPageName") || "").trim(), apiVersion: "v26.0" }
-          : connectorType === "amazon_seller"
+          : connectorType === "amazon_in_seller"
             ? {}
             : {};
     const credentialMap = embeddedWhatsApp
@@ -18663,7 +18668,7 @@
           ? { botToken: credentialValue("telegramBotToken"), webhookSecret: credentialValue("telegramWebhookSecret") }
           : connectorType === "facebook_messenger"
             ? { accessToken: credentialValue("messengerAccessToken"), appSecret: credentialValue("messengerAppSecret"), verifyToken: credentialValue("metaVerifyToken") }
-            : (connectorType === "google_reviews" || connectorType === "amazon_seller")
+            : (connectorType === "google_reviews" || connectorType === "amazon_in_seller")
               ? {}
               : { accessToken: credentialValue("instagramAccessToken"), appSecret: credentialValue("instagramAppSecret"), verifyToken: credentialValue("metaVerifyToken") };
     const credentials = Object.fromEntries(Object.entries(credentialMap)
@@ -19181,15 +19186,15 @@
       await loadAll();
       setRoute("channels");
       const savedChannel = state.channels.find((item) => item.channelId === savedChannelId) || null;
-      const amazonMailbox = payload.connectorType === "amazon_seller"
+      const amazonMailbox = payload.connectorType === "amazon_in_seller"
         ? String(savedChannel?.setup?.inboundEmail || savedChannel?.config?.inboundEmail || "").trim()
         : "";
       if (!payload.enabled) {
         showToast(channelId ? "Connection updated" : "Connection added", `${payload.name} is saved but disabled.`);
       } else if (amazonMailbox && !channelId) {
         showToast(
-          "Amazon Seller channel ready",
-          `Add ${amazonMailbox} in Seller Central → Notification Preferences → Buyer Messages.`
+          "Amazon India Seller channel ready",
+          `Add ${amazonMailbox} in Amazon.in Seller Central → Notification Preferences → Buyer Messages.`
         );
       } else {
         showToast("Connection saved", `${payload.name} was saved without running provider verification. Use Verify connection whenever you are ready.`);
