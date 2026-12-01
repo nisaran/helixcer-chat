@@ -21,6 +21,9 @@ EXTERNAL_API_RATE_LIMIT_PER_WORKSPACE = "300"
 VAPID_PUBLIC_KEY = "BETUPEI3m52cSFPKhXwudMNafx5YSTCSlaw-UnFeGabbvEKsQKRaFAVM55GqvbvCsLuENI_o1fRc7SlZpk4t4fQ"
 VAPID_SUBJECT = "mailto:nisaran@helixcer.com"
 EMAIL_FROM = "Helixcer Chat <noreply@mail.helixcer.com>"
+# Amazon Buyer-Seller Messaging uses {channelId}@{AMAZON_SELLER_EMAIL_DOMAIN}.
+# Keep this off the Workspace apex and off mail.helixcer.com (app transactional).
+AMAZON_SELLER_EMAIL_DOMAIN = "chat.amazon.helixcer.com"
 
 # Cloudflare Email Service (Workers binding). Onboard Email Sending for
 # subdomain mail.helixcer.com (keeps Google Workspace MX on the apex).
