@@ -431,7 +431,7 @@ test('external template API accepts requests without an Idempotency-Key', async 
   }
 });
 
-test('external template API preserves existing conversation status on send', async () => {
+test('external template API creates a closed chat and preserves existing conversation status on send', async () => {
   const { database, env } = await fixture();
   const token = `hxc_live_statuskeep.${'s'.repeat(43)}`;
   await insertKey(database, token, 'key-status-keep', 'hxc_live_statuskeep');
@@ -456,7 +456,7 @@ test('external template API preserves existing conversation status on send', asy
 
     await send();
     const conversation = database.prepare('SELECT conversation_id,status FROM conversations').get();
-    assert.equal(conversation.status, 'open');
+    assert.equal(conversation.status, 'closed');
 
     for (const status of ['closed', 'pending', 'open']) {
       database.prepare('UPDATE conversations SET status=? WHERE conversation_id=?')
