@@ -2,9 +2,8 @@
  * Transactional email helper for password-reset links.
  *
  * Preference order:
- * 1. SMTP (SMTP_USER + SMTP_PASSWORD) — Google Workspace / Gmail app password
- * 2. Resend (RESEND_API_KEY)
- * 3. Cloudflare Email Service binding (env.EMAIL)
+ * 1. Cloudflare Email Service binding (env.EMAIL) — no SMTP
+ * 2. Resend (RESEND_API_KEY) — optional fallback for local/tests
  */
 
 export async function sendTransactionalEmail(env, { to, subject, text, html }) {
@@ -12,30 +11,28 @@ export async function sendTransactionalEmail(env, { to, subject, text, html }) {
   if (!recipient || !recipient.includes('@')) {
     throw new Error('A valid recipient email is required.');
   }
-  const from = String(env.EMAIL_FROM || 'Helixcer Chat <noreply@helixcer.com>').trim();
+  const fromRaw = String(env.EMAIL_FROM || 'Helixcer Chat <noreply@helixcer.com>').trim();
+  const fromAddress = parseEmailAddress(fromRaw);
   const subjectText = String(subject || '');
   const textBody = String(text || '');
   const htmlBody = String(html || text || '');
 
-  const payload = {
-    from,
-    to: recipient,
-    subject: subjectText,
-    text: textBody,
-    html: htmlBody
-  };
-  let smtpError = null;
-  if (env.SMTP_USER && env.SMTP_PASSWORD) {
-    try {
-      await sendSmtpEmail(env, payload);
-      return { provider: 'smtp' };
-    } catch (error) {
-      smtpError = error;
-      console.error('smtp_email_failed', {
-        message: error?.message || 'Unknown SMTP failure'
-      });
-      // Fall through to Resend when SMTP is misconfigured or unreachable.
-    }
+  if (env.EMAIL && typeof env.EMAIL.send === 'function') {
+    // Named From must be { email, name }; bare addresses stay plain strings.
+    const from = fromAddress.name
+      ? { email: fromAddress.email, name: fromAddress.name }
+      : fromAddress.email;
+    const result = await env.EMAIL.send({
+      from,
+      to: recipient,
+      subject: subjectText,
+      text: textBody,
+      html: htmlBody
+    });
+    return {
+      provider: 'cloudflare_email',
+      messageId: result?.messageId || null
+    };
   }
 
   if (env.RESEND_API_KEY) {
@@ -46,7 +43,7 @@ export async function sendTransactionalEmail(env, { to, subject, text, html }) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from,
+        from: formatEmailAddress(fromAddress),
         to: [recipient],
         subject: subjectText,
         text: textBody,
@@ -55,28 +52,11 @@ export async function sendTransactionalEmail(env, { to, subject, text, html }) {
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      const resendError = new Error(`Resend email failed (${response.status}): ${detail.slice(0, 300)}`);
-      if (smtpError) {
-        resendError.cause = smtpError;
-        resendError.message = `${resendError.message} (after SMTP: ${smtpError.message || 'failed'})`;
-      }
-      throw resendError;
+      throw new Error(`Resend email failed (${response.status}): ${detail.slice(0, 300)}`);
     }
     return { provider: 'resend' };
   }
 
-  if (env.EMAIL && typeof env.EMAIL.send === 'function') {
-    await env.EMAIL.send({
-      from,
-      to: recipient,
-      subject: subjectText,
-      text: textBody,
-      html: htmlBody
-    });
-    return { provider: 'cloudflare_email' };
-  }
-
-  if (smtpError) throw smtpError;
   const error = new Error('Transactional email is not configured.');
   error.code = 'email_not_configured';
   throw error;
@@ -98,122 +78,7 @@ export function passwordResetEmailContent(resetUrl) {
   return { subject, text, html };
 }
 
-async function sendSmtpEmail(env, { from, to, subject, text, html }) {
-  const host = String(env.SMTP_HOST || 'smtp.gmail.com').trim();
-  const port = Number.parseInt(String(env.SMTP_PORT || '465'), 10) || 465;
-  const username = String(env.SMTP_USER || '').trim();
-  const password = String(env.SMTP_PASSWORD || '');
-  if (!host || !username || !password) {
-    throw new Error('SMTP_HOST, SMTP_USER, and SMTP_PASSWORD are required for SMTP delivery.');
-  }
-  if (port === 25) {
-    throw new Error('SMTP port 25 is blocked on Cloudflare Workers. Use 465 or 587.');
-  }
-
-  const { connect } = await import('cloudflare:sockets');
-  const useStartTls = port !== 465;
-  let socket = connect(
-    { hostname: host, port },
-    { secureTransport: useStartTls ? 'starttls' : 'on' }
-  );
-  await socket.opened;
-
-  const session = createSmtpSession(socket);
-  const ehloHost = extractEmailAddress(from).split('@')[1] || 'helixcer.com';
-  try {
-    await session.expect(220);
-    await session.command(`EHLO ${ehloHost}`, 250);
-
-    if (useStartTls) {
-      await session.command('STARTTLS', 220);
-      await session.release();
-      socket = socket.startTls();
-      await socket.opened;
-      session.attach(socket);
-      await session.command(`EHLO ${ehloHost}`, 250);
-    }
-
-    await session.command('AUTH LOGIN', 334);
-    await session.command(btoa(username), 334);
-    await session.command(btoa(password), 235);
-
-    const fromAddress = extractEmailAddress(from);
-    await session.command(`MAIL FROM:<${fromAddress}>`, 250);
-    await session.command(`RCPT TO:<${to}>`, 250);
-    await session.command('DATA', 354);
-    const message = buildMimeMessage({ from, to, subject, text, html });
-    await session.writeLine(`${dotStuff(message)}\r\n.`);
-    await session.expect(250);
-    await session.writeLine('QUIT');
-  } finally {
-    await session.close();
-  }
-}
-
-function createSmtpSession(initialSocket) {
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-  let socket = initialSocket;
-  let reader = socket.readable.getReader();
-  let writer = socket.writable.getWriter();
-  let buffer = '';
-
-  const attach = (nextSocket) => {
-    socket = nextSocket;
-    reader = socket.readable.getReader();
-    writer = socket.writable.getWriter();
-    buffer = '';
-  };
-
-  const release = async () => {
-    try { reader.releaseLock(); } catch { /* ignore */ }
-    try { writer.releaseLock(); } catch { /* ignore */ }
-  };
-
-  const readReply = async () => {
-    for (;;) {
-      const chunks = buffer.split('\r\n');
-      if (chunks.length > 1) {
-        const complete = chunks.slice(0, -1);
-        const last = complete[complete.length - 1] || '';
-        if (/^\d{3} /.test(last)) {
-          buffer = chunks[chunks.length - 1] || '';
-          return complete.join('\r\n');
-        }
-      }
-      const { value, done } = await reader.read();
-      if (done) throw new Error('SMTP connection closed unexpectedly.');
-      buffer += decoder.decode(value, { stream: true });
-    }
-  };
-
-  const expect = async (code) => {
-    const reply = await readReply();
-    const firstLine = reply.split('\r\n')[0] || '';
-    if (!firstLine.startsWith(String(code))) {
-      throw new Error(`SMTP unexpected reply (wanted ${code}): ${reply.slice(0, 200)}`);
-    }
-    return reply;
-  };
-
-  const writeLine = async (line) => {
-    await writer.write(encoder.encode(`${line}\r\n`));
-  };
-
-  const command = async (line, code) => {
-    await writeLine(line);
-    return expect(code);
-  };
-
-  const close = async () => {
-    try { reader.releaseLock(); } catch { /* ignore */ }
-    try { await writer.close(); } catch { /* ignore */ }
-    try { await socket.close?.(); } catch { /* ignore */ }
-  };
-
-  return { attach, release, expect, writeLine, command, close };
-}
-
+/** @deprecated Kept for tests and MIME helpers; SMTP delivery was removed. */
 export function buildMimeMessage({ from, to, subject, text, html }) {
   const boundary = `helixcer_${crypto.randomUUID().replace(/-/g, '')}`;
   const headers = [
@@ -242,9 +107,25 @@ export function buildMimeMessage({ from, to, subject, text, html }) {
 }
 
 export function extractEmailAddress(value) {
+  return parseEmailAddress(value).email;
+}
+
+export function parseEmailAddress(value) {
   const raw = String(value || '').trim();
-  const match = raw.match(/<([^>]+)>/);
-  return (match ? match[1] : raw).trim();
+  const match = raw.match(/^(.*)<([^>]+)>\s*$/);
+  if (match) {
+    const name = match[1].trim().replace(/^["']|["']$/g, '');
+    const email = match[2].trim();
+    if (name) return { email, name };
+    return { email };
+  }
+  return { email: raw };
+}
+
+function formatEmailAddress(address) {
+  if (!address?.email) return '';
+  if (address.name) return `${address.name} <${address.email}>`;
+  return address.email;
 }
 
 function encodeHeader(value) {
@@ -255,10 +136,6 @@ function encodeHeader(value) {
 
 function normalizeNewlines(value) {
   return String(value || '').replace(/\r?\n/g, '\r\n');
-}
-
-function dotStuff(value) {
-  return normalizeNewlines(value).replace(/^\./gm, '..');
 }
 
 function escapeHtml(value) {

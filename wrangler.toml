@@ -20,6 +20,13 @@ EXTERNAL_API_RATE_LIMIT_PER_KEY = "60"
 EXTERNAL_API_RATE_LIMIT_PER_WORKSPACE = "300"
 VAPID_PUBLIC_KEY = "BETUPEI3m52cSFPKhXwudMNafx5YSTCSlaw-UnFeGabbvEKsQKRaFAVM55GqvbvCsLuENI_o1fRc7SlZpk4t4fQ"
 VAPID_SUBJECT = "mailto:nisaran@helixcer.com"
+EMAIL_FROM = "Helixcer Chat <noreply@helixcer.com>"
+
+# Cloudflare Email Service (Workers binding). Onboard helixcer.com under
+# Email Sending first — do not enable Email Routing on the apex if Google
+# Workspace still owns @helixcer.com MX.
+[[send_email]]
+name = "EMAIL"
 
 [[r2_buckets]]
 binding = "PUBLIC_DOWNLOADS"
