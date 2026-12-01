@@ -2125,8 +2125,9 @@ async function ensureWhatsAppConversation(env, workspaceId, channel, recipient, 
         WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, identity.identity_id, String(displayName).slice(0, 120), now)
     ]);
   }
+  // A template send must not open the chat. New chats start closed; existing chats keep their status.
   const conversationId = await ensureIdentityConversation(env, workspaceId, identity.contact_id,
-    identity.identity_id, channel.channelId, '');
+    identity.identity_id, channel.channelId, '', 'closed');
   return { contactId: identity.contact_id, identityId: identity.identity_id, conversationId };
 }
 
