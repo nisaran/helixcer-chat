@@ -8881,10 +8881,22 @@
     const conversations = state.conversations.filter((item) => item.channelId === channel.channelId);
     const unread = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
     const metrics = element("div", "channel-metrics");
+    const activityLabel = channel.connectorType === "amazon_seller"
+      ? "Last inbound"
+      : channel.connectorType === "google_reviews"
+        ? "Last sync"
+        : "Last webhook";
+    const activityValue = channel.connectorType === "amazon_seller"
+      ? (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting")
+      : channel.connectorType === "google_reviews"
+        ? (channel.setup?.reviewsSync?.lastSyncAt
+          ? relativeTime(channel.setup.reviewsSync.lastSyncAt)
+          : (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting"))
+        : (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting");
     metrics.append(
       metric("Conversations", conversations.length),
       metric("Unread", unread),
-      metric("Last webhook", channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting")
+      metric(activityLabel, activityValue)
     );
 
     const body = element("div", "connection-card-body");
