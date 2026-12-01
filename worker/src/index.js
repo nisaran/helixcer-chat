@@ -1,5 +1,6 @@
 import {
   amazonInboundEventFromEmail,
+  amazonSellerMailbox,
   extractPlainTextFromMime,
   parseAmazonSellerRecipient
 } from './amazon-email.js';
@@ -244,7 +245,7 @@ const EXTERNAL_API_DEFAULT_SCOPES = Object.freeze([
 const LEGACY_WORKSPACE_ID = 'ws_default';
 const WHATSAPP_TEMPLATE_CACHE_SECONDS = 5 * 60;
 const WHATSAPP_TEMPLATE_CACHE_ORIGIN = 'https://template-cache.helixcer.internal';
-const MANAGED_CONNECTORS = new Set(['whatsapp_cloud', 'telegram', 'instagram', 'facebook_messenger', 'google_reviews']);
+const MANAGED_CONNECTORS = new Set(['whatsapp_cloud', 'telegram', 'instagram', 'facebook_messenger', 'google_reviews', 'amazon_seller']);
 const CONTACT_ID_PLATFORMS = Object.freeze(['whatsapp', 'telegram', 'instagram', 'facebook', 'email', 'google']);
 const CONTACT_ID_PLATFORM_SET = new Set(CONTACT_ID_PLATFORMS);
 // Only these providers expose an address that is portable between connected
@@ -282,6 +283,12 @@ const CONNECTOR_DEFINITIONS = {
     configFields: ['accountId', 'locationId', 'accountName', 'locationName'],
     requiredConfig: ['accountId', 'locationId'], requiredCredentials: ['accessToken', 'refreshToken'],
     capabilities: ['reviews', 'text']
+  },
+  amazon_seller: {
+    label: 'Amazon Seller', webhookPath: 'amazon-seller',
+    configFields: [],
+    requiredConfig: [], requiredCredentials: [],
+    capabilities: ['text']
   }
 };
 
@@ -788,7 +795,8 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
           { value: 'telegram', label: 'Telegram Bot', capabilities: CONNECTOR_DEFINITIONS.telegram.capabilities },
           { value: 'instagram', label: 'Instagram Messaging', capabilities: CONNECTOR_DEFINITIONS.instagram.capabilities },
           { value: 'facebook_messenger', label: 'Facebook Messenger', capabilities: CONNECTOR_DEFINITIONS.facebook_messenger.capabilities },
-          { value: 'google_reviews', label: 'Google Reviews', capabilities: CONNECTOR_DEFINITIONS.google_reviews.capabilities }
+          { value: 'google_reviews', label: 'Google Reviews', capabilities: CONNECTOR_DEFINITIONS.google_reviews.capabilities },
+          { value: 'amazon_seller', label: 'Amazon Seller', capabilities: CONNECTOR_DEFINITIONS.amazon_seller.capabilities }
         ]
       }), cors);
     }
@@ -3983,6 +3991,8 @@ function channelHealth(row, config = safeJsonParse(row.config_json, {}), credent
   if (!config.credentialsVerifiedAt) return config.webhookVerifiedAt ? 'receiving' : 'configured';
   // Google Reviews uses OAuth + Pub/Sub / scheduled pull (no Meta-style channel webhook).
   if (connectorType === 'google_reviews') return 'connected';
+  // Amazon Seller uses Cloudflare Email Routing to the channel mailbox (no webhook).
+  if (connectorType === 'amazon_seller') return 'connected';
   if (!config.webhookVerifiedAt) return 'webhook_required';
   return 'connected';
 }
@@ -4007,24 +4017,32 @@ function channelSetupView(env, row, config = safeJsonParse(row.config_json, {}),
   const presence = Object.fromEntries(definition.requiredCredentials.map(key => [key, credentialFields.has(key)]));
   const callbackPath = connectorType === 'google_reviews'
     ? '/webhooks/google-reviews-pubsub'
-    : connectorType === 'instagram' && usesSharedInstagramAppWebhook(env, config)
-      ? metaInstagramAppWebhookPath()
-      : connectorType === 'instagram' && config.appId
-        ? `/webhooks/instagram-app/${encodeURIComponent(config.appId)}`
-        : connectorType === 'facebook_messenger' && usesSharedMessengerAppWebhook(env, config)
-          ? metaMessengerAppWebhookPath()
-          : connectorType === 'facebook_messenger' && config.appId
-            ? `/webhooks/facebook-messenger-app/${encodeURIComponent(config.appId)}`
-            : `/webhooks/${definition.webhookPath}/${encodeURIComponent(row.channel_id)}`;
+    : connectorType === 'amazon_seller'
+      ? ''
+      : connectorType === 'instagram' && usesSharedInstagramAppWebhook(env, config)
+        ? metaInstagramAppWebhookPath()
+        : connectorType === 'instagram' && config.appId
+          ? `/webhooks/instagram-app/${encodeURIComponent(config.appId)}`
+          : connectorType === 'facebook_messenger' && usesSharedMessengerAppWebhook(env, config)
+            ? metaMessengerAppWebhookPath()
+            : connectorType === 'facebook_messenger' && config.appId
+              ? `/webhooks/facebook-messenger-app/${encodeURIComponent(config.appId)}`
+              : `/webhooks/${definition.webhookPath}/${encodeURIComponent(row.channel_id)}`;
+  const inboundEmail = connectorType === 'amazon_seller' ? amazonSellerMailbox(env, row.channel_id) : '';
   return {
-    credentialsPresent: definition.requiredConfig.every(key => Boolean(config[key])) && Object.values(presence).every(Boolean),
+    credentialsPresent: connectorType === 'amazon_seller'
+      ? Boolean(inboundEmail)
+      : (definition.requiredConfig.every(key => Boolean(config[key])) && Object.values(presence).every(Boolean)),
     credentialFields: presence,
     authMode: connectorType === 'google_reviews'
       ? 'google_oauth'
-      : (config.authMode || ''),
+      : connectorType === 'amazon_seller'
+        ? 'amazon_seller_email'
+        : (config.authMode || ''),
     coexistence: connectorType === 'whatsapp_cloud' ? Boolean(config.coexistence) : false,
     coexistenceSync: connectorType === 'whatsapp_cloud' ? publicCoexistenceSync(config.coexistenceSync) : null,
     reviewsSync: connectorType === 'google_reviews' ? publicGoogleReviewsSync(config.reviewsSync) : null,
+    inboundEmail,
     callbackPath,
     credentialsVerifiedAt: config.credentialsVerifiedAt || '',
     subscribedAppsAt: config.subscribedAppsAt || '',
@@ -5871,9 +5889,17 @@ async function saveChannel(env, workspaceId, payload, principal, forcedChannelId
   invalidateChannelVerification(connectorType, config, changedConfigFields, Object.keys(credentialUpdates));
   const collision = await env.DB.prepare('SELECT workspace_id FROM channels WHERE channel_id=?1').bind(channelId).first();
   if (collision && collision.workspace_id !== workspaceId) throw httpError(409, 'Channel ID is already used by another workspace.');
-  const storageType = ['instagram', 'facebook_messenger', 'google_reviews'].includes(connectorType) ? 'generic_http' : connectorType;
+  const storageType = ['instagram', 'facebook_messenger', 'google_reviews', 'amazon_seller'].includes(connectorType)
+    ? 'generic_http'
+    : connectorType;
   const capabilities = CONNECTOR_DEFINITIONS[connectorType]?.capabilities || ['text'];
   const enabled = payload.enabled === undefined ? (existing ? Boolean(existing.enabled) : true) : payload.enabled !== false;
+  if (connectorType === 'amazon_seller' && !config.credentialsVerifiedAt) {
+    config.credentialsVerifiedAt = now;
+    config.authMode = 'amazon_seller_email';
+    config.inboundEmail = amazonSellerMailbox(env, channelId);
+    config.verifiedName = name;
+  }
   let saved;
   try {
     saved = await env.DB.prepare(`INSERT INTO channels
@@ -12308,7 +12334,7 @@ async function handleAmazonSellerInboundEmail(message, env, ctx) {
     return;
   }
   const channel = await getChannel(env, parsed.channelId);
-  if (!channel) {
+  if (!channel || channel.connectorType !== 'amazon_seller') {
     message.setReject('Unknown Amazon seller mailbox.');
     return;
   }

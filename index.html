@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261130-overflow-menu">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261201-amazon-seller">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261130-overflow-menu" defer></script>
+  <script src="./assets/app.js?v=20261201-amazon-seller" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1547,7 +1547,7 @@
       <input type="hidden" name="channelId" id="channelIdInput">
       <input type="hidden" name="metaVerifyToken" id="channelMetaVerifyToken">
       <div class="form-grid channel-form-grid">
-        <label class="field-label">Provider<select class="text-field" name="connectorType" id="channelProvider" required><option value="" selected>Select a provider</option><option value="whatsapp_cloud">WhatsApp Cloud</option><option value="telegram">Telegram Bot</option><option value="instagram">Instagram</option><option value="facebook_messenger">Facebook Messenger</option><option value="google_reviews">Google Reviews</option></select></label>
+        <label class="field-label">Provider<select class="text-field" name="connectorType" id="channelProvider" required><option value="" selected>Select a provider</option><option value="whatsapp_cloud">WhatsApp Cloud</option><option value="telegram">Telegram Bot</option><option value="instagram">Instagram</option><option value="facebook_messenger">Facebook Messenger</option><option value="google_reviews">Google Reviews</option><option value="amazon_seller">Amazon Seller</option></select></label>
         <label class="field-label">Connection name<input class="text-field" name="name" id="channelNameInput" required maxlength="80" placeholder="e.g. Sales WhatsApp"></label>
       </div>
 
@@ -1666,6 +1666,11 @@
           <button class="primary-button" type="button" id="googleReviewsConnectButton" data-action="connect-google-reviews">Connect with Google</button>
           <p class="field-help" id="googleReviewsConnectedNote" hidden>This location is already linked. Use Reconnect only when you need to re-authorize the same location.</p>
         </div>
+      </section>
+
+      <section class="provider-fields" data-provider-fields="amazon_seller" hidden>
+        <div class="provider-form-head"><img class="provider-mark amazon" src="./assets/provider-amazon.png" alt=""><div><strong>Amazon Seller</strong><span>No API keys. Helixcer creates a channel mailbox for Amazon Buyer-Seller Messaging.</span></div></div>
+        <p class="field-help">After you save, copy the generated email and add it in Seller Central → Settings → Notification Preferences → Buyer Messages (and Messaging Permissions for sending).</p>
       </section>
 
       <label class="channel-enabled"><input type="checkbox" name="enabled" id="channelEnabledInput" checked><span><strong>Connection enabled</strong><small>Disabled channels keep their history but stop sending and receiving.</small></span></label>
