@@ -4408,7 +4408,7 @@ test('flat contact platform IDs create, extend, protect history, and export one 
   assert.equal(exported.status, 200);
   assert.match(exported.headers.get('content-type'), /text\/csv/);
   const csv = await exported.text();
-  assert.match(csv, /contact_id,display_name,company,tags,whatsapp_id,telegram_id,instagram_id,facebook_id,email,google_id/);
+  assert.match(csv, /contact_id,display_name,company,tags,whatsapp_id,telegram_id,instagram_id,facebook_id,email,google_id,amazon_in_seller_id/);
   assert.match(csv, /Flat Contact,"Example, Inc\.","VIP, Retail",919999911111,tg-flat-1,ig-flat-1,,/);
   assert.equal(csv.split('\r\n').filter(line => line.includes('Flat Contact')).length, 1);
   database.close();

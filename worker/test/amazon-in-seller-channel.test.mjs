@@ -62,7 +62,7 @@ async function testDatabase() {
     '0017_agent_channel_access.sql', '0019_outbound_sender.sql', '0020_user_profile.sql',
     '0021_campaigns.sql', '0022_facebook_messenger_page.sql', '0023_workspace_roles.sql',
     '0024_password_auth.sql', '0025_campaign_jobs.sql', '0026_campaign_upload_chunks.sql',
-    '0027_google_reviews_oauth.sql'
+    '0027_google_reviews_oauth.sql', '0033_google_contact_platform.sql', '0036_amazon_in_seller.sql'
   ]) {
     database.exec(await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
   }
@@ -81,7 +81,7 @@ function envFor(DB, overrides = {}) {
     ADMIN_TOKEN: 'recovery-secret',
     RECOVERY_MODE: 'true',
     CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2),
-    AMAZON_SELLER_EMAIL_DOMAIN: 'chat.amazon.helixcer.com',
+    AMAZON_IN_SELLER_EMAIL_DOMAIN: 'chat.amazon.helixcer.com',
     ...overrides
   };
   env.INBOX_HUB = {
@@ -93,7 +93,7 @@ function envFor(DB, overrides = {}) {
   return env;
 }
 
-test('Amazon Seller channel creates with mailbox and no credentials', async () => {
+test('Amazon India Seller channel creates with mailbox and no credentials', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
   const headers = {
@@ -105,9 +105,9 @@ test('Amazon Seller channel creates with mailbox and no credentials', async () =
     method: 'POST',
     headers,
     body: JSON.stringify({
-      channelId: 'amazon-main',
-      name: 'Amazon Seller',
-      connectorType: 'amazon_seller',
+      channelId: 'amazon-in-main',
+      name: 'Amazon India Seller',
+      connectorType: 'amazon_in_seller',
       config: {},
       credentials: {}
     })
@@ -115,33 +115,33 @@ test('Amazon Seller channel creates with mailbox and no credentials', async () =
   assert.equal(created.status, 201, await created.clone().text());
   const body = await created.json();
   assert.equal(body.ok, true);
-  assert.equal(body.channelId, 'amazon-main');
+  assert.equal(body.channelId, 'amazon-in-main');
 
   const listed = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
     headers: { Authorization: 'Bearer recovery-secret' }
   }), env);
   assert.equal(listed.status, 200, await listed.clone().text());
-  const item = (await listed.json()).items.find((entry) => entry.channelId === 'amazon-main');
-  assert.ok(item, 'created Amazon channel should appear in channel list');
-  assert.equal(item.connectorType, 'amazon_seller');
+  const item = (await listed.json()).items.find((entry) => entry.channelId === 'amazon-in-main');
+  assert.ok(item, 'created Amazon India Seller channel should appear in channel list');
+  assert.equal(item.connectorType, 'amazon_in_seller');
   assert.equal(item.health, 'connected');
-  assert.equal(item.setup.authMode, 'amazon_seller_email');
-  assert.equal(item.setup.inboundEmail, 'amazon-main@chat.amazon.helixcer.com');
+  assert.equal(item.setup.authMode, 'amazon_in_seller_email');
+  assert.equal(item.setup.inboundEmail, 'amazon-in-main@chat.amazon.helixcer.com');
   assert.equal(item.setup.callbackPath, '');
   assert.equal(item.setup.credentialsPresent, true);
   assert.ok(item.setup.credentialsVerifiedAt);
 
   const row = database.prepare('SELECT connector_type, provider_type, config_json FROM channels WHERE channel_id=?1')
-    .get('amazon-main');
+    .get('amazon-in-main');
   assert.equal(row.connector_type, 'generic_http');
-  assert.equal(row.provider_type, 'amazon_seller');
+  assert.equal(row.provider_type, 'amazon_in_seller');
   const config = JSON.parse(row.config_json);
-  assert.equal(config.authMode, 'amazon_seller_email');
-  assert.equal(config.inboundEmail, 'amazon-main@chat.amazon.helixcer.com');
+  assert.equal(config.authMode, 'amazon_in_seller_email');
+  assert.equal(config.inboundEmail, 'amazon-in-main@chat.amazon.helixcer.com');
   database.close();
 });
 
-test('bootstrap lists amazon_seller connector type', async () => {
+test('bootstrap lists amazon_in_seller connector type', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
   const response = await handleRequest(new Request('https://api.chat.helixcer.com/api/bootstrap', {
@@ -154,8 +154,35 @@ test('bootstrap lists amazon_seller connector type', async () => {
   assert.equal(response.status, 200, await response.clone().text());
   const body = await response.json();
   const types = body.connectorTypes || body.connectors || [];
-  const amazon = types.find((entry) => entry.value === 'amazon_seller');
-  assert.ok(amazon, 'amazon_seller should be listed in bootstrap connectorTypes');
-  assert.equal(amazon.label, 'Amazon Seller');
+  const amazon = types.find((entry) => entry.value === 'amazon_in_seller');
+  assert.ok(amazon, 'amazon_in_seller should be listed in bootstrap connectorTypes');
+  assert.equal(amazon.label, 'Amazon India Seller');
+  database.close();
+});
+
+test('migration renames amazon_seller provider_type to amazon_in_seller', async () => {
+  const database = new DatabaseSync(':memory:');
+  for (const name of [
+    '0001_initial.sql', '0002_identity_and_workspaces.sql', '0003_whatsapp_channel.sql',
+    '0004_multichannel_credentials.sql', '0005_external_template_api.sql', '0006_contact_profiles.sql',
+    '0007_conversation_uniqueness.sql', '0008_push_subscriptions.sql', '0009_workspace_profile.sql',
+    '0011_mobile_push_devices.sql', '0012_contact_identities.sql', '0013_flat_contact_platform_ids.sql',
+    '0014_unified_contact_conversations.sql', '0015_saas_clients.sql', '0016_internal_slug.sql',
+    '0017_agent_channel_access.sql', '0019_outbound_sender.sql', '0020_user_profile.sql',
+    '0021_campaigns.sql', '0022_facebook_messenger_page.sql', '0023_workspace_roles.sql',
+    '0024_password_auth.sql', '0025_campaign_jobs.sql', '0026_campaign_upload_chunks.sql',
+    '0027_google_reviews_oauth.sql', '0033_google_contact_platform.sql'
+  ]) {
+    database.exec(await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
+  }
+  database.prepare(`INSERT INTO channels
+    (channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('legacy-amazon','Legacy','generic_http','amazon_seller',1,'["text"]',
+      '{"authMode":"amazon_seller_email"}','DATABASE',datetime('now'),datetime('now'),'ws_default')`).run();
+  database.exec(await readFile(new URL('../migrations/0036_amazon_in_seller.sql', import.meta.url), 'utf8'));
+  const row = database.prepare('SELECT provider_type, config_json FROM channels WHERE channel_id=?1')
+    .get('legacy-amazon');
+  assert.equal(row.provider_type, 'amazon_in_seller');
+  assert.equal(JSON.parse(row.config_json).authMode, 'amazon_in_seller_email');
   database.close();
 });

@@ -50,4 +50,4 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nreplace-with-service-account-
 # RESEND_API_KEY="re_xxxxxxxx"
 EMAIL_FROM="Helixcer Chat <noreply@mail.helixcer.com>"
 # Amazon Buyer-Seller Messaging domain (not mail.helixcer.com / not Workspace apex):
-AMAZON_SELLER_EMAIL_DOMAIN="chat.amazon.helixcer.com"
+AMAZON_IN_SELLER_EMAIL_DOMAIN="chat.amazon.helixcer.com"
