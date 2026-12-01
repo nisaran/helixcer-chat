@@ -6,7 +6,7 @@ The backend uses Cloudflare Workers, D1, a scheduled D1 outbox, and a Durable Ob
 
 - D1 stores workspaces, verified users, workspace memberships, server-side sessions, invitations, channels, contacts, conversations, messages, retries, webhook deduplication, and audit events.
 - Google OAuth uses Authorization Code + PKCE + state + nonce. Google ID-token signatures are verified against Google's rotating JWK set with Web Crypto; issuer, audience, expiry, nonce, stable `sub`, and verified email are checked.
-- Email/password sign-in stores only a PBKDF2-SHA-256 password hash on `users`. Invited emails may set a password from the invite link or a Forgot password reset; existing Google accounts can add a password the same way or from Profile while signed in. Forgot-password emails send through Google SMTP when `SMTP_USER` / `SMTP_PASSWORD` are set (optional `SMTP_HOST` / `SMTP_PORT`, default `smtp.gmail.com:465`), or Resend when `RESEND_API_KEY` is set.
+- Email/password sign-in stores only a PBKDF2-SHA-256 password hash on `users`. Invited emails may set a password from the invite link or a Forgot password reset; existing Google accounts can add a password the same way or from Profile while signed in. Forgot-password emails send through the Cloudflare Email Service `EMAIL` binding (no SMTP). Optionally fall back to Resend when `RESEND_API_KEY` is set and the binding is unavailable.
 - The browser receives only a random `__Host-helixcer_session` cookie. It is host-only, `HttpOnly`, `Secure`, and `SameSite=Lax`; D1 stores only its SHA-256 hash.
 - Durable Object instances and broadcasts are keyed by `workspace_id`. Each socket carries only server-internal session metadata and is revalidated before events or keepalive replies; logout, disablement, and role changes disconnect affected sockets.
 - WhatsApp, Telegram, Instagram, and Facebook Messenger webhooks retain independent signature/token verification and do not depend on an agent session.
@@ -54,8 +54,6 @@ npx wrangler secret put VAPID_PRIVATE_KEY
 npx wrangler secret put FIREBASE_PROJECT_ID
 npx wrangler secret put FIREBASE_CLIENT_EMAIL
 npx wrangler secret put FIREBASE_PRIVATE_KEY
-npx wrangler secret put SMTP_USER
-npx wrangler secret put SMTP_PASSWORD
 npx wrangler secret put RESEND_API_KEY
 ```
 
@@ -82,12 +80,11 @@ Optional Messenger Login with Facebook (`Continue with Facebook` on Messenger ch
 
 In Meta, allow Helixcer app domains under Facebook Login for Business → Settings (Allowed domains / Valid OAuth redirect URIs). Helixcer auto-configures the app-level WhatsApp webhook (`/webhooks/whatsapp-app`) and then sets each WABA’s `override_callback_uri` to `https://api.chat.helixcer.com/webhooks/whatsapp/{channelId}` during Embedded Signup / Register Webhook. For Instagram, configure the Meta App Dashboard callback once to `https://api.chat.helixcer.com/webhooks/instagram-app` (Instagram cannot set this via Graph API); Helixcer then subscribes each connected Instagram account with `subscribed_apps`.
 
-Optional password-reset delivery secrets:
+Password-reset email delivery:
 
-- `SMTP_USER` / `SMTP_PASSWORD`: Google Workspace or Gmail SMTP login (use an [App Password](https://myaccount.google.com/apppasswords)). Preferred for Forgot password emails.
-- `SMTP_HOST` / `SMTP_PORT`: optional, defaults to `smtp.gmail.com` / `465`.
-- `RESEND_API_KEY`: optional [Resend](https://resend.com) fallback if SMTP is unset or fails. Without SMTP/Resend, invite links and in-profile password set/change still work; reset emails are skipped.
-- `EMAIL_FROM`: optional From header, for example `Helixcer Chat <notifications@helixcer.com>` (must be allowed by the SMTP mailbox).
+- `[[send_email]]` binding named `EMAIL` in `wrangler.toml` — preferred path via [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Onboard subdomain **`mail.helixcer.com`** under **Email Sending** (keeps Google Workspace MX on the apex; do not enable Email Routing on `@helixcer.com`).
+- `EMAIL_FROM`: From header, for example `Helixcer Chat <noreply@mail.helixcer.com>` (must use the Email Sending–onboarded subdomain).
+- `RESEND_API_KEY`: optional [Resend](https://resend.com) fallback when the Email binding is missing (local/tests). Without Email/Resend, invite links and in-profile password set/change still work; reset emails are skipped.
 
 If Google includes the Android OAuth client as the ID token's `azp` claim, set
 `GOOGLE_ANDROID_CLIENT_IDS` to that client ID (or a comma-separated allowlist).
