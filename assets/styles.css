@@ -3756,6 +3756,8 @@ html.vv-keyboard-open .viewport-fit-modal {
 .provider-mark.telegram { background: #e8f4fa; color: #2d8bc0; }
 .provider-mark.instagram { background: #fceef4; color: #e1306c; }
 .provider-mark.facebook { background: #eaf2fb; color: #1877f2; }
+.provider-mark.google { background: #e8f0fe; color: #4285f4; }
+.provider-mark.amazon { background: #fff4e5; color: #ff9900; padding: 3px; }
 .secret-field { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .02em; }
 .secret-field.is-saved { border-color: #bcdcca; background: #f1faf5; color: #317058; letter-spacing: .08em; }
 .secret-help { color: #697b75; }
