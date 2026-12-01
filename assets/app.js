@@ -21508,12 +21508,7 @@
       state.providerSetupMode = "";
       const channelId = $("channelIdInput")?.value || "";
       const channel = state.channels.find((item) => item.channelId === channelId) || null;
-      const provider = event.target.value;
-      const nameInput = $("channelNameInput");
-      if (!channelId && nameInput && !String(nameInput.value || "").trim() && provider === "amazon_seller") {
-        nameInput.value = "Amazon Seller";
-      }
-      syncChannelForm(provider, Boolean(channelId), channel?.setup || {}, channel?.config || {});
+      syncChannelForm(event.target.value, Boolean(channelId), channel?.setup || {}, channel?.config || {});
     });
     $("contactForm").addEventListener("submit", (event) => { event.preventDefault(); createContact(event.currentTarget); });
     $("contactEditForm").addEventListener("submit", (event) => { event.preventDefault(); saveContactEdits(event.currentTarget); });
