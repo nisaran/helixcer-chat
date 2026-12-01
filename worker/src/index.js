@@ -1,4 +1,9 @@
 import {
+  amazonInboundEventFromEmail,
+  extractPlainTextFromMime,
+  parseAmazonSellerRecipient
+} from './amazon-email.js';
+import {
   downloadVoucherMedia,
   loadVoucherMediaForWorkspace,
   uploadVoucherMedia,
@@ -283,6 +288,9 @@ const CONNECTOR_DEFINITIONS = {
 export default {
   fetch(request, env, ctx) {
     return handleRequest(request, env, ctx);
+  },
+  async email(message, env, ctx) {
+    await handleAmazonSellerInboundEmail(message, env, ctx);
   },
   scheduled(_event, env, ctx) {
     ctx.waitUntil(Promise.all([
@@ -12290,6 +12298,59 @@ async function retryDueMessages(env, { campaignId = '', nonCampaignOnly = false 
       }]);
     }
   });
+}
+
+async function handleAmazonSellerInboundEmail(message, env, ctx) {
+  const recipient = String(message?.to || '').trim().toLowerCase();
+  const parsed = parseAmazonSellerRecipient(recipient, env);
+  if (!parsed) {
+    message.setReject('Mailbox is not configured for Amazon seller messaging.');
+    return;
+  }
+  const channel = await getChannel(env, parsed.channelId);
+  if (!channel) {
+    message.setReject('Unknown Amazon seller mailbox.');
+    return;
+  }
+  const rawBuffer = await new Response(message.raw).arrayBuffer();
+  const rawMime = new TextDecoder().decode(rawBuffer);
+  const subject = message.headers?.get?.('subject') || '';
+  const messageId = message.headers?.get?.('message-id') || '';
+  const date = message.headers?.get?.('date') || '';
+  const text = extractPlainTextFromMime(rawMime);
+  const event = amazonInboundEventFromEmail({
+    from: message.from,
+    to: recipient,
+    subject,
+    text,
+    messageId,
+    date
+  });
+  // Identity platform is email for Amazon relay buyers (marketplace relay addresses).
+  const emailChannel = { ...channel, connectorType: 'email' };
+  const stored = await storeInbound(env, emailChannel, event, {
+    source: 'amazon_seller_email',
+    from: message.from,
+    to: recipient,
+    subject,
+    messageId
+  });
+  console.log('amazon_seller_email_received', {
+    channelId: channel.channelId,
+    workspaceId: channel.workspaceId,
+    from: message.from,
+    stored: Boolean(stored)
+  });
+  if (stored) {
+    afterInboundStored(ctx, env, emailChannel, {
+      conversationId: stored.conversationId,
+      messageId: stored.messageId,
+      senderName: event.displayName,
+      preview: event.preview,
+      messageType: event.messageType,
+      message: { messageId: stored.messageId, timestamp: event.timestamp }
+    });
+  }
 }
 
 async function storeInbound(env, channel, event, rawPayload) {
