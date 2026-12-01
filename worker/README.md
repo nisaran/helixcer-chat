@@ -86,6 +86,10 @@ Password-reset email delivery:
 - `EMAIL_FROM`: From header, for example `Helixcer Chat <noreply@mail.helixcer.com>` (must use the Email Sending–onboarded subdomain).
 - `RESEND_API_KEY`: optional [Resend](https://resend.com) fallback when the Email binding is missing (local/tests). Without Email/Resend, invite links and in-profile password set/change still work; reset emails are skipped.
 
+Amazon Buyer-Seller Messaging (planned email relay):
+
+- `AMAZON_SELLER_EMAIL_DOMAIN`: hostname for per-channel mailboxes, default `chat.amazon.helixcer.com`. Addresses are `{channelId}@{AMAZON_SELLER_EMAIL_DOMAIN}`. Keep this separate from Workspace MX (`@helixcer.com`) and from app transactional mail (`mail.helixcer.com`). Onboard Email Routing + Sending on that subdomain later; do not point apex MX at Cloudflare while Google Workspace remains the inbox.
+
 If Google includes the Android OAuth client as the ID token's `azp` claim, set
 `GOOGLE_ANDROID_CLIENT_IDS` to that client ID (or a comma-separated allowlist).
 The token audience is always required to equal `GOOGLE_CLIENT_ID`.
