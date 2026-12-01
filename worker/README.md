@@ -82,8 +82,8 @@ In Meta, allow Helixcer app domains under Facebook Login for Business → Settin
 
 Password-reset email delivery:
 
-- `[[send_email]]` binding named `EMAIL` in `wrangler.toml` — preferred path via [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Onboard `helixcer.com` under **Email Sending** only (keep Google Workspace MX on the apex; do not enable Email Routing there if Workspace still receives `@helixcer.com` mail).
-- `EMAIL_FROM`: From header, for example `Helixcer Chat <noreply@helixcer.com>` (must use an Email Sending–onboarded domain).
+- `[[send_email]]` binding named `EMAIL` in `wrangler.toml` — preferred path via [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Onboard subdomain **`mail.helixcer.com`** under **Email Sending** (keeps Google Workspace MX on the apex; do not enable Email Routing on `@helixcer.com`).
+- `EMAIL_FROM`: From header, for example `Helixcer Chat <noreply@mail.helixcer.com>` (must use the Email Sending–onboarded subdomain).
 - `RESEND_API_KEY`: optional [Resend](https://resend.com) fallback when the Email binding is missing (local/tests). Without Email/Resend, invite links and in-profile password set/change still work; reset emails are skipped.
 
 If Google includes the Android OAuth client as the ID token's `azp` claim, set

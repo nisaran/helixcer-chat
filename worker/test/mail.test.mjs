@@ -49,7 +49,7 @@ test('passwordResetEmailContent includes the reset URL', () => {
 test('sendTransactionalEmail prefers Cloudflare Email binding over Resend', async () => {
   const calls = [];
   const env = {
-    EMAIL_FROM: 'Helixcer Chat <noreply@helixcer.com>',
+    EMAIL_FROM: 'Helixcer Chat <noreply@mail.helixcer.com>',
     RESEND_API_KEY: 're_should_not_run',
     EMAIL: {
       async send(payload) {
@@ -70,7 +70,7 @@ test('sendTransactionalEmail prefers Cloudflare Email binding over Resend', asyn
   assert.equal(result.messageId, 'msg_cf_1');
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].from, {
-    email: 'noreply@helixcer.com',
+    email: 'noreply@mail.helixcer.com',
     name: 'Helixcer Chat'
   });
   assert.equal(calls[0].to, 'owner@example.com');

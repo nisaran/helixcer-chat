@@ -11,7 +11,7 @@ export async function sendTransactionalEmail(env, { to, subject, text, html }) {
   if (!recipient || !recipient.includes('@')) {
     throw new Error('A valid recipient email is required.');
   }
-  const fromRaw = String(env.EMAIL_FROM || 'Helixcer Chat <noreply@helixcer.com>').trim();
+  const fromRaw = String(env.EMAIL_FROM || 'Helixcer Chat <noreply@mail.helixcer.com>').trim();
   const fromAddress = parseEmailAddress(fromRaw);
   const subjectText = String(subject || '');
   const textBody = String(text || '');
