@@ -86,9 +86,12 @@ Password-reset email delivery:
 - `EMAIL_FROM`: From header, for example `Helixcer Chat <noreply@mail.helixcer.com>` (must use the Email Sending–onboarded subdomain).
 - `RESEND_API_KEY`: optional [Resend](https://resend.com) fallback when the Email binding is missing (local/tests). Without Email/Resend, invite links and in-profile password set/change still work; reset emails are skipped.
 
-Amazon Buyer-Seller Messaging (planned email relay):
+Amazon Buyer-Seller Messaging (email relay):
 
-- `AMAZON_SELLER_EMAIL_DOMAIN`: hostname for per-channel mailboxes, default `chat.amazon.helixcer.com`. Addresses are `{channelId}@{AMAZON_SELLER_EMAIL_DOMAIN}`. Keep this separate from Workspace MX (`@helixcer.com`) and from app transactional mail (`mail.helixcer.com`). Onboard Email Routing + Sending on that subdomain later; do not point apex MX at Cloudflare while Google Workspace remains the inbox.
+- `AMAZON_SELLER_EMAIL_DOMAIN`: hostname for per-channel mailboxes, default `chat.amazon.helixcer.com`. Addresses are `{channelId}@{AMAZON_SELLER_EMAIL_DOMAIN}`.
+- Keep this separate from Workspace MX (`@helixcer.com`) and from app transactional mail (`mail.helixcer.com`). Never enable Email Routing on the apex while Google Workspace remains the inbox.
+- Worker `email()` handler accepts mail for `{channelId}@chat.amazon.helixcer.com`, looks up the enabled channel, and stores the message in the inbox.
+- Cloudflare dashboard (required once): **Email Service → Email Routing → helixcer.com → Settings → Subdomains** → add `chat.amazon` (MX for the subdomain only). Then **Routing Rules** → catch-all / Worker → `helixcer-chat-api`. Optionally onboard **Email Sending** for `chat.amazon` later for seller replies.
 
 If Google includes the Android OAuth client as the ID token's `azp` claim, set
 `GOOGLE_ANDROID_CLIENT_IDS` to that client ID (or a comma-separated allowlist).
