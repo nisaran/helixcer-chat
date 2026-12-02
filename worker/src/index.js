@@ -2,6 +2,7 @@ import {
   amazonInboundEventFromEmail,
   amazonInSellerEmailDomain,
   amazonInSellerMailbox,
+  classifyAmazonSellerEcho,
   extractAmazonEmailMetadata,
   extractEmailLocalPart,
   extractMimeHeader,
@@ -12447,6 +12448,101 @@ async function retryDueMessages(env, { campaignId = '', nonCampaignOnly = false 
   });
 }
 
+async function storeAmazonSellerEchoOutbound(env, channel, { buyerDisplayName, text, messageId, date, rawPayload }) {
+  const name = String(buyerDisplayName || '').trim();
+  if (!name || !String(text || '').trim()) return null;
+  const identity = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
+    FROM contact_identities ci
+    JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+    WHERE ci.workspace_id=?1 AND ci.platform='amazon_in_seller'
+      AND ci.profile_id LIKE '%@marketplace.amazon.in'
+      AND (LOWER(c.display_name)=LOWER(?2) OR LOWER(ci.display_name)=LOWER(?2))
+    ORDER BY ci.updated_at DESC, ci.identity_id LIMIT 1`)
+    .bind(channel.workspaceId, name).first();
+  if (!identity) return null;
+
+  const conversation = await env.DB.prepare(`SELECT conversation_id FROM conversations
+    WHERE workspace_id=?1 AND contact_id=?2 AND channel_id=?3
+    ORDER BY updated_at DESC, last_message_at DESC LIMIT 1`)
+    .bind(channel.workspaceId, identity.contact_id, channel.channelId).first();
+  if (!conversation) return null;
+
+  const providerEventKey = String(messageId || await hashText(JSON.stringify(rawPayload || {})));
+  const eventKey = `${channel.workspaceId}:${channel.channelId}:message:${providerEventKey}`;
+  const dedupe = await env.DB.prepare(`INSERT OR IGNORE INTO webhook_events (event_key,channel_id,event_type,received_at,workspace_id)
+    VALUES (?1,?2,'message',?3,?4)`).bind(eventKey, channel.channelId, new Date().toISOString(), channel.workspaceId).run();
+  if (!dedupe.meta?.changes) return null;
+
+  const now = new Date().toISOString();
+  const timestamp = normalizeTimestamp(date, now);
+  const storedMessageId = crypto.randomUUID();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO messages (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+        provider_message_id,status,timestamp,payload_json,workspace_id) VALUES (?1,?2,?3,?4,?5,'outbound','text',?6,?7,'sent',?8,?9,?10)`)
+        .bind(storedMessageId, conversation.conversation_id, identity.contact_id, channel.channelId, identity.identity_id,
+          String(text).slice(0, MAX_TEXT_LENGTH), String(messageId || ''), timestamp, truncateJson(rawPayload), channel.workspaceId),
+      env.DB.prepare(`UPDATE conversations SET last_message_at=?3,updated_at=?4
+        WHERE conversation_id=?1 AND workspace_id=?2`)
+        .bind(conversation.conversation_id, channel.workspaceId, timestamp, now)
+    ]);
+  } catch (error) {
+    await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(eventKey).run();
+    throw error;
+  }
+  await touchIdentityBinding(env, channel.workspaceId, identity.identity_id, channel.channelId,
+    'outbound', conversation.conversation_id, timestamp).catch(() => {});
+  const conversationItem = await getConversationItem(env, channel.workspaceId, conversation.conversation_id);
+  const message = {
+    messageId: storedMessageId, conversationId: conversation.conversation_id, channelId: channel.channelId,
+    contactIdentityId: identity.identity_id, identityId: identity.identity_id,
+    direction: 'outbound', messageType: 'text', text: String(text).slice(0, MAX_TEXT_LENGTH),
+    status: 'sent', timestamp,
+    channelMessageId: String(messageId || ''), error: '',
+    senderName: String(identity.contact_display_name || name).slice(0, 120) || name,
+    connectorType: channel.connectorType, channelName: channel.name || '',
+    channelProfileId: 'amazon_seller_echo'
+  };
+  await broadcast(env, channel.workspaceId, {
+    type: 'message.created',
+    conversationId: conversation.conversation_id,
+    messageId: storedMessageId,
+    message,
+    conversation: conversationItem
+  }).catch(() => {});
+  return { messageId: storedMessageId, conversationId: conversation.conversation_id };
+}
+
+// Returns true when the email was fully handled (synced echo or dropped system notification).
+async function handleAmazonSellerEcho(env, channel, { headerFrom, replyTo, envelopeFrom, subject, text, messageId, date, rawPayload, ctx }) {
+  const echo = classifyAmazonSellerEcho({ headerFrom, replyTo, envelopeFrom, subject });
+  if (!echo.isSellerEcho && !echo.isSystemNotification) return false;
+  if (echo.isSellerEcho) {
+    const synced = await storeAmazonSellerEchoOutbound(env, channel, {
+      buyerDisplayName: echo.buyerDisplayName,
+      text,
+      messageId,
+      date,
+      rawPayload
+    });
+    console.log('amazon_in_seller_seller_echo_sync', {
+      channelId: channel.channelId,
+      workspaceId: channel.workspaceId,
+      buyerDisplayName: echo.buyerDisplayName,
+      synced: Boolean(synced),
+      conversationId: synced?.conversationId || ''
+    });
+  } else {
+    console.log('amazon_in_seller_system_notification_dropped', {
+      channelId: channel.channelId,
+      workspaceId: channel.workspaceId,
+      subject
+    });
+  }
+  await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: date || new Date().toISOString() });
+  return true;
+}
+
 async function handleAmazonInSellerInboundHttp(request, env, ctx) {
   const check = verifyAmazonInboundSecret({ headers: request.headers, url: request.url, env });
   if (!check.configured) {
@@ -12487,6 +12583,26 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
   const channel = await getChannel(env, parsed.channelId);
   if (!channel || channel.connectorType !== 'amazon_in_seller') {
     return json({ ok: false, error: 'Unknown Amazon India Seller mailbox.' }, 404);
+  }
+  const echoed = await handleAmazonSellerEcho(env, channel, {
+    headerFrom: normalized.headerFrom || normalized.from,
+    replyTo: normalized.replyTo || '',
+    envelopeFrom: normalized.envelopeFrom || '',
+    subject: normalized.subject,
+    text: normalized.text,
+    messageId: normalized.messageId,
+    date: normalized.date,
+    rawPayload: {
+      source: 'amazon_in_seller_seller_echo',
+      from: normalized.from,
+      to: parsed.address,
+      subject: normalized.subject,
+      messageId: normalized.messageId
+    },
+    ctx
+  });
+  if (echoed) {
+    return json({ ok: true, stored: false, channelId: channel.channelId });
   }
   const event = amazonInboundEventFromEmail({
     from: normalized.from,
@@ -12546,6 +12662,27 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   const date = message.headers?.get?.('date') || extractMimeHeader(rawMime, 'date') || '';
   const text = extractPlainTextFromMime(rawMime);
   const metadata = extractAmazonEmailMetadata(rawMime);
+  const echoed = await handleAmazonSellerEcho(env, channel, {
+    headerFrom,
+    replyTo,
+    envelopeFrom: message.from,
+    subject,
+    text,
+    messageId,
+    date,
+    rawPayload: {
+      source: 'amazon_in_seller_seller_echo',
+      from: extractEmailLocalPart(headerFrom) || headerFrom,
+      headerFrom,
+      replyTo,
+      envelopeFrom: message.from,
+      to: recipient,
+      subject,
+      messageId
+    },
+    ctx
+  });
+  if (echoed) return;
   const event = amazonInboundEventFromEmail({
     from: message.from,
     headerFrom,

@@ -433,5 +433,56 @@ test('Amazon India Seller channel verify and outbound reply send threaded email 
   assert.equal(failedRow.status, 'failed');
   assert.match(failedRow.error, /Email Sending for helixcer\.win/i);
 
+  // Seller echo: replying from Seller Central makes Amazon email the seller mailbox
+  // `"Amazon.in" <donotreply@amazon.com>` / `Your email to NISAR` with the seller's own text.
+  // It must NOT create a donotreply@amazon.com contact; it syncs as outbound to NISAR.
+  const echoRawMime = [
+    'From: "Amazon.in" <donotreply@amazon.com>',
+    'To: amazon-in-main@helixcer.win',
+    'Reply-To: "Amazon.in" <donotreply@amazon.com>',
+    'Subject: Your email to NISAR',
+    'Message-ID: <echo-1@eu-west-1.amazonses.com>',
+    'Date: Wed, 02 Dec 2026 09:53:41 +0000',
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    'You have received a message.',
+    '------------- Message:  -------------',
+    'Your product will be shipped soon',
+    '------------- End message -------------'
+  ].join('\r\n');
+  await worker.email({
+    from: '010201a2362c9690-4d3dcc29-53ef-4263-b29b-17261b576a48-000000@eu-west-1.amazonses.com',
+    to: 'amazon-in-main@helixcer.win',
+    headers: new Headers({
+      from: '"Amazon.in" <donotreply@amazon.com>',
+      to: 'amazon-in-main@helixcer.win',
+      'reply-to': '"Amazon.in" <donotreply@amazon.com>',
+      subject: 'Your email to NISAR',
+      'message-id': '<echo-1@eu-west-1.amazonses.com>',
+      date: 'Wed, 02 Dec 2026 09:53:41 +0000'
+    }),
+    raw: new Response(echoRawMime).body,
+    setReject(reason) {
+      throw new Error(`Unexpected email reject: ${reason}`);
+    }
+  }, env, { waitUntil() {} });
+
+  const identities = database.prepare("SELECT profile_id FROM contact_identities WHERE platform='amazon_in_seller' ORDER BY created_at").all();
+  assert.deepEqual(
+    identities.map((row) => row.profile_id),
+    ['g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in'],
+    'echo must not create donotreply@amazon.com contact'
+  );
+
+  const syncedEcho = database.prepare("SELECT conversation_id, direction, status, text FROM messages WHERE text='Your product will be shipped soon'").get();
+  assert.equal(syncedEcho.conversation_id, inboundMsg.conversation_id);
+  assert.equal(syncedEcho.direction, 'outbound');
+  assert.equal(syncedEcho.status, 'sent');
+  assert.equal(syncedEcho.text, 'Your product will be shipped soon');
+
+  const echoConversationCount = database.prepare('SELECT COUNT(1) AS n FROM conversations cv JOIN contacts c ON c.contact_id=cv.contact_id WHERE c.display_name=?1').get('Amazon.in').n;
+  assert.equal(echoConversationCount, 0, 'echo must not create Amazon.in/donotreply conversation');
+
   database.close();
 });

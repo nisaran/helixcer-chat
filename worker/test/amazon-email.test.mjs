@@ -4,12 +4,15 @@ import {
   amazonInboundEventFromEmail,
   amazonInSellerEmailDomain,
   amazonInSellerMailbox,
+  classifyAmazonSellerEcho,
   cleanAmazonEmailText,
   decodeRfc2047,
+  extractAmazonSellerRecipientName,
   extractEmailDisplayName,
   extractMimeHeader,
   extractPlainTextFromMime,
   isAmazonBounceAddress,
+  isAmazonNoReplySystemAddress,
   parseAmazonInSellerRecipient,
   resolveAmazonSender
 } from '../src/amazon-email.js';
@@ -212,4 +215,25 @@ test('decodeRfc2047 and extractMimeHeader decode encoded From headers', () => {
   assert.equal(decodeRfc2047('=?UTF-8?Q?NISAR?= <buyer@marketplace.amazon.in>'), 'NISAR <buyer@marketplace.amazon.in>');
   const raw = 'From: =?UTF-8?B?TklTQVI=?=\r\n <g01gp0gvmscg8zs+ce5d5094@marketplace.amazon.in>\r\nSubject: Hi\r\n\r\nBody';
   assert.equal(extractMimeHeader(raw, 'from'), 'NISAR <g01gp0gvmscg8zs+ce5d5094@marketplace.amazon.in>');
+});
+
+test('classifyAmazonSellerEcho detects seller echo sent from Seller Central', () => {
+  const echo = classifyAmazonSellerEcho({
+    headerFrom: '"Amazon.in" <donotreply@amazon.com>',
+    replyTo: '"Amazon.in" <donotreply@amazon.com>',
+    envelopeFrom: '010201a2362c9690-4d3dcc29-53ef-4263-b29b-17261b576a48-000000@eu-west-1.amazonses.com',
+    subject: 'Your email to NISAR'
+  });
+  assert.deepEqual(echo, { isSellerEcho: true, isSystemNotification: false, buyerDisplayName: 'NISAR' });
+  assert.equal(extractAmazonSellerRecipientName('Your email to NISAR'), 'NISAR');
+  assert.equal(isAmazonNoReplySystemAddress('"Amazon.in" <donotreply@amazon.com>'), true);
+  assert.equal(isAmazonNoReplySystemAddress('010201a2362c9690-4d3dcc29-53ef-4263-b29b-17261b576a48-000000@eu-west-1.amazonses.com'), false);
+});
+
+test('classifyAmazonSellerEcho does not flag buyer relay messages', () => {
+  const buyer = classifyAmazonSellerEcho({
+    headerFrom: '"NISAR" <g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>',
+    subject: 'Product details enquiry from Amazon customer NISAR'
+  });
+  assert.deepEqual(buyer, { isSellerEcho: false, isSystemNotification: false, buyerDisplayName: '' });
 });
