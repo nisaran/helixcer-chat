@@ -4322,7 +4322,7 @@ test('flat contact platform IDs create, extend, protect history, and export one 
   const createdBody = await created.json();
   const contactId = createdBody.contactId;
   assert.deepEqual(createdBody.item.platformIds, {
-    whatsapp: '919999911111', telegram: 'tg-flat-1', instagram: '', facebook: '', email: '', google: ''
+    whatsapp: '919999911111', telegram: 'tg-flat-1', instagram: '', facebook: '', email: '', google: '', amazon_in_seller: ''
   });
   assert.equal(createdBody.item.identities.length, 2, 'legacy identity views remain available for routing clients');
   assert.equal(database.prepare(`SELECT COUNT(*) AS count FROM contact_platform_ids

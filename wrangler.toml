@@ -24,6 +24,9 @@ EMAIL_FROM = "Helixcer Chat <noreply@mail.helixcer.com>"
 # Amazon India Seller messaging uses {channelId}@{AMAZON_IN_SELLER_EMAIL_DOMAIN}.
 # Keep this off the Workspace apex and off mail.helixcer.com (app transactional).
 AMAZON_IN_SELLER_EMAIL_DOMAIN = "chat.amazon.helixcer.com"
+# Optional HTTP email-parse fallback (Mailgun/SendGrid/Postmark):
+# POST /webhooks/amazon-in-seller/inbound requires AMAZON_IN_SELLER_INBOUND_SECRET
+# as a Worker secret (never commit the value).
 
 # Cloudflare Email Service (Workers binding). Onboard Email Sending for
 # subdomain mail.helixcer.com (keeps Google Workspace MX on the apex).
