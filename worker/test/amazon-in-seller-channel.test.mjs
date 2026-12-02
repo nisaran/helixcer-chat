@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { handleRequest } from '../src/index.js';
+import worker, { handleRequest } from '../src/index.js';
 
 class TestD1Statement {
   constructor(statement, values = []) {
@@ -184,5 +184,108 @@ test('migration renames amazon_seller provider_type to amazon_in_seller', async 
     .get('legacy-amazon');
   assert.equal(row.provider_type, 'amazon_in_seller');
   assert.equal(JSON.parse(row.config_json).authMode, 'amazon_in_seller_email');
+  database.close();
+});
+
+test('Worker email() uses MIME From header (not SES bounce envelope), keeps one thread, and extracts body', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer recovery-secret',
+      'Content-Type': 'application/json',
+      Origin: 'https://chat.helixcer.com'
+    },
+    body: JSON.stringify({
+      channelId: 'amazon-in-main',
+      name: 'Helixcer',
+      connectorType: 'amazon_in_seller',
+      config: {},
+      credentials: {}
+    })
+  }), env);
+  assert.equal(created.status, 201);
+
+  const buyerHeaderFrom = 'NISAR <g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>';
+  const buildEmail = ({ envelopeFrom, messageId, bodyText }) => {
+    const rawMime = [
+      `From: ${buyerHeaderFrom}`,
+      'To: amazon-in-main@helixcer.win',
+      'Subject: Product details enquiry from Amazon customer NISAR',
+      `Message-ID: ${messageId}`,
+      'Date: Wed, 02 Dec 2026 08:17:16 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed;',
+      '\tboundary="----=_Outer_1"',
+      '',
+      '------=_Outer_1',
+      'Content-Type: multipart/alternative;',
+      '\tboundary="----=_Inner_1"',
+      '',
+      '------=_Inner_1',
+      'Content-Type: text/plain; charset=UTF-8',
+      '',
+      'You have received a message.',
+      '',
+      'ASIN: B0HFPRJ5NB',
+      '------=_Inner_1',
+      'Content-Type: text/html; charset=UTF-8',
+      '',
+      `<html><body><p>You have received a message.</p><p>ASIN: B0HFPRJ5NB</p><p><b>Message:</b></p><div>${bodyText}</div><p>View Message</p><p>Resolve case</p></body></html>`,
+      '------=_Inner_1--',
+      '------=_Outer_1--'
+    ].join('\r\n');
+    const hdrs = new Headers({
+      from: buyerHeaderFrom,
+      to: 'amazon-in-main@helixcer.win',
+      subject: 'Product details enquiry from Amazon customer NISAR',
+      'message-id': messageId,
+      date: 'Wed, 02 Dec 2026 08:17:16 +0000'
+    });
+    return {
+      from: envelopeFrom,
+      to: 'amazon-in-main@helixcer.win',
+      headers: hdrs,
+      raw: new Response(rawMime).body,
+      setReject(reason) {
+        throw new Error(`Unexpected email reject: ${reason}`);
+      }
+    };
+  };
+
+  await worker.email(buildEmail({
+    envelopeFrom: '010201a235ceef90-921b152d-4f51-4049-8fc0-abd27b7d015e-000000@eu-west-1.amazonses.com',
+    messageId: '<010201a235ceef90-921b152d-4f51-4049-8fc0-abd27b7d015e-000000@eu-west-1.amazonses.com>',
+    bodyText: 'Is it compatible with dgtf'
+  }), env, { waitUntil() {} });
+
+  await worker.email(buildEmail({
+    envelopeFrom: '010201a235d45291-a2c371a9-2a98-4a51-8125-6d2906c00921-000000@eu-west-1.amazonses.com',
+    messageId: '<010201a235d45291-a2c371a9-2a98-4a51-8125-6d2906c00921-000000@eu-west-1.amazonses.com>',
+    bodyText: 'Second question about warranty'
+  }), env, { waitUntil() {} });
+
+  const contacts = database.prepare('SELECT contact_id, display_name FROM contacts').all();
+  assert.equal(contacts.length, 1, 'both emails from same buyer must reuse one contact');
+  assert.equal(contacts[0].display_name, 'NISAR');
+
+  const identities = database.prepare('SELECT platform, profile_id FROM contact_identities').all();
+  assert.equal(identities.length, 1);
+  assert.equal(identities[0].platform, 'amazon_in_seller');
+  assert.equal(identities[0].profile_id, 'g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in');
+
+  const conversations = database.prepare('SELECT conversation_id FROM conversations').all();
+  assert.equal(conversations.length, 1, 'both emails must stay in the same chat');
+
+  const messages = database.prepare("SELECT text FROM messages WHERE direction='inbound' ORDER BY rowid ASC").all();
+  assert.equal(messages.length, 2);
+  assert.match(messages[0].text, /Is it compatible with dgtf/);
+  assert.match(messages[0].text, /ASIN: B0HFPRJ5NB/);
+  assert.match(messages[1].text, /Second question about warranty/);
+
+  const channelRow = database.prepare('SELECT config_json FROM channels WHERE channel_id=?1').get('amazon-in-main');
+  assert.ok(JSON.parse(channelRow.config_json).lastWebhookAt, 'lastWebhookAt should be stamped');
+
   database.close();
 });

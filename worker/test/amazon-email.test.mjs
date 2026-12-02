@@ -5,9 +5,13 @@ import {
   amazonInSellerEmailDomain,
   amazonInSellerMailbox,
   cleanAmazonEmailText,
+  decodeRfc2047,
   extractEmailDisplayName,
+  extractMimeHeader,
   extractPlainTextFromMime,
-  parseAmazonInSellerRecipient
+  isAmazonBounceAddress,
+  parseAmazonInSellerRecipient,
+  resolveAmazonSender
 } from '../src/amazon-email.js';
 
 test('amazonInSellerEmailDomain defaults to helixcer.win', () => {
@@ -138,4 +142,64 @@ test('amazonInboundEventFromEmail builds storeInbound event', () => {
   assert.equal(event.preview, 'Where is my order?');
   assert.equal(event.messageType, 'text');
   assert.equal(event.providerMessageId, '<abc@amazon>');
+});
+
+test('extractPlainTextFromMime handles nested multipart/mixed -> multipart/alternative with Begin/End markers and folded headers', () => {
+  const mime = [
+    'MIME-Version: 1.0',
+    'From: NISAR <g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>',
+    'Subject: Product details enquiry from Amazon customer NISAR',
+    'Content-Type: multipart/mixed;',
+    '\tboundary="----=_Part_Outer_1"',
+    '',
+    '------=_Part_Outer_1',
+    'Content-Type: multipart/alternative;',
+    '\tboundary="----=_Part_Inner_2"',
+    '',
+    '------=_Part_Inner_2',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: quoted-printable',
+    '',
+    'You have received a message.',
+    '',
+    'ASIN: B0HFPRJ5NB',
+    '',
+    '------------- Begin message -------------',
+    '',
+    'Is it compatible with dgtf=3F',
+    '',
+    '------------- End message -------------',
+    '',
+    'For Your Information: To help protect the trust and safety of our marketplace.',
+    '------=_Part_Inner_2',
+    'Content-Type: text/html; charset=UTF-8',
+    'Content-Transfer-Encoding: quoted-printable',
+    '',
+    '<html><body><table><tr><td>You have received a message.</td></tr><tr><td>ASIN: B0HFPRJ5NB</td></tr><tr><td><b>Message:</b></td></tr><tr><td>Is it compatible with dgtf?</td></tr><tr><td>View Message</td><td>Resolve case</td></tr></table></body></html>',
+    '------=_Part_Inner_2--',
+    '------=_Part_Outer_1--'
+  ].join('\r\n');
+  const text = extractPlainTextFromMime(mime);
+  assert.match(text, /^Is it compatible with dgtf\?/);
+  assert.match(text, /ASIN: B0HFPRJ5NB/);
+  assert.doesNotMatch(text, /For Your Information/);
+  assert.doesNotMatch(text, /Resolve case/);
+});
+
+test('resolveAmazonSender uses MIME From header over Amazon SES bounce envelope', () => {
+  const sender = resolveAmazonSender({
+    headerFrom: 'NISAR <g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>',
+    envelopeFrom: '010201a235d45291-a2c371a9-2a98-4a51-8125-6d2906c00921-000000@eu-west-1.amazonses.com',
+    subject: 'Product details enquiry from Amazon customer NISAR'
+  });
+  assert.equal(sender.address, 'g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in');
+  assert.equal(sender.displayName, 'NISAR');
+  assert.equal(isAmazonBounceAddress('010201a235d45291-a2c371a9-2a98-4a51-8125-6d2906c00921-000000@eu-west-1.amazonses.com'), true);
+  assert.equal(isAmazonBounceAddress('g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in'), false);
+});
+
+test('decodeRfc2047 and extractMimeHeader decode encoded From headers', () => {
+  assert.equal(decodeRfc2047('=?UTF-8?Q?NISAR?= <buyer@marketplace.amazon.in>'), 'NISAR <buyer@marketplace.amazon.in>');
+  const raw = 'From: =?UTF-8?B?TklTQVI=?=\r\n <g01gp0gvmscg8zs+ce5d5094@marketplace.amazon.in>\r\nSubject: Hi\r\n\r\nBody';
+  assert.equal(extractMimeHeader(raw, 'from'), 'NISAR <g01gp0gvmscg8zs+ce5d5094@marketplace.amazon.in>');
 });
