@@ -4,6 +4,7 @@ import {
   amazonInboundEventFromEmail,
   amazonInSellerEmailDomain,
   amazonInSellerIncomingDomain,
+  amazonInSellerIncomingDomains,
   amazonInSellerMailbox,
   amazonInSellerOutgoingDomain,
   classifyAmazonSellerEcho,
@@ -52,6 +53,20 @@ test('amazonInSellerIncomingDomain reads AMAZON_IN_SELLER_INCOMING_DOMAIN', () =
     amazonInSellerIncomingDomain({ AMAZON_IN_SELLER_INCOMING_DOMAIN: 'Marketplace.Amazon.In' }),
     'marketplace.amazon.in'
   );
+});
+
+test('amazonInSellerIncomingDomains supports comma-separated lists', () => {
+  assert.deepEqual(
+    amazonInSellerIncomingDomains({ AMAZON_IN_SELLER_INCOMING_DOMAIN: 'marketplace.amazon.in, helixcer.com' }),
+    ['marketplace.amazon.in', 'helixcer.com']
+  );
+});
+
+test('isAmazonIncomingSenderAllowed accepts any domain in the list', () => {
+  const env = { AMAZON_IN_SELLER_INCOMING_DOMAIN: 'marketplace.amazon.in,helixcer.com' };
+  assert.equal(isAmazonIncomingSenderAllowed({ headerFrom: 'NISAR <g01+x@marketplace.amazon.in>' }, env), true);
+  assert.equal(isAmazonIncomingSenderAllowed({ headerFrom: 'Nisar <nisaran@helixcer.com>' }, env), true);
+  assert.equal(isAmazonIncomingSenderAllowed({ headerFrom: 'Spammer <spammer@example.com>' }, env), false);
 });
 
 test('amazonInSellerOutgoingDomain throws when AMAZON_IN_SELLER_OUTGOING_DOMAIN is unset', () => {

@@ -5,29 +5,31 @@
  *   AMAZON_IN_SELLER_EMAIL_DOMAIN): Helixcer's own domain — the From address
  *   for replies and the mailbox domain Amazon sends notifications to
  *   ({channelId}@domain), e.g. helixcer.win. There is no hardcoded default.
- * - AMAZON_IN_SELLER_INCOMING_DOMAIN: only accept inbound mail whose sender
- *   domain matches, e.g. marketplace.amazon.in (Amazon's buyer relay domain).
+ * - AMAZON_IN_SELLER_INCOMING_DOMAIN: comma-separated sender domains;
+ *   inbound mail is only accepted when a sender domain matches, e.g.
+ *   "marketplace.amazon.in" (Amazon's buyer relay domain). Add extra
+ *   domains (e.g. for temporary testing) as "marketplace.amazon.in,helixcer.com".
  */
 
 const DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN = 'marketplace.amazon.in';
 
-function normalizeHostname(value, varName) {
-  const domain = String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/^@+/, '')
-    .replace(/\.+$/, '');
-  if (!domain || !domain.includes('.')) {
-    throw new Error(`${varName} must be a hostname like helixcer.win`);
+export function amazonInSellerIncomingDomains(env = {}) {
+  const raw = String(
+    env.AMAZON_IN_SELLER_INCOMING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN
+  );
+  const domains = raw
+    .split(',')
+    .map((part) => part.trim().toLowerCase().replace(/^@+/, '').replace(/\.+$/, ''))
+    .filter(Boolean);
+  if (!domains.length || domains.some((domain) => !domain.includes('.'))) {
+    throw new Error('AMAZON_IN_SELLER_INCOMING_DOMAIN must be a comma-separated hostname list like marketplace.amazon.in');
   }
-  return domain;
+  return [...new Set(domains)];
 }
 
+/** @deprecated Prefer amazonInSellerIncomingDomains */
 export function amazonInSellerIncomingDomain(env = {}) {
-  return normalizeHostname(
-    env.AMAZON_IN_SELLER_INCOMING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN,
-    'AMAZON_IN_SELLER_INCOMING_DOMAIN'
-  );
+  return amazonInSellerIncomingDomains(env)[0];
 }
 
 /**
@@ -385,18 +387,18 @@ function hostMatchesDomain(host, domain) {
 }
 
 /**
- * Inbound sender allow-list: only accept Amazon mail whose sender domain is
- * AMAZON_IN_SELLER_INCOMING_DOMAIN (default marketplace.amazon.in). Accepts
- * when the MIME From:, Reply-To:, or the SMTP envelope MAIL FROM matches —
- * Amazon delivers via an SES bounce envelope (amazonses.com) while the
- * buyer's relay address lives in the MIME From: @marketplace.amazon.in.
- * Seller Central echoes (donotreply@amazon.com) are classified separately
- * and must be checked before this filter.
+ * Inbound sender allow-list: only accept Amazon mail whose sender domain is in
+ * AMAZON_IN_SELLER_INCOMING_DOMAIN (default marketplace.amazon.in; the var
+ * accepts a comma-separated list). Accepts when the MIME From:, Reply-To:, or
+ * the SMTP envelope MAIL FROM matches — Amazon delivers via an SES bounce
+ * envelope (amazonses.com) while the buyer's relay address lives in the MIME
+ * From: @marketplace.amazon.in. Seller Central echoes (donotreply@amazon.com)
+ * are classified separately and must be checked before this filter.
  */
 export function isAmazonIncomingSenderAllowed({ headerFrom = '', replyTo = '', envelopeFrom = '' } = {}, env = {}) {
-  const allowed = amazonInSellerIncomingDomain(env);
+  const allowedDomains = amazonInSellerIncomingDomains(env);
   const candidates = [headerFrom, replyTo, envelopeFrom];
-  return candidates.some((value) => hostMatchesDomain(amazonDomainOf(value), allowed));
+  return candidates.some((value) => allowedDomains.some((domain) => hostMatchesDomain(amazonDomainOf(value), domain)));
 }
 
 /**
