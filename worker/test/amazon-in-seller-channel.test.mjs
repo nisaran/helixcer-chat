@@ -281,8 +281,8 @@ test('Worker email() uses MIME From header (not SES bounce envelope), keeps one 
 
   const messages = database.prepare("SELECT text FROM messages WHERE direction='inbound' ORDER BY rowid ASC").all();
   assert.equal(messages.length, 2);
-  assert.equal(messages[0].text, 'Is it compatible with dgtf');
-  assert.equal(messages[1].text, 'Second question about warranty');
+  assert.equal(messages[0].text, 'ASIN: B0HFPRJ5NB\n\nIs it compatible with dgtf');
+  assert.equal(messages[1].text, 'ASIN: B0HFPRJ5NB\n\nSecond question about warranty');
 
   const channelRow = database.prepare('SELECT config_json FROM channels WHERE channel_id=?1').get('amazon-in-main');
   assert.ok(JSON.parse(channelRow.config_json).lastWebhookAt, 'lastWebhookAt should be stamped');

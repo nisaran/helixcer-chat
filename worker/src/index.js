@@ -12618,7 +12618,9 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
     subject: normalized.subject,
     text: normalized.text,
     messageId: normalized.messageId,
-    date: normalized.date
+    date: normalized.date,
+    orderId: normalized.orderId,
+    asin: normalized.asin
   });
   const stored = await storeInbound(env, channel, event, {
     source: 'amazon_in_seller_email_http',
@@ -12703,7 +12705,9 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
     subject,
     text,
     messageId,
-    date
+    date,
+    orderId: metadata.orderId,
+    asin: metadata.asin
   });
   // Buyer relay addresses are stored on the amazon_in_seller identity platform.
   const stored = await storeInbound(env, channel, event, {

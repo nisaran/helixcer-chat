@@ -251,12 +251,17 @@ export function normalizeAmazonInboundEmail(input = {}) {
   if (html) candidates.push({ kind: 'html', raw: stripHtmlToText(html) });
   const text = pickBestAmazonTextCandidate(candidates);
 
+  // Extract order/ASIN from the raw (pre-clean) text for the inbox header.
+  const metadata = extractAmazonEmailMetadata(
+    [subject, plainText || '', html ? stripHtmlToText(html) : ''].join('\n')
+  );
+
   let messageId = pick(data, ['messageId', 'MessageID', 'Message-Id', 'message-id', 'MessageId', 'id']);
   let date = pick(data, ['date', 'Date', 'timestamp']);
   if (!messageId) messageId = headerValue(headers, 'Message-ID');
   if (!date) date = headerValue(headers, 'Date');
 
-  return { to, from, headerFrom, replyTo: replyTo || '', envelopeFrom: envelopeFrom || '', subject, text, messageId, date, provider };
+  return { to, from, headerFrom, replyTo: replyTo || '', envelopeFrom: envelopeFrom || '', subject, text, messageId, date, provider, orderId: metadata.orderId, asin: metadata.asin };
 }
 
 export function decodeRfc2047(value) {
@@ -452,12 +457,36 @@ function hasSubstantiveAmazonBody(cleanedText) {
 
 export function extractAmazonEmailMetadata(value) {
   const text = String(value || '');
-  const asin = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
   const orderId = text.match(/Order\s*(?:ID|#):\s*([0-9]{3}-[0-9]{7}-[0-9]{7})/i);
+  let asinMatch = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
+  if (!asinMatch) {
+    // HTML table form: "1 B0HFPRJ5NB Helixcer Capricorn ..." or "| B0HFPRJ5NB |".
+    asinMatch = text.match(/(?:^|\n)\s*#?\s*\d+\s+([A-Z0-9]{10})\b/)
+      || text.match(/\|\s*([A-Z0-9]{10})\s*\|/);
+  }
   return {
     orderId: orderId ? orderId[1] : '',
-    asin: asin ? asin[1].toUpperCase() : ''
+    asin: asinMatch ? asinMatch[1].toUpperCase() : ''
   };
+}
+
+/**
+ * Compose the inbox message text for Amazon India Seller mail:
+ *
+ *   Order ID: 402-8130053-5423518
+ *   ASIN: B0HFPRJ5NB
+ *
+ *   <buyer message>
+ *
+ * The Order ID / ASIN lines are omitted when the mail carries none.
+ */
+export function composeAmazonInboxText(body, { orderId = '', asin = '' } = {}) {
+  const text = String(body || '').trim();
+  const headerLines = [];
+  if (orderId) headerLines.push(`Order ID: ${orderId}`);
+  if (asin) headerLines.push(`ASIN: ${asin}`);
+  if (!headerLines.length) return text;
+  return text ? `${headerLines.join('\n')}\n\n${text}` : headerLines.join('\n');
 }
 
 const AMAZON_FOOTER_START_PATTERN = /(?:Was this review helpful\?|View Message|Resolve case|Report suspicious|This service is provided solely for communication with buyers|Please be aware that Amazon will never ask you|For your information:\s*To help (?:to )?protect|Copyright \d{4}\s+Amazon|Reply to this message|Respond on Seller Central|SPC-[A-Z0-9-]+)/i;
@@ -513,8 +542,13 @@ export function cleanAmazonEmailText(value) {
     if (/^-{3,}\s*(?:Begin\s+message|Message\s*:?|End\s+message)\s*-{3,}$/i.test(trimmed)) continue;
     if (/^You have received a message\.?$/i.test(trimmed)) continue;
     if (/^amazon$/i.test(trimmed)) continue;
+    if (/^\[image:[^\]]*\]\s*$/i.test(trimmed)) continue;
+    if (/^<?https?:\/\/\S+>?$/i.test(trimmed)) continue;
     if (/^ASIN:\s*[A-Z0-9]{10}$/i.test(trimmed)) continue;
-    if (/^Order\s*(?:ID|#):\s*[0-9-]+$/i.test(trimmed)) continue;
+    if (/^Order\s*(?:ID|#):\s*[0-9-]+\s*:?$/i.test(trimmed)) continue;
+    if (/^#\s*ASIN\s+Product\s+Name$/i.test(trimmed)) continue;
+    if (/^#?\s*\d+\s+[A-Z0-9]{10}\s+\S/.test(trimmed)) continue;
+    if (/^\*?\s*Message:?\s*\*?$/i.test(trimmed)) continue;
     if (/^https?:\/\/sellercentral\.amazon\.[a-z.]+\/\S*$/i.test(trimmed)) continue;
     if (/^Unsubscribe$/i.test(trimmed)) continue;
     kept.push(trimmed);
@@ -658,7 +692,9 @@ export function amazonInboundEventFromEmail({
   subject = '',
   text = '',
   messageId = '',
-  date = ''
+  date = '',
+  orderId = '',
+  asin = ''
 } = {}) {
   const sender = resolveAmazonSender({
     headerFrom: headerFrom || from,
@@ -666,7 +702,7 @@ export function amazonInboundEventFromEmail({
     envelopeFrom: from,
     subject
   });
-  const body = String(text || '').trim();
+  const body = composeAmazonInboxText(String(text || '').trim(), { orderId, asin });
   const preview = body.slice(0, 240) || decodeRfc2047(String(subject || '').trim()) || 'Amazon India Seller message';
   const timestamp = date ? new Date(date).toISOString() : new Date().toISOString();
   return {
