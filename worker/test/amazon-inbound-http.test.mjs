@@ -8,7 +8,7 @@ import {
   verifyAmazonInboundSecret
 } from '../src/amazon-email.js';
 
-const env = { AMAZON_IN_SELLER_EMAIL_DOMAIN: 'helixcer.win' };
+const env = { AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win' };
 
 test('extractEmailAddresses pulls addresses from display-name lists', () => {
   assert.deepEqual(

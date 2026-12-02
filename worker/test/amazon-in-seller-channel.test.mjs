@@ -81,7 +81,8 @@ function envFor(DB, overrides = {}) {
     ADMIN_TOKEN: 'recovery-secret',
     RECOVERY_MODE: 'true',
     CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2),
-    AMAZON_IN_SELLER_EMAIL_DOMAIN: 'helixcer.win',
+    AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win',
+    AMAZON_IN_SELLER_INCOMING_DOMAIN: 'marketplace.amazon.in',
     ...overrides
   };
   env.INBOX_HUB = {

@@ -16,38 +16,31 @@ import {
   isAmazonBounceAddress,
   isAmazonIncomingSenderAllowed,
   isAmazonNoReplySystemAddress,
-  isAmazonOutgoingRecipientAllowed,
   parseAmazonInSellerRecipient,
   resolveAmazonSender
 } from '../src/amazon-email.js';
 
-test('amazonInSellerEmailDomain defaults to helixcer.win', () => {
-  assert.equal(amazonInSellerEmailDomain({}), 'helixcer.win');
-});
-
-test('amazonInSellerEmailDomain reads AMAZON_IN_SELLER_EMAIL_DOMAIN', () => {
+test('amazonInSellerEmailDomain delegates to the outgoing domain', () => {
   assert.equal(
-    amazonInSellerEmailDomain({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'Helixcer.Win' }),
+    amazonInSellerEmailDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'Helixcer.Win' }),
     'helixcer.win'
   );
-});
-
-test('amazonInSellerEmailDomain falls back to legacy AMAZON_SELLER_EMAIL_DOMAIN', () => {
-  assert.equal(
-    amazonInSellerEmailDomain({ AMAZON_SELLER_EMAIL_DOMAIN: 'legacy.amazon.helixcer.com' }),
-    'legacy.amazon.helixcer.com'
-  );
+  assert.throws(() => amazonInSellerEmailDomain({}), /AMAZON_IN_SELLER_OUTGOING_DOMAIN/);
 });
 
 test('amazonInSellerMailbox builds channel addresses', () => {
   assert.equal(
-    amazonInSellerMailbox({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'helixcer.win' }, 'ch_abc'),
+    amazonInSellerMailbox({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win' }, 'ch_abc'),
     'ch_abc@helixcer.win'
   );
 });
 
+test('amazonInSellerMailbox requires the outgoing domain', () => {
+  assert.throws(() => amazonInSellerMailbox({}, 'ch_abc'), /AMAZON_IN_SELLER_OUTGOING_DOMAIN/);
+});
+
 test('amazonInSellerMailbox rejects empty channel ids', () => {
-  assert.throws(() => amazonInSellerMailbox({}, ''), /channelId/i);
+  assert.throws(() => amazonInSellerMailbox({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win' }, ''), /channelId/i);
 });
 
 test('amazonInSellerIncomingDomain defaults to marketplace.amazon.in', () => {
@@ -61,14 +54,29 @@ test('amazonInSellerIncomingDomain reads AMAZON_IN_SELLER_INCOMING_DOMAIN', () =
   );
 });
 
-test('amazonInSellerOutgoingDomain defaults to marketplace.amazon.in', () => {
-  assert.equal(amazonInSellerOutgoingDomain({}), 'marketplace.amazon.in');
+test('amazonInSellerOutgoingDomain throws when AMAZON_IN_SELLER_OUTGOING_DOMAIN is unset', () => {
+  assert.throws(() => amazonInSellerOutgoingDomain({}), /AMAZON_IN_SELLER_OUTGOING_DOMAIN/);
+  assert.throws(() => amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'not-a-host' }), /AMAZON_IN_SELLER_OUTGOING_DOMAIN/);
 });
 
 test('amazonInSellerOutgoingDomain reads AMAZON_IN_SELLER_OUTGOING_DOMAIN', () => {
   assert.equal(
-    amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'Marketplace.Amazon.In' }),
-    'marketplace.amazon.in'
+    amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'Helixcer.Win' }),
+    'helixcer.win'
+  );
+});
+
+test('amazonInSellerOutgoingDomain ignores the legacy EMAIL_DOMAIN var', () => {
+  assert.throws(
+    () => amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'legacy.helixcer.com' }),
+    /AMAZON_IN_SELLER_OUTGOING_DOMAIN/
+  );
+});
+
+test('amazonInSellerMailbox uses the outgoing domain', () => {
+  assert.equal(
+    amazonInSellerMailbox({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win' }, 'ch_abc'),
+    'ch_abc@helixcer.win'
   );
 });
 
@@ -94,22 +102,17 @@ test('isAmazonIncomingSenderAllowed honors custom incoming domain', () => {
   }, env), true);
 });
 
-test('isAmazonOutgoingRecipientAllowed matches buyer relay domain only', () => {
-  assert.equal(isAmazonOutgoingRecipientAllowed('g01+x@marketplace.amazon.in'), true);
-  assert.equal(isAmazonOutgoingRecipientAllowed('buyer@example.com'), false);
-  assert.equal(isAmazonOutgoingRecipientAllowed('NISAR <g01+x@marketplace.amazon.in>'), true);
-});
-
+const recipientEnv = { AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win' };
 test('parseAmazonInSellerRecipient accepts matching domain only', () => {
   assert.deepEqual(
-    parseAmazonInSellerRecipient('Ch_ABC@helixcer.win', {}),
+    parseAmazonInSellerRecipient('Ch_ABC@helixcer.win', recipientEnv),
     {
       channelId: 'ch_abc',
       domain: 'helixcer.win',
       address: 'ch_abc@helixcer.win'
     }
   );
-  assert.equal(parseAmazonInSellerRecipient('ch_abc@other.example', {}), null);
+  assert.equal(parseAmazonInSellerRecipient('ch_abc@other.example', recipientEnv), null);
 });
 
 test('extractPlainTextFromMime reads text/plain parts', () => {

@@ -1,19 +1,15 @@
 /**
  * Amazon India Seller Buyer-Seller Messaging mailboxes.
  * Each Helixcer amazon_in_seller channel uses {channelId}@{mailbox domain}.
- * Direction domains (both default to Amazon's relay domain):
+ * - AMAZON_IN_SELLER_OUTGOING_DOMAIN (required, replaces
+ *   AMAZON_IN_SELLER_EMAIL_DOMAIN): Helixcer's own domain — the From address
+ *   for replies and the mailbox domain Amazon sends notifications to
+ *   ({channelId}@domain), e.g. helixcer.win. There is no hardcoded default.
  * - AMAZON_IN_SELLER_INCOMING_DOMAIN: only accept inbound mail whose sender
- *   domain matches (MIME From:/Reply-To:/envelope MAIL FROM).
- * - AMAZON_IN_SELLER_OUTGOING_DOMAIN: only send outbound replies to addresses
- *   at this domain (the buyer relay domain).
- * The channel mailbox {channelId}@helixcer.win remains the From/routing identity
- * (Email Sending/Routing domain); legacy AMAZON_IN_SELLER_EMAIL_DOMAIN still
- * overrides that mailbox domain when set.
+ *   domain matches, e.g. marketplace.amazon.in (Amazon's buyer relay domain).
  */
 
-const DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN = 'helixcer.win';
 const DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN = 'marketplace.amazon.in';
-const DEFAULT_AMAZON_IN_SELLER_OUTGOING_DOMAIN = 'marketplace.amazon.in';
 
 function normalizeHostname(value, varName) {
   const domain = String(value || '')
@@ -22,7 +18,7 @@ function normalizeHostname(value, varName) {
     .replace(/^@+/, '')
     .replace(/\.+$/, '');
   if (!domain || !domain.includes('.')) {
-    throw new Error(`${varName} must be a hostname like marketplace.amazon.in`);
+    throw new Error(`${varName} must be a hostname like helixcer.win`);
   }
   return domain;
 }
@@ -34,28 +30,23 @@ export function amazonInSellerIncomingDomain(env = {}) {
   );
 }
 
+/**
+ * Helixcer's mailbox/From domain ({channelId}@domain). Read only from
+ * AMAZON_IN_SELLER_OUTGOING_DOMAIN — no hardcoded fallback.
+ */
 export function amazonInSellerOutgoingDomain(env = {}) {
-  return normalizeHostname(
-    env.AMAZON_IN_SELLER_OUTGOING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_OUTGOING_DOMAIN,
-    'AMAZON_IN_SELLER_OUTGOING_DOMAIN'
-  );
-}
-
-export function amazonInSellerEmailDomain(env = {}) {
-  const domain = String(
-    env.AMAZON_IN_SELLER_EMAIL_DOMAIN
-      || env.AMAZON_IN_EMAIL_DOMAIN
-      || env.AMAZON_SELLER_EMAIL_DOMAIN
-      || DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN
-  )
-    .trim()
-    .toLowerCase()
-    .replace(/^@+/, '')
-    .replace(/\.+$/, '');
+  const raw = String(env.AMAZON_IN_SELLER_OUTGOING_DOMAIN || '').trim();
+  if (!raw) throw new Error('AMAZON_IN_SELLER_OUTGOING_DOMAIN is required and must be a hostname like helixcer.win');
+  const domain = raw.toLowerCase().replace(/^@+/, '').replace(/\.+$/, '');
   if (!domain || !domain.includes('.')) {
-    throw new Error('AMAZON_IN_SELLER_EMAIL_DOMAIN must be a hostname like helixcer.win');
+    throw new Error('AMAZON_IN_SELLER_OUTGOING_DOMAIN must be a hostname like helixcer.win');
   }
   return domain;
+}
+
+/** @deprecated Prefer amazonInSellerOutgoingDomain */
+export function amazonInSellerEmailDomain(env = {}) {
+  return amazonInSellerOutgoingDomain(env);
 }
 
 /** @deprecated Prefer amazonInSellerEmailDomain */
@@ -406,16 +397,6 @@ export function isAmazonIncomingSenderAllowed({ headerFrom = '', replyTo = '', e
   const allowed = amazonInSellerIncomingDomain(env);
   const candidates = [headerFrom, replyTo, envelopeFrom];
   return candidates.some((value) => hostMatchesDomain(amazonDomainOf(value), allowed));
-}
-
-/**
- * Outbound recipient allow-list: only send replies to addresses at
- * AMAZON_IN_SELLER_OUTGOING_DOMAIN (default marketplace.amazon.in — the
- * buyer relay domain).
- */
-export function isAmazonOutgoingRecipientAllowed(to, env = {}) {
-  const allowed = amazonInSellerOutgoingDomain(env);
-  return hostMatchesDomain(amazonDomainOf(to), allowed);
 }
 
 /**
