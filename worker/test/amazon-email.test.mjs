@@ -100,17 +100,30 @@ test('extractPlainTextFromMime prefers HTML buyer message when plain is truncate
     '--b2--'
   ].join('\n');
   const text = extractPlainTextFromMime(mime);
-  assert.match(text, /ASIN: B0HFPRJ5NB/);
-  assert.match(text, /Is it compatible with dgtf/);
-  assert.doesNotMatch(text, /Resolve case/);
+  assert.equal(text, 'Is it compatible with dgtf');
 });
 
 test('cleanAmazonEmailText extracts Message section', () => {
   const cleaned = cleanAmazonEmailText(
     'You have received a message.\nASIN: B0HFPRJ5NB\nMessage:\nIs it compatible with dgtf\nView Message\nResolve case'
   );
-  assert.match(cleaned, /Is it compatible with dgtf/);
-  assert.doesNotMatch(cleaned, /Resolve case/);
+  assert.equal(cleaned, 'Is it compatible with dgtf');
+});
+
+test('cleanAmazonEmailText extracts ONLY buyer message from real Amazon.in Message:/End message format', () => {
+  const realBody = [
+    'You have received a message.',
+    '------------- Message:  -------------',
+    'Hello',
+    '------------- End message -------------',
+    'Was this review helpful?  https://sellercentral.amazon.in/gp/satisfaction/survey-form.html?ie=UTF8',
+    'Resolve case https://sellercentral.amazon.in/messaging/no-response-needed?t=A123',
+    'Report suspicious activity https://sellercentral.amazon.in/messaging/inbox?fi=caseId',
+    'Copyright 2026 Amazon, Inc, or its affiliates. All rights reserved. Amazon.com, 410 Terry Avenue North, Seattle, WA 98109-5210',
+    'For your information: To help to protect the trust and safety of our marketplace, and to help arbitrate potential disputes, we retain all messages that buyers and sellers send through Amazon.in for two years.',
+    'SPC-EUAmazon-2128656227464029'
+  ].join('\n');
+  assert.equal(cleanAmazonEmailText(realBody), 'Hello');
 });
 
 test('extractEmailDisplayName reads sender display name', () => {
@@ -180,10 +193,7 @@ test('extractPlainTextFromMime handles nested multipart/mixed -> multipart/alter
     '------=_Part_Outer_1--'
   ].join('\r\n');
   const text = extractPlainTextFromMime(mime);
-  assert.match(text, /^Is it compatible with dgtf\?/);
-  assert.match(text, /ASIN: B0HFPRJ5NB/);
-  assert.doesNotMatch(text, /For Your Information/);
-  assert.doesNotMatch(text, /Resolve case/);
+  assert.equal(text, 'Is it compatible with dgtf?');
 });
 
 test('resolveAmazonSender uses MIME From header over Amazon SES bounce envelope', () => {

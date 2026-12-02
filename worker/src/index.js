@@ -1,6 +1,9 @@
 import {
   amazonInboundEventFromEmail,
+  amazonInSellerEmailDomain,
   amazonInSellerMailbox,
+  extractAmazonEmailMetadata,
+  extractEmailLocalPart,
   extractMimeHeader,
   extractPlainTextFromMime,
   findAmazonInSellerRecipient,
@@ -8,6 +11,7 @@ import {
   parseAmazonInSellerRecipient,
   verifyAmazonInboundSecret
 } from './amazon-email.js';
+import { sendChannelEmail } from './mail.js';
 import {
   downloadVoucherMedia,
   loadVoucherMediaForWorkspace,
@@ -4103,7 +4107,34 @@ async function verifyChannel(env, workspaceId, channelId, request) {
   if (channel.connectorType === 'instagram') return verifyInstagramChannel(env, channel);
   if (channel.connectorType === 'facebook_messenger') return verifyFacebookMessengerChannel(env, channel);
   if (channel.connectorType === 'google_reviews') return verifyGoogleReviewsChannel(env, channel);
+  if (channel.connectorType === 'amazon_in_seller') return verifyAmazonInSellerChannel(env, channel);
   throw httpError(400, 'This connector cannot be verified automatically.');
+}
+
+async function verifyAmazonInSellerChannel(env, channel) {
+  const inboundEmail = amazonInSellerMailbox(env, channel.channelId);
+  const canSend = Boolean((env.EMAIL && typeof env.EMAIL.send === 'function') || env.RESEND_API_KEY);
+  if (!canSend) {
+    throw httpError(422, 'Email sending is not configured on this server.');
+  }
+  const now = new Date().toISOString();
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    authMode: 'amazon_in_seller_email',
+    inboundEmail,
+    credentialsVerifiedAt: now,
+    webhookVerifiedAt: now,
+    verifiedProviderId: inboundEmail,
+    verifiedName: String(channel.name || inboundEmail)
+  });
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    health: 'connected',
+    inboundEmail,
+    verifiedName: config.verifiedName,
+    credentialsVerifiedAt: now,
+    webhookVerifiedAt: now
+  };
 }
 
 async function registerWhatsAppEmbeddedWebhook(env, workspaceId, channelId, request, fetchImpl = fetch) {
@@ -5902,10 +5933,13 @@ async function saveChannel(env, workspaceId, payload, principal, forcedChannelId
     : connectorType;
   const capabilities = CONNECTOR_DEFINITIONS[connectorType]?.capabilities || ['text'];
   const enabled = payload.enabled === undefined ? (existing ? Boolean(existing.enabled) : true) : payload.enabled !== false;
-  if (connectorType === 'amazon_in_seller' && !config.credentialsVerifiedAt) {
-    config.credentialsVerifiedAt = now;
+  if (connectorType === 'amazon_in_seller') {
+    const inboundEmail = amazonInSellerMailbox(env, channelId);
+    if (!config.credentialsVerifiedAt) config.credentialsVerifiedAt = now;
+    if (!config.webhookVerifiedAt) config.webhookVerifiedAt = now;
     config.authMode = 'amazon_in_seller_email';
-    config.inboundEmail = amazonInSellerMailbox(env, channelId);
+    config.inboundEmail = inboundEmail;
+    config.verifiedProviderId = inboundEmail;
     config.verifiedName = name;
   }
   let saved;
@@ -11755,7 +11789,7 @@ async function dispatchOutbound(env, messageId) {
   if (campaignState === 'paused' || campaignState === 'cancelled') {
     throw Object.assign(new Error('Campaign is ' + campaignState), { campaignHeld: true, campaignState });
   }
-  const row = await env.DB.prepare(`SELECT m.*,c.config_json,c.connector_type,c.provider_type,c.secret_key,c.enabled,
+  const row = await env.DB.prepare(`SELECT m.*,c.name AS channel_name,c.config_json,c.connector_type,c.provider_type,c.secret_key,c.enabled,
       COALESCE(b.scoped_profile_id,'') AS channel_profile_id,
       COALESCE(NULLIF(m.identity_id,''),NULLIF(cv.identity_id,''),'') AS delivery_identity_id,cv.contact_id
       FROM messages m JOIN channels c ON c.channel_id=m.channel_id
@@ -11773,6 +11807,7 @@ async function dispatchOutbound(env, messageId) {
   if (!row.enabled) throw new Error('Channel is disabled.');
   const channel = {
     channelId: row.channel_id,
+    name: row.channel_name || '',
     workspaceId: row.workspace_id,
     connectorType: logicalConnectorType(row),
     config: safeJsonParse(row.config_json, {}),
@@ -11838,6 +11873,12 @@ async function dispatchOutbound(env, messageId) {
     }
     result = await sendGoogleReviewReply(env, channel, row.channel_profile_id, row.text);
   }
+  else if (channel.connectorType === 'amazon_in_seller') {
+    if (row.message_type && row.message_type !== 'text') {
+      throw nonRetryableError('Amazon India Seller only supports text replies.');
+    }
+    result = await sendAmazonInSellerEmail(env, channel, row);
+  }
   else if (channel.connectorType === 'generic_http') result = await sendGeneric(env, channel, row);
   else if (channel.connectorType === 'web_chat') result = { status: 'sent', providerMessageId: row.message_id, httpStatus: 200 };
   else throw new Error(`Outbound connector ${channel.connectorType} is not implemented yet.`);
@@ -11848,7 +11889,11 @@ function assertManagedOutboundVerified(channel) {
   if (!MANAGED_CONNECTORS.has(channel.connectorType)) return;
   const config = channel.config || {};
   const verifiedAt = String(config.credentialsVerifiedAt || '').trim();
-  const verifiedProviderId = String(config.verifiedProviderId || '').trim();
+  const verifiedProviderId = String(
+    config.verifiedProviderId
+    || (channel.connectorType === 'amazon_in_seller' ? config.inboundEmail : '')
+    || ''
+  ).trim();
   if (!verifiedAt || !verifiedProviderId) {
     throw nonRetryableError('Channel credentials must be verified before sending messages.');
   }
@@ -11863,6 +11908,70 @@ function assertManagedOutboundVerified(channel) {
           : '';
   if (configuredProviderId && configuredProviderId !== verifiedProviderId) {
     throw nonRetryableError('The verified provider identity does not match the channel configuration.');
+  }
+}
+
+async function sendAmazonInSellerEmail(env, channel, row) {
+  const recipient = extractEmailLocalPart(row.channel_profile_id);
+  if (!recipient || !recipient.includes('@')) {
+    throw nonRetryableError('Buyer email address is invalid for Amazon India Seller.');
+  }
+  const bodyText = String(row.text || '').trim();
+  if (!bodyText) {
+    throw nonRetryableError('Message text is required to reply via Amazon India Seller.');
+  }
+  const fromAddress = amazonInSellerMailbox(env, channel.channelId);
+  const domain = amazonInSellerEmailDomain(env);
+
+  const lastInbound = await env.DB.prepare(`SELECT payload_json, provider_message_id FROM messages
+    WHERE workspace_id=?1 AND conversation_id=?2 AND channel_id=?3 AND direction='inbound'
+    ORDER BY rowid DESC LIMIT 1`)
+    .bind(row.workspace_id, row.conversation_id, row.channel_id).first();
+  const inboundPayload = safeJsonParse(lastInbound?.payload_json, {});
+  const originalSubject = String(inboundPayload?.subject || '').replace(/[\r\n]+/g, ' ').trim();
+  const subject = originalSubject
+    ? (/^re:/i.test(originalSubject) ? originalSubject : `Re: ${originalSubject}`)
+    : `Message from ${String(channel.name || 'Seller').trim() || 'Seller'}`;
+
+  const rawReplyMsgId = String(inboundPayload?.messageId || lastInbound?.provider_message_id || '')
+    .replace(/[\r\n]+/g, '')
+    .trim();
+  const replyMessageId = rawReplyMsgId
+    ? (rawReplyMsgId.startsWith('<') && rawReplyMsgId.endsWith('>') ? rawReplyMsgId : `<${rawReplyMsgId.replace(/^<+|>+$/g, '')}>`)
+    : '';
+  const headers = replyMessageId
+    ? { 'In-Reply-To': replyMessageId, References: replyMessageId }
+    : null;
+
+  try {
+    const delivered = await sendChannelEmail(env, {
+      from: fromAddress,
+      fromName: String(channel.name || '').trim(),
+      to: recipient,
+      replyTo: fromAddress,
+      subject,
+      text: bodyText,
+      headers
+    });
+    return {
+      status: 'sent',
+      providerMessageId: String(delivered?.messageId || row.message_id || ''),
+      httpStatus: 200
+    };
+  } catch (error) {
+    const detail = String(error?.message || error || '').trim();
+    const code = String(error?.code || '').trim();
+    if (
+      code === 'email_not_configured'
+      || /E_SENDER_NOT_VERIFIED|sender.*not.*verif|domain.*not.*(?:verif|enabled|onboard)|not authorized to send/i.test(detail)
+    ) {
+      throw nonRetryableError(
+        `Email sending is not enabled for ${domain} in Cloudflare. Enable Email Sending for ${domain} in Cloudflare Dashboard (Email -> Email Service -> Email Sending), then retry.`
+      );
+    }
+    const err = new Error(`Amazon India Seller email send failed: ${detail.slice(0, 300) || 'Unknown error'}`);
+    err.retryable = /429|5\d\d|E_RATE_LIMIT|E_TEMPORARY|timeout|temporar/i.test(`${code} ${detail}`);
+    throw err;
   }
 }
 
@@ -12436,6 +12545,7 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   const messageId = message.headers?.get?.('message-id') || extractMimeHeader(rawMime, 'message-id') || '';
   const date = message.headers?.get?.('date') || extractMimeHeader(rawMime, 'date') || '';
   const text = extractPlainTextFromMime(rawMime);
+  const metadata = extractAmazonEmailMetadata(rawMime);
   const event = amazonInboundEventFromEmail({
     from: message.from,
     headerFrom,
@@ -12455,7 +12565,9 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
     envelopeFrom: message.from,
     to: recipient,
     subject,
-    messageId
+    messageId,
+    ...(metadata.orderId ? { orderId: metadata.orderId } : {}),
+    ...(metadata.asin ? { asin: metadata.asin } : {})
   });
   await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: event.timestamp || new Date().toISOString() });
   console.log('amazon_in_seller_email_received', {
