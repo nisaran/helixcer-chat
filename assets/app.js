@@ -8891,8 +8891,14 @@
       : channel.connectorType === "google_reviews"
         ? "Last sync"
         : "Last webhook";
+    const latestConversationAt = conversations
+      .map((item) => item.lastMessageAt || "")
+      .filter(Boolean)
+      .sort((a, b) => new Date(b) - new Date(a))[0] || "";
     const activityValue = channel.connectorType === "amazon_in_seller"
-      ? (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting")
+      ? (channel.setup?.lastWebhookAt
+        ? relativeTime(channel.setup.lastWebhookAt)
+        : latestConversationAt ? relativeTime(latestConversationAt) : "Waiting")
       : channel.connectorType === "google_reviews"
         ? (channel.setup?.reviewsSync?.lastSyncAt
           ? relativeTime(channel.setup.reviewsSync.lastSyncAt)

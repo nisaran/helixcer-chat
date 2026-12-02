@@ -12394,6 +12394,7 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
     subject: normalized.subject,
     messageId: normalized.messageId
   });
+  await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: event.timestamp || new Date().toISOString() });
   console.log('amazon_in_seller_email_http_received', {
     channelId: channel.channelId,
     workspaceId: channel.workspaceId,
@@ -12448,6 +12449,7 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
     subject,
     messageId
   });
+  await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: event.timestamp || new Date().toISOString() });
   console.log('amazon_in_seller_email_received', {
     channelId: channel.channelId,
     workspaceId: channel.workspaceId,
