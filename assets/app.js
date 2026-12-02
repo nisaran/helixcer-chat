@@ -312,7 +312,7 @@
       label: "Amazon India Seller", noun: "Amazon.in buyer email", placeholder: "buyer@marketplace.amazon.in",
       help: "Buyers message through Amazon.in’s email relay. Paste the Helixcer mailbox into Amazon.in Seller Central.",
       description: "Receive and reply to Amazon.in Buyer-Seller messages through a Helixcer channel mailbox.",
-      setupUrl: "https://sellercentral.amazon.in/", setupLabel: "Open Seller Central",
+      setupUrl: "https://sellercentral.amazon.in/notifications/preferences", setupLabel: "Open Seller Central",
     },
   };
 
