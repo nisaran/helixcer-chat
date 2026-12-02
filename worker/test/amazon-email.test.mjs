@@ -226,6 +226,25 @@ test('composeAmazonInboxText prepends Order ID and ASIN headers', () => {
   );
 });
 
+test('cleanAmazonEmailText strips the forwarded HTML-table boilerplate', () => {
+  const forwarded = [
+    '[image: Amazon.com]',
+    '<https://sellercentral.amazon.in/nms/redirect/abc?nt=BBC_MESSAGE_SENT_TO_MERCHANT>',
+    'Order ID: 402-8130053-5423518:',
+    '# ASIN Product Name',
+    '1 B0HFPRJ5NB Helixcer Capricorn Digital Signature (DSC) Class 3 -',
+    'Individual - Signing - 2 Years (without USB Token) *Message: *',
+    'Dear Amazon Seller,',
+    'This is Amazon\'s Customer Service team. A customer reached out to us',
+    'View Message',
+    'Resolve case'
+  ].join('\n');
+  assert.equal(
+    cleanAmazonEmailText(forwarded),
+    'Dear Amazon Seller,\nThis is Amazon\'s Customer Service team. A customer reached out to us'
+  );
+});
+
 test('composeAmazonInboxText omits missing labels', () => {
   assert.equal(composeAmazonInboxText('Hello', { asin: 'B0HFPRJ5NB' }), 'ASIN: B0HFPRJ5NB\n\nHello');
   assert.equal(composeAmazonInboxText('Hello', { orderId: '402-8130053-5423518' }), 'Order ID: 402-8130053-5423518\n\nHello');

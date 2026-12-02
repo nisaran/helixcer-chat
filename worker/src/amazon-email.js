@@ -548,6 +548,7 @@ export function cleanAmazonEmailText(value) {
     if (/^Order\s*(?:ID|#):\s*[0-9-]+\s*:?$/i.test(trimmed)) continue;
     if (/^#\s*ASIN\s+Product\s+Name$/i.test(trimmed)) continue;
     if (/^#?\s*\d+\s+[A-Z0-9]{10}\s+\S/.test(trimmed)) continue;
+    if (/\*\s*Message:?\s*\*$/.test(trimmed)) continue;
     if (/^\*?\s*Message:?\s*\*?$/i.test(trimmed)) continue;
     if (/^https?:\/\/sellercentral\.amazon\.[a-z.]+\/\S*$/i.test(trimmed)) continue;
     if (/^Unsubscribe$/i.test(trimmed)) continue;
