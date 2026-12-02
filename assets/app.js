@@ -1977,7 +1977,7 @@
       await smallDelay(140);
       const channelId = `channel-${Date.now().toString(36)}`;
       const isAmazonInSeller = payload.connectorType === "amazon_in_seller";
-      const inboundEmail = isAmazonInSeller ? `${channelId}@chat.amazon.helixcer.com` : "";
+      const inboundEmail = isAmazonInSeller ? `${channelId}@helixcer.win` : "";
       const channel = {
         channelId,
         name: payload.name,

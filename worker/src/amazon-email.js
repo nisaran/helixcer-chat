@@ -3,7 +3,7 @@
  * Each Helixcer amazon_in_seller channel uses {channelId}@{AMAZON_IN_SELLER_EMAIL_DOMAIN}.
  */
 
-const DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN = 'chat.amazon.helixcer.com';
+const DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN = 'helixcer.win';
 
 export function amazonInSellerEmailDomain(env = {}) {
   const domain = String(
@@ -17,7 +17,7 @@ export function amazonInSellerEmailDomain(env = {}) {
     .replace(/^@+/, '')
     .replace(/\.+$/, '');
   if (!domain || !domain.includes('.')) {
-    throw new Error('AMAZON_IN_SELLER_EMAIL_DOMAIN must be a hostname like chat.amazon.helixcer.com');
+    throw new Error('AMAZON_IN_SELLER_EMAIL_DOMAIN must be a hostname like helixcer.win');
   }
   return domain;
 }

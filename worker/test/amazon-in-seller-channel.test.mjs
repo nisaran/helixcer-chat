@@ -81,7 +81,7 @@ function envFor(DB, overrides = {}) {
     ADMIN_TOKEN: 'recovery-secret',
     RECOVERY_MODE: 'true',
     CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2),
-    AMAZON_IN_SELLER_EMAIL_DOMAIN: 'chat.amazon.helixcer.com',
+    AMAZON_IN_SELLER_EMAIL_DOMAIN: 'helixcer.win',
     ...overrides
   };
   env.INBOX_HUB = {
@@ -126,7 +126,7 @@ test('Amazon India Seller channel creates with mailbox and no credentials', asyn
   assert.equal(item.connectorType, 'amazon_in_seller');
   assert.equal(item.health, 'connected');
   assert.equal(item.setup.authMode, 'amazon_in_seller_email');
-  assert.equal(item.setup.inboundEmail, 'amazon-in-main@chat.amazon.helixcer.com');
+  assert.equal(item.setup.inboundEmail, 'amazon-in-main@helixcer.win');
   assert.equal(item.setup.callbackPath, '');
   assert.equal(item.setup.credentialsPresent, true);
   assert.ok(item.setup.credentialsVerifiedAt);
@@ -137,7 +137,7 @@ test('Amazon India Seller channel creates with mailbox and no credentials', asyn
   assert.equal(row.provider_type, 'amazon_in_seller');
   const config = JSON.parse(row.config_json);
   assert.equal(config.authMode, 'amazon_in_seller_email');
-  assert.equal(config.inboundEmail, 'amazon-in-main@chat.amazon.helixcer.com');
+  assert.equal(config.inboundEmail, 'amazon-in-main@helixcer.win');
   database.close();
 });
 

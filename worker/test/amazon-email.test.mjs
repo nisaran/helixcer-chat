@@ -8,14 +8,14 @@ import {
   parseAmazonInSellerRecipient
 } from '../src/amazon-email.js';
 
-test('amazonInSellerEmailDomain defaults to chat.amazon.helixcer.com', () => {
-  assert.equal(amazonInSellerEmailDomain({}), 'chat.amazon.helixcer.com');
+test('amazonInSellerEmailDomain defaults to helixcer.win', () => {
+  assert.equal(amazonInSellerEmailDomain({}), 'helixcer.win');
 });
 
 test('amazonInSellerEmailDomain reads AMAZON_IN_SELLER_EMAIL_DOMAIN', () => {
   assert.equal(
-    amazonInSellerEmailDomain({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'Chat.Amazon.Helixcer.com' }),
-    'chat.amazon.helixcer.com'
+    amazonInSellerEmailDomain({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'Helixcer.Win' }),
+    'helixcer.win'
   );
 });
 
@@ -28,8 +28,8 @@ test('amazonInSellerEmailDomain falls back to legacy AMAZON_SELLER_EMAIL_DOMAIN'
 
 test('amazonInSellerMailbox builds channel addresses', () => {
   assert.equal(
-    amazonInSellerMailbox({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'chat.amazon.helixcer.com' }, 'ch_abc'),
-    'ch_abc@chat.amazon.helixcer.com'
+    amazonInSellerMailbox({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'helixcer.win' }, 'ch_abc'),
+    'ch_abc@helixcer.win'
   );
 });
 
@@ -39,11 +39,11 @@ test('amazonInSellerMailbox rejects empty channel ids', () => {
 
 test('parseAmazonInSellerRecipient accepts matching domain only', () => {
   assert.deepEqual(
-    parseAmazonInSellerRecipient('Ch_ABC@chat.amazon.helixcer.com', {}),
+    parseAmazonInSellerRecipient('Ch_ABC@helixcer.win', {}),
     {
       channelId: 'ch_abc',
-      domain: 'chat.amazon.helixcer.com',
-      address: 'ch_abc@chat.amazon.helixcer.com'
+      domain: 'helixcer.win',
+      address: 'ch_abc@helixcer.win'
     }
   );
   assert.equal(parseAmazonInSellerRecipient('ch_abc@other.example', {}), null);
@@ -70,7 +70,7 @@ test('extractPlainTextFromMime reads text/plain parts', () => {
 test('amazonInboundEventFromEmail builds storeInbound event', () => {
   const event = amazonInboundEventFromEmail({
     from: 'buyer@marketplace.amazon.in',
-    to: 'ch_1@chat.amazon.helixcer.com',
+    to: 'ch_1@helixcer.win',
     subject: 'Order question',
     text: 'Where is my order?',
     messageId: '<abc@amazon>'
