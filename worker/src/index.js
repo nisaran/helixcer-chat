@@ -1,6 +1,7 @@
 import {
   amazonInboundEventFromEmail,
   amazonInSellerMailbox,
+  extractMimeHeader,
   extractPlainTextFromMime,
   findAmazonInSellerRecipient,
   normalizeAmazonInboundEmail,
@@ -12429,12 +12430,16 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   }
   const rawBuffer = await new Response(message.raw).arrayBuffer();
   const rawMime = new TextDecoder().decode(rawBuffer);
-  const subject = message.headers?.get?.('subject') || '';
-  const messageId = message.headers?.get?.('message-id') || '';
-  const date = message.headers?.get?.('date') || '';
+  const headerFrom = message.headers?.get?.('from') || extractMimeHeader(rawMime, 'from') || '';
+  const replyTo = message.headers?.get?.('reply-to') || extractMimeHeader(rawMime, 'reply-to') || '';
+  const subject = message.headers?.get?.('subject') || extractMimeHeader(rawMime, 'subject') || '';
+  const messageId = message.headers?.get?.('message-id') || extractMimeHeader(rawMime, 'message-id') || '';
+  const date = message.headers?.get?.('date') || extractMimeHeader(rawMime, 'date') || '';
   const text = extractPlainTextFromMime(rawMime);
   const event = amazonInboundEventFromEmail({
     from: message.from,
+    headerFrom,
+    replyTo,
     to: recipient,
     subject,
     text,
@@ -12444,7 +12449,10 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   // Buyer relay addresses are stored on the amazon_in_seller identity platform.
   const stored = await storeInbound(env, channel, event, {
     source: 'amazon_in_seller_email',
-    from: message.from,
+    from: event.channelProfileId,
+    headerFrom,
+    replyTo,
+    envelopeFrom: message.from,
     to: recipient,
     subject,
     messageId
@@ -12453,7 +12461,9 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   console.log('amazon_in_seller_email_received', {
     channelId: channel.channelId,
     workspaceId: channel.workspaceId,
-    from: message.from,
+    from: event.channelProfileId,
+    displayName: event.displayName,
+    envelopeFrom: message.from,
     stored: Boolean(stored)
   });
   if (stored) {
