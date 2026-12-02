@@ -433,6 +433,33 @@ test('Amazon India Seller channel verify and outbound reply send threaded email 
   assert.equal(failedRow.status, 'failed');
   assert.match(failedRow.error, /Email Sending for helixcer\.win/i);
 
+  // Destination-verification failure (Email Sending not onboarded for the sender
+  // domain => Cloudflare only allows verified destinations) must surface the
+  // same actionable guidance.
+  env.EMAIL = {
+    async send() {
+      const err = new Error('destination address is not a verified address');
+      err.code = 'E_DESTINATION_NOT_VERIFIED';
+      throw err;
+    }
+  };
+  const pendingDest = [];
+  const destReq = await handleRequest(new Request(`https://api.chat.helixcer.com/api/conversations/${inboundMsg.conversation_id}/messages`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      channelId: 'amazon-in-main',
+      text: 'Third reply'
+    })
+  }), env, { waitUntil(p) { pendingDest.push(p); } });
+  assert.equal(destReq.status, 202);
+  const destBody = await destReq.json();
+  await Promise.all(pendingDest);
+  const destRow = database.prepare('SELECT status, error FROM messages WHERE message_id=?1')
+    .get(destBody.item.messageId);
+  assert.equal(destRow.status, 'failed');
+  assert.match(destRow.error, /Enable Email Sending for helixcer\.win/i);
+
   // Seller echo: replying from Seller Central makes Amazon email the seller mailbox
   // `"Amazon.in" <donotreply@amazon.com>` / `Your email to NISAR` with the seller's own text.
   // It must NOT create a donotreply@amazon.com contact; it syncs as outbound to NISAR.

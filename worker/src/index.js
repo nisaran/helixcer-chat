@@ -11964,10 +11964,10 @@ async function sendAmazonInSellerEmail(env, channel, row) {
     const code = String(error?.code || '').trim();
     if (
       code === 'email_not_configured'
-      || /E_SENDER_NOT_VERIFIED|sender.*not.*verif|domain.*not.*(?:verif|enabled|onboard)|not authorized to send/i.test(detail)
+      || /E_SENDER_NOT_VERIFIED|E_DESTINATION_NOT_VERIFIED|E_RECIPIENT_NOT_ALLOWED|sender.*not.*verif|domain.*not.*(?:verif|enabled|onboard)|not authorized to send|not a verified address|destination address is not|recipient.*not.*verif/i.test(`${code} ${detail}`)
     ) {
       throw nonRetryableError(
-        `Email sending is not enabled for ${domain} in Cloudflare. Enable Email Sending for ${domain} in Cloudflare Dashboard (Email -> Email Service -> Email Sending), then retry.`
+        `Email sending is not enabled for ${domain} in Cloudflare. Enable Email Sending for ${domain} in Cloudflare Dashboard (Email -> Email Service -> Email Sending), then send a new message.`
       );
     }
     const err = new Error(`Amazon India Seller email send failed: ${detail.slice(0, 300) || 'Unknown error'}`);
