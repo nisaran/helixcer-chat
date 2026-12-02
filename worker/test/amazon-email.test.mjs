@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   amazonInboundEventFromEmail,
   amazonInSellerEmailDomain,
+  amazonInSellerIncomingDomain,
   amazonInSellerMailbox,
+  amazonInSellerOutgoingDomain,
   classifyAmazonSellerEcho,
   cleanAmazonEmailText,
   decodeRfc2047,
@@ -12,7 +14,9 @@ import {
   extractMimeHeader,
   extractPlainTextFromMime,
   isAmazonBounceAddress,
+  isAmazonIncomingSenderAllowed,
   isAmazonNoReplySystemAddress,
+  isAmazonOutgoingRecipientAllowed,
   parseAmazonInSellerRecipient,
   resolveAmazonSender
 } from '../src/amazon-email.js';
@@ -44,6 +48,56 @@ test('amazonInSellerMailbox builds channel addresses', () => {
 
 test('amazonInSellerMailbox rejects empty channel ids', () => {
   assert.throws(() => amazonInSellerMailbox({}, ''), /channelId/i);
+});
+
+test('amazonInSellerIncomingDomain defaults to marketplace.amazon.in', () => {
+  assert.equal(amazonInSellerIncomingDomain({}), 'marketplace.amazon.in');
+});
+
+test('amazonInSellerIncomingDomain reads AMAZON_IN_SELLER_INCOMING_DOMAIN', () => {
+  assert.equal(
+    amazonInSellerIncomingDomain({ AMAZON_IN_SELLER_INCOMING_DOMAIN: 'Marketplace.Amazon.In' }),
+    'marketplace.amazon.in'
+  );
+});
+
+test('amazonInSellerOutgoingDomain defaults to marketplace.amazon.in', () => {
+  assert.equal(amazonInSellerOutgoingDomain({}), 'marketplace.amazon.in');
+});
+
+test('amazonInSellerOutgoingDomain reads AMAZON_IN_SELLER_OUTGOING_DOMAIN', () => {
+  assert.equal(
+    amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'Marketplace.Amazon.In' }),
+    'marketplace.amazon.in'
+  );
+});
+
+test('isAmazonIncomingSenderAllowed matches MIME From or envelope From', () => {
+  assert.equal(isAmazonIncomingSenderAllowed({
+    headerFrom: '"NISAR" <g01+x@marketplace.amazon.in>',
+    envelopeFrom: '010201a236@eu-west-1.amazonses.com'
+  }), true);
+  assert.equal(isAmazonIncomingSenderAllowed({
+    headerFrom: 'buyer@example.com',
+    envelopeFrom: '010201a236@eu-west-1.amazonses.com'
+  }), false);
+  assert.equal(isAmazonIncomingSenderAllowed({
+    headerFrom: '"Amazon.in" <donotreply@amazon.com>'
+  }), false);
+});
+
+test('isAmazonIncomingSenderAllowed honors custom incoming domain', () => {
+  const env = { AMAZON_IN_SELLER_INCOMING_DOMAIN: 'amazonses.com' };
+  assert.equal(isAmazonIncomingSenderAllowed({
+    headerFrom: 'buyer@example.com',
+    envelopeFrom: '010201a236@eu-west-1.amazonses.com'
+  }, env), true);
+});
+
+test('isAmazonOutgoingRecipientAllowed matches buyer relay domain only', () => {
+  assert.equal(isAmazonOutgoingRecipientAllowed('g01+x@marketplace.amazon.in'), true);
+  assert.equal(isAmazonOutgoingRecipientAllowed('buyer@example.com'), false);
+  assert.equal(isAmazonOutgoingRecipientAllowed('NISAR <g01+x@marketplace.amazon.in>'), true);
 });
 
 test('parseAmazonInSellerRecipient accepts matching domain only', () => {

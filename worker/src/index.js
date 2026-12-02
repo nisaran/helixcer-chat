@@ -8,6 +8,8 @@ import {
   extractMimeHeader,
   extractPlainTextFromMime,
   findAmazonInSellerRecipient,
+  isAmazonIncomingSenderAllowed,
+  isAmazonOutgoingRecipientAllowed,
   normalizeAmazonInboundEmail,
   parseAmazonInSellerRecipient,
   verifyAmazonInboundSecret
@@ -11917,6 +11919,9 @@ async function sendAmazonInSellerEmail(env, channel, row) {
   if (!recipient || !recipient.includes('@')) {
     throw nonRetryableError('Buyer email address is invalid for Amazon India Seller.');
   }
+  if (!isAmazonOutgoingRecipientAllowed(recipient, env)) {
+    throw nonRetryableError('Buyer email address is not on the configured Amazon outgoing domain for Amazon India Seller.');
+  }
   const bodyText = String(row.text || '').trim();
   if (!bodyText) {
     throw nonRetryableError('Message text is required to reply via Amazon India Seller.');
@@ -12604,6 +12609,13 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
   if (echoed) {
     return json({ ok: true, stored: false, channelId: channel.channelId });
   }
+  if (!isAmazonIncomingSenderAllowed({
+    headerFrom: normalized.headerFrom || normalized.from,
+    replyTo: normalized.replyTo || '',
+    envelopeFrom: normalized.envelopeFrom || ''
+  }, env)) {
+    return json({ ok: false, error: 'Sender domain is not accepted for Amazon India Seller messaging.' }, 422);
+  }
   const event = amazonInboundEventFromEmail({
     from: normalized.from,
     to: parsed.address,
@@ -12683,6 +12695,10 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
     ctx
   });
   if (echoed) return;
+  if (!isAmazonIncomingSenderAllowed({ headerFrom, replyTo, envelopeFrom: message.from }, env)) {
+    message.setReject('Sender domain is not accepted for Amazon India Seller messaging.');
+    return;
+  }
   const event = amazonInboundEventFromEmail({
     from: message.from,
     headerFrom,

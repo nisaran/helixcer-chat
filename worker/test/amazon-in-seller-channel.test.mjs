@@ -513,3 +513,57 @@ test('Amazon India Seller channel verify and outbound reply send threaded email 
 
   database.close();
 });
+
+test('Amazon India Seller inbound rejects mail not from the incoming domain', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer recovery-secret',
+      'Content-Type': 'application/json',
+      Origin: 'https://chat.helixcer.com'
+    },
+    body: JSON.stringify({
+      channelId: 'amazon-in-main',
+      name: 'Amazon India Seller',
+      connectorType: 'amazon_in_seller',
+      config: {},
+      credentials: {}
+    })
+  }), env);
+
+  let rejectedReason = '';
+  const rawMime = [
+    'From: Suspicious <spammer@example.com>',
+    'To: amazon-in-main@helixcer.win',
+    'Subject: You won',
+    'Message-ID: <spam-1@example.com>',
+    'Date: Wed, 02 Dec 2026 10:00:00 +0000',
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    'Claim your prize'
+  ].join('\r\n');
+
+  await worker.email({
+    from: 'spammer@example.com',
+    to: 'amazon-in-main@helixcer.win',
+    headers: new Headers({
+      from: 'Suspicious <spammer@example.com>',
+      to: 'amazon-in-main@helixcer.win',
+      subject: 'You won',
+      'message-id': '<spam-1@example.com>',
+      date: 'Wed, 02 Dec 2026 10:00:00 +0000'
+    }),
+    raw: new Response(rawMime).body,
+    setReject(reason) {
+      rejectedReason = String(reason);
+    }
+  }, env, { waitUntil() {} });
+
+  assert.match(rejectedReason, /Sender domain/i);
+  const stored = database.prepare("SELECT COUNT(1) AS n FROM messages WHERE channel_id='amazon-in-main'").get().n;
+  assert.equal(stored, 0, 'rejected mail must not be stored');
+
+  database.close();
+});

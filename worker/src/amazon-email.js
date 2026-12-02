@@ -1,9 +1,45 @@
 /**
  * Amazon India Seller Buyer-Seller Messaging mailboxes.
- * Each Helixcer amazon_in_seller channel uses {channelId}@{AMAZON_IN_SELLER_EMAIL_DOMAIN}.
+ * Each Helixcer amazon_in_seller channel uses {channelId}@{mailbox domain}.
+ * Direction domains (both default to Amazon's relay domain):
+ * - AMAZON_IN_SELLER_INCOMING_DOMAIN: only accept inbound mail whose sender
+ *   domain matches (MIME From:/Reply-To:/envelope MAIL FROM).
+ * - AMAZON_IN_SELLER_OUTGOING_DOMAIN: only send outbound replies to addresses
+ *   at this domain (the buyer relay domain).
+ * The channel mailbox {channelId}@helixcer.win remains the From/routing identity
+ * (Email Sending/Routing domain); legacy AMAZON_IN_SELLER_EMAIL_DOMAIN still
+ * overrides that mailbox domain when set.
  */
 
 const DEFAULT_AMAZON_IN_SELLER_EMAIL_DOMAIN = 'helixcer.win';
+const DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN = 'marketplace.amazon.in';
+const DEFAULT_AMAZON_IN_SELLER_OUTGOING_DOMAIN = 'marketplace.amazon.in';
+
+function normalizeHostname(value, varName) {
+  const domain = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/\.+$/, '');
+  if (!domain || !domain.includes('.')) {
+    throw new Error(`${varName} must be a hostname like marketplace.amazon.in`);
+  }
+  return domain;
+}
+
+export function amazonInSellerIncomingDomain(env = {}) {
+  return normalizeHostname(
+    env.AMAZON_IN_SELLER_INCOMING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN,
+    'AMAZON_IN_SELLER_INCOMING_DOMAIN'
+  );
+}
+
+export function amazonInSellerOutgoingDomain(env = {}) {
+  return normalizeHostname(
+    env.AMAZON_IN_SELLER_OUTGOING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_OUTGOING_DOMAIN,
+    'AMAZON_IN_SELLER_OUTGOING_DOMAIN'
+  );
+}
 
 export function amazonInSellerEmailDomain(env = {}) {
   const domain = String(
@@ -348,6 +384,38 @@ export function classifyAmazonSellerEcho({ headerFrom = '', replyTo = '', envelo
     return { isSellerEcho: false, isSystemNotification: true, buyerDisplayName: '' };
   }
   return { isSellerEcho: false, isSystemNotification: false, buyerDisplayName: '' };
+}
+
+function hostMatchesDomain(host, domain) {
+  const h = String(host || '').trim().toLowerCase().replace(/\.+$/, '');
+  const d = String(domain || '').trim().toLowerCase().replace(/\.+$/, '');
+  if (!h || !d) return false;
+  return h === d || h.endsWith(`.${d}`);
+}
+
+/**
+ * Inbound sender allow-list: only accept Amazon mail whose sender domain is
+ * AMAZON_IN_SELLER_INCOMING_DOMAIN (default marketplace.amazon.in). Accepts
+ * when the MIME From:, Reply-To:, or the SMTP envelope MAIL FROM matches —
+ * Amazon delivers via an SES bounce envelope (amazonses.com) while the
+ * buyer's relay address lives in the MIME From: @marketplace.amazon.in.
+ * Seller Central echoes (donotreply@amazon.com) are classified separately
+ * and must be checked before this filter.
+ */
+export function isAmazonIncomingSenderAllowed({ headerFrom = '', replyTo = '', envelopeFrom = '' } = {}, env = {}) {
+  const allowed = amazonInSellerIncomingDomain(env);
+  const candidates = [headerFrom, replyTo, envelopeFrom];
+  return candidates.some((value) => hostMatchesDomain(amazonDomainOf(value), allowed));
+}
+
+/**
+ * Outbound recipient allow-list: only send replies to addresses at
+ * AMAZON_IN_SELLER_OUTGOING_DOMAIN (default marketplace.amazon.in — the
+ * buyer relay domain).
+ */
+export function isAmazonOutgoingRecipientAllowed(to, env = {}) {
+  const allowed = amazonInSellerOutgoingDomain(env);
+  return hostMatchesDomain(amazonDomainOf(to), allowed);
 }
 
 /**

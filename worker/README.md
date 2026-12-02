@@ -88,7 +88,8 @@ Password-reset email delivery:
 
 Amazon India Seller messaging (email relay):
 
-- `AMAZON_IN_SELLER_EMAIL_DOMAIN`: hostname for per-channel mailboxes, default `helixcer.win`. Addresses are `{channelId}@{AMAZON_IN_SELLER_EMAIL_DOMAIN}`.
+- `AMAZON_IN_SELLER_INCOMING_DOMAIN`: only accept inbound mail whose sender domain matches, default `marketplace.amazon.in` (Amazon's buyer relay domain). Checked against the MIME `From:`/`Reply-To:` and the SMTP envelope `MAIL FROM`.
+- `AMAZON_IN_SELLER_OUTGOING_DOMAIN`: only send outbound replies to addresses at this domain, default `marketplace.amazon.in`.
 - Keep this separate from Workspace MX (`@helixcer.com`) and from app transactional mail (`mail.helixcer.com`). Never enable Email Routing on the apex while Google Workspace remains the inbox.
 - Worker `email()` handler accepts mail for `{channelId}@helixcer.win`, looks up the enabled `amazon_in_seller` channel, and stores the message under the `amazon_in_seller` contact platform.
 - Cloudflare dashboard (required once): add the dedicated **`helixcer.win`** zone to Cloudflare (no Google Workspace MX on this domain), then **Email Service → Email Routing → helixcer.win → Enable**. Then **Routing Rules** → catch-all / Worker → `helixcer-chat-api`, or a custom address rule per channel. No subdomain is needed — mailboxes are `{channelId}@helixcer.win` on the apex. Optionally onboard **Email Sending** for `helixcer.win` later for seller replies.
