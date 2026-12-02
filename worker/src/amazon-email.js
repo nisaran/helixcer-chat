@@ -219,40 +219,130 @@ export function extractEmailLocalPart(address) {
   return value.includes('@') ? value : '';
 }
 
+export function extractEmailDisplayName(address) {
+  const raw = String(address || '').trim();
+  const match = raw.match(/^(.*)<([^>]+)>\s*$/);
+  if (!match) return '';
+  const name = match[1].trim().replace(/^"+|"+$/g, '').trim();
+  return name && !name.includes('@') ? name : '';
+}
+
+const AMAZON_BOILERPLATE_MARKERS = [
+  'View Message',
+  'Resolve case',
+  'Report suspicious',
+  'This service is provided solely for communication with buyers',
+  'Was this review helpful?'
+];
+
+export function cleanAmazonEmailText(value) {
+  const text = String(value || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!text) return '';
+  const asin = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
+  const messageMatch = text.match(/Message:\s*([\s\S]*?)(?=\n\s*(?:View Message|Resolve case|Report suspicious activity|This service is provided|Was this review helpful\?)|$)/i);
+  if (messageMatch && messageMatch[1].trim()) {
+    const buyerMessage = messageMatch[1].trim().replace(/\s+/g, ' ');
+    const parts = ['You have received a message.'];
+    if (asin) parts.push(`ASIN: ${asin[1].toUpperCase()}`);
+    parts.push(`Message: ${buyerMessage}`);
+    return parts.join('\n');
+  }
+  const lines = text.split('\n').filter((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return false;
+    if (/^(View Message|Resolve case|Report suspicious activity|Was this review helpful\?)$/i.test(trimmed)) return false;
+    if (/This service is provided solely for communication with buyers/i.test(trimmed)) return false;
+    return true;
+  });
+  return lines.join('\n').trim().slice(0, 20000);
+}
+
+function decodePartBody(body, encoding) {
+  const enc = String(encoding || '').toLowerCase();
+  if (enc === 'base64') {
+    try {
+      const cleaned = String(body || '').replace(/\s+/g, '');
+      const binary = atob(cleaned);
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    } catch {
+      return String(body || '');
+    }
+  }
+  if (enc === 'quoted-printable') {
+    return String(body || '')
+      .replace(/=\r?\n/g, '')
+      .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+  }
+  return String(body || '');
+}
+
+function parseMimeParts(raw) {
+  const boundaryMatch = String(raw || '').match(/Content-Type:\s*multipart\/[^\n;]*;\s*boundary="?([^"\r\n;]+)"?/i);
+  if (!boundaryMatch) return null;
+  const boundary = boundaryMatch[1].trim();
+  const segments = String(raw).split(`--${boundary}`);
+  const parts = [];
+  for (const segment of segments) {
+    const trimmed = segment.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+    if (!trimmed || trimmed === '--') continue;
+    const headerEnd = trimmed.search(/\r?\n\r?\n/);
+    if (headerEnd === -1) continue;
+    const headerBlock = trimmed.slice(0, headerEnd);
+    const body = trimmed.slice(headerEnd).replace(/^\r?\n\r?\n/, '');
+    const typeMatch = headerBlock.match(/Content-Type:\s*([^\s;]+)/i);
+    const encMatch = headerBlock.match(/Content-Transfer-Encoding:\s*([^\s;]+)/i);
+    parts.push({
+      type: String(typeMatch?.[1] || 'text/plain').toLowerCase(),
+      encoding: String(encMatch?.[1] || '').toLowerCase(),
+      body
+    });
+  }
+  return parts.length ? parts : null;
+}
+
 /** Lightweight MIME text extraction (no postal-mime dependency). */
 export function extractPlainTextFromMime(rawMime) {
   const raw = String(rawMime || '');
   if (!raw) return '';
+
+  const parts = parseMimeParts(raw);
+  if (parts && parts.length) {
+    const candidates = [];
+    for (const part of parts) {
+      const decoded = decodePartBody(part.body, part.encoding).trim();
+      if (!decoded) continue;
+      if (part.type === 'text/plain') {
+        candidates.push({ kind: 'plain', text: cleanAmazonEmailText(decoded) });
+      } else if (part.type === 'text/html') {
+        candidates.push({ kind: 'html', text: cleanAmazonEmailText(stripHtmlToText(decoded)) });
+      }
+    }
+    const withMessage = candidates.find((c) => /Message:/i.test(c.text) && c.text.length > 40);
+    if (withMessage) return withMessage.text.slice(0, 20000);
+    const longest = candidates.slice().sort((a, b) => b.text.length - a.text.length)[0];
+    if (longest?.text) return longest.text.slice(0, 20000);
+    return '';
+  }
+
+  const headerEnd = raw.search(/\r?\n\r?\n/);
+  const bodyAfterHeaders = headerEnd === -1 ? raw : raw.slice(headerEnd).replace(/^\r?\n\r?\n/, '');
+  const topType = raw.match(/Content-Type:\s*([^\s;]+)/i)?.[1]?.toLowerCase() || 'text/plain';
+  const topEncoding = raw.match(/Content-Transfer-Encoding:\s*([^\s;]+)/i)?.[1] || '';
+  const decoded = decodePartBody(bodyAfterHeaders.trim(), topEncoding);
+  if (topType === 'text/html') return cleanAmazonEmailText(stripHtmlToText(decoded)).slice(0, 20000);
   const textPart = raw.match(
     /Content-Type:\s*text\/plain[^\n]*\n(?:Content-Transfer-Encoding:[^\n]*\n)?(?:Content-[^\n]*\n)*\s*\n([\s\S]*?)(?=\n--|\nContent-Type:|$)/i
   );
-  if (textPart?.[1]) return decodeMimeBody(textPart[1].trim(), raw);
-  const stripped = raw
-    .replace(/^[\s\S]*?\r?\n\r?\n/, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return stripped.slice(0, 20000);
-}
-
-function decodeMimeBody(body, fullRaw) {
-  const encodingMatch = fullRaw.match(/Content-Transfer-Encoding:\s*([^\s;]+)/i);
-  const encoding = String(encodingMatch?.[1] || '').toLowerCase();
-  if (encoding === 'base64') {
-    try {
-      const cleaned = body.replace(/\s+/g, '');
-      return atob(cleaned);
-    } catch {
-      return body;
-    }
+  if (textPart?.[1]) {
+    const partEncoding = raw.slice(0, textPart.index).match(/Content-Transfer-Encoding:\s*([^\s;]+)/i)?.[1] || topEncoding;
+    return cleanAmazonEmailText(decodePartBody(textPart[1].trim(), partEncoding)).slice(0, 20000);
   }
-  if (encoding === 'quoted-printable') {
-    return body
-      .replace(/=\r?\n/g, '')
-      .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
-  }
-  return body;
+  return cleanAmazonEmailText(stripHtmlToText(decoded)).slice(0, 20000);
 }
 
 export function amazonInboundEventFromEmail({
@@ -269,7 +359,7 @@ export function amazonInboundEventFromEmail({
   const timestamp = date ? new Date(date).toISOString() : new Date().toISOString();
   return {
     channelProfileId: fromAddress,
-    displayName: fromAddress.split('@')[0] || 'Amazon buyer',
+    displayName: extractEmailDisplayName(from) || fromAddress.split('@')[0] || 'Amazon buyer',
     preview,
     text: body || preview,
     messageType: 'text',
