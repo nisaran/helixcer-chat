@@ -323,7 +323,7 @@
     facebook: { label: "Facebook", profileLabel: "Facebook ID", profilePlaceholder: "Facebook profile ID or username" },
     email: { label: "Email", profileLabel: "Email Address", profilePlaceholder: "name@example.com" },
     google: { label: "Google", profileLabel: "Google Review ID", profilePlaceholder: "review:AbCdEf..." },
-    amazon_in_seller: { label: "Amazon India", profileLabel: "Amazon India ID", profilePlaceholder: "buyer@marketplace.amazon.in" },
+    amazon_in_seller: { label: "Amazon India Seller", profileLabel: "Amazon India Seller ID", profilePlaceholder: "buyer@marketplace.amazon.in" },
   };
 
   const avatarPalettes = [

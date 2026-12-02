@@ -4,6 +4,8 @@ import {
   amazonInboundEventFromEmail,
   amazonInSellerEmailDomain,
   amazonInSellerMailbox,
+  cleanAmazonEmailText,
+  extractEmailDisplayName,
   extractPlainTextFromMime,
   parseAmazonInSellerRecipient
 } from '../src/amazon-email.js';
@@ -65,6 +67,63 @@ test('extractPlainTextFromMime reads text/plain parts', () => {
     '--b1--'
   ].join('\n');
   assert.match(extractPlainTextFromMime(mime), /Hello from Amazon\.in/);
+});
+
+test('extractPlainTextFromMime prefers HTML buyer message when plain is truncated (Amazon template)', () => {
+  const mime = [
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/alternative; boundary="b2"',
+    'From: NISAR <g01gp0gvmscg8zs-ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>',
+    'Subject: Product details enquiry from Amazon customer NISAR',
+    '',
+    '--b2',
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    'You have received a message.',
+    '',
+    'ASIN: B0HFPRJ5NB',
+    '--b2',
+    'Content-Type: text/html; charset=utf-8',
+    '',
+    '<html><body>',
+    '<p>You have received a message.</p>',
+    '<p>ASIN: B0HFPRJ5NB</p>',
+    '<p><strong>Message:</strong></p>',
+    '<p>Is it compatible with dgtf</p>',
+    '<p>View Message | Resolve case | Report suspicious activity</p>',
+    '<p>This service is provided solely for communication with buyers.</p>',
+    '</body></html>',
+    '--b2--'
+  ].join('\n');
+  const text = extractPlainTextFromMime(mime);
+  assert.match(text, /ASIN: B0HFPRJ5NB/);
+  assert.match(text, /Is it compatible with dgtf/);
+  assert.doesNotMatch(text, /Resolve case/);
+});
+
+test('cleanAmazonEmailText extracts Message section', () => {
+  const cleaned = cleanAmazonEmailText(
+    'You have received a message.\nASIN: B0HFPRJ5NB\nMessage:\nIs it compatible with dgtf\nView Message\nResolve case'
+  );
+  assert.match(cleaned, /Is it compatible with dgtf/);
+  assert.doesNotMatch(cleaned, /Resolve case/);
+});
+
+test('extractEmailDisplayName reads sender display name', () => {
+  assert.equal(extractEmailDisplayName('NISAR <buyer@marketplace.amazon.in>'), 'NISAR');
+  assert.equal(extractEmailDisplayName('"Nisar A" <buyer@marketplace.amazon.in>'), 'Nisar A');
+  assert.equal(extractEmailDisplayName('buyer@marketplace.amazon.in'), '');
+});
+
+test('amazonInboundEventFromEmail uses sender display name for contact', () => {
+  const event = amazonInboundEventFromEmail({
+    from: 'NISAR <g01gp0gvmscg8zs-ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>',
+    to: 'ch_1@helixcer.win',
+    subject: 'Product details enquiry',
+    text: 'Is it compatible with dgtf'
+  });
+  assert.equal(event.displayName, 'NISAR');
+  assert.equal(event.channelProfileId, 'g01gp0gvmscg8zs-ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in');
 });
 
 test('amazonInboundEventFromEmail builds storeInbound event', () => {
