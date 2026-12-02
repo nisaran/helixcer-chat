@@ -2,7 +2,10 @@ import {
   amazonInboundEventFromEmail,
   amazonInSellerMailbox,
   extractPlainTextFromMime,
-  parseAmazonInSellerRecipient
+  findAmazonInSellerRecipient,
+  normalizeAmazonInboundEmail,
+  parseAmazonInSellerRecipient,
+  verifyAmazonInboundSecret
 } from './amazon-email.js';
 import {
   downloadVoucherMedia,
@@ -586,6 +589,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (genericMatch && request.method === 'POST') return await handleGenericWebhook(request, env, decodeURIComponent(genericMatch[1]), ctx);
     if (url.pathname === '/webhooks/google-reviews-pubsub' && request.method === 'POST') {
       return await handleGoogleReviewsPubSubWebhook(request, env, ctx);
+    }
+    if (url.pathname === '/webhooks/amazon-in-seller/inbound' && request.method === 'POST') {
+      return await handleAmazonInSellerInboundHttp(request, env, ctx);
     }
 
     if (url.pathname.startsWith('/api/v1/')) return await handleExternalApi(request, env, ctx, url);
@@ -12329,6 +12335,83 @@ async function retryDueMessages(env, { campaignId = '', nonCampaignOnly = false 
       }]);
     }
   });
+}
+
+async function handleAmazonInSellerInboundHttp(request, env, ctx) {
+  const check = verifyAmazonInboundSecret({ headers: request.headers, url: request.url, env });
+  if (!check.configured) {
+    return json({ ok: false, error: 'Amazon inbound email webhook is not configured.' }, 503);
+  }
+  if (!check.ok) {
+    return json({ ok: false, error: 'Unauthorized.' }, 401);
+  }
+  const contentType = String(request.headers.get('content-type') || '').toLowerCase();
+  let payload = {};
+  try {
+    if (contentType.includes('application/x-www-form-urlencoded')) {
+      payload = Object.fromEntries(new URLSearchParams(await request.text()).entries());
+    } else if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      payload = Object.fromEntries(form.entries());
+    } else if (contentType.includes('application/json')) {
+      payload = await request.json().catch(() => ({}));
+    } else {
+      const raw = await request.text();
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        payload = Object.fromEntries(new URLSearchParams(raw).entries());
+      }
+    }
+  } catch {
+    return json({ ok: false, error: 'Invalid email payload.' }, 400);
+  }
+  if (!payload || typeof payload !== 'object') {
+    return json({ ok: false, error: 'Invalid email payload.' }, 400);
+  }
+  const normalized = normalizeAmazonInboundEmail(payload);
+  const parsed = findAmazonInSellerRecipient(normalized.to, env);
+  if (!parsed) {
+    return json({ ok: false, error: 'Mailbox is not configured for Amazon India Seller messaging.' }, 422);
+  }
+  const channel = await getChannel(env, parsed.channelId);
+  if (!channel || channel.connectorType !== 'amazon_in_seller') {
+    return json({ ok: false, error: 'Unknown Amazon India Seller mailbox.' }, 404);
+  }
+  const event = amazonInboundEventFromEmail({
+    from: normalized.from,
+    to: parsed.address,
+    subject: normalized.subject,
+    text: normalized.text,
+    messageId: normalized.messageId,
+    date: normalized.date
+  });
+  const stored = await storeInbound(env, channel, event, {
+    source: 'amazon_in_seller_email_http',
+    provider: normalized.provider,
+    from: normalized.from,
+    to: parsed.address,
+    subject: normalized.subject,
+    messageId: normalized.messageId
+  });
+  console.log('amazon_in_seller_email_http_received', {
+    channelId: channel.channelId,
+    workspaceId: channel.workspaceId,
+    provider: normalized.provider,
+    from: normalized.from,
+    stored: Boolean(stored)
+  });
+  if (stored) {
+    afterInboundStored(ctx, env, channel, {
+      conversationId: stored.conversationId,
+      messageId: stored.messageId,
+      senderName: event.displayName,
+      preview: event.preview,
+      messageType: event.messageType,
+      message: { messageId: stored.messageId, timestamp: event.timestamp }
+    });
+  }
+  return json({ ok: true, stored: Boolean(stored), channelId: channel.channelId });
 }
 
 async function handleAmazonInSellerInboundEmail(message, env, ctx) {
