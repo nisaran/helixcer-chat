@@ -21,11 +21,10 @@ EXTERNAL_API_RATE_LIMIT_PER_WORKSPACE = "300"
 VAPID_PUBLIC_KEY = "BETUPEI3m52cSFPKhXwudMNafx5YSTCSlaw-UnFeGabbvEKsQKRaFAVM55GqvbvCsLuENI_o1fRc7SlZpk4t4fQ"
 VAPID_SUBJECT = "mailto:nisaran@helixcer.com"
 EMAIL_FROM = "Helixcer Chat <noreply@mail.helixcer.com>"
-# Amazon India Seller messaging mailbox uses {channelId}@helixcer.win.
-# Keep this off the Workspace apex and off mail.helixcer.com (app transactional).
-# Direction allow-lists (Amazon buyer relay domain):
+# Amazon India Seller messaging: {channelId}@helixcer.win mailboxes (From + routing).
+# Inbound is only accepted from Amazon's buyer relay domain:
+AMAZON_IN_SELLER_OUTGOING_DOMAIN = "helixcer.win"
 AMAZON_IN_SELLER_INCOMING_DOMAIN = "marketplace.amazon.in"
-AMAZON_IN_SELLER_OUTGOING_DOMAIN = "marketplace.amazon.in"
 # Optional HTTP email-parse fallback (Mailgun/SendGrid/Postmark):
 # POST /webhooks/amazon-in-seller/inbound requires AMAZON_IN_SELLER_INBOUND_SECRET
 # as a Worker secret (never commit the value).

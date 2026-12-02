@@ -9,7 +9,6 @@ import {
   extractPlainTextFromMime,
   findAmazonInSellerRecipient,
   isAmazonIncomingSenderAllowed,
-  isAmazonOutgoingRecipientAllowed,
   normalizeAmazonInboundEmail,
   parseAmazonInSellerRecipient,
   verifyAmazonInboundSecret
@@ -11918,9 +11917,6 @@ async function sendAmazonInSellerEmail(env, channel, row) {
   const recipient = extractEmailLocalPart(row.channel_profile_id);
   if (!recipient || !recipient.includes('@')) {
     throw nonRetryableError('Buyer email address is invalid for Amazon India Seller.');
-  }
-  if (!isAmazonOutgoingRecipientAllowed(recipient, env)) {
-    throw nonRetryableError('Buyer email address is not on the configured Amazon outgoing domain for Amazon India Seller.');
   }
   const bodyText = String(row.text || '').trim();
   if (!bodyText) {

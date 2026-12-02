@@ -16,7 +16,6 @@ import {
   isAmazonBounceAddress,
   isAmazonIncomingSenderAllowed,
   isAmazonNoReplySystemAddress,
-  isAmazonOutgoingRecipientAllowed,
   parseAmazonInSellerRecipient,
   resolveAmazonSender
 } from '../src/amazon-email.js';
@@ -61,14 +60,28 @@ test('amazonInSellerIncomingDomain reads AMAZON_IN_SELLER_INCOMING_DOMAIN', () =
   );
 });
 
-test('amazonInSellerOutgoingDomain defaults to marketplace.amazon.in', () => {
-  assert.equal(amazonInSellerOutgoingDomain({}), 'marketplace.amazon.in');
+test('amazonInSellerOutgoingDomain defaults to helixcer.win', () => {
+  assert.equal(amazonInSellerOutgoingDomain({}), 'helixcer.win');
 });
 
 test('amazonInSellerOutgoingDomain reads AMAZON_IN_SELLER_OUTGOING_DOMAIN', () => {
   assert.equal(
-    amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'Marketplace.Amazon.In' }),
-    'marketplace.amazon.in'
+    amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'Helixcer.Win' }),
+    'helixcer.win'
+  );
+});
+
+test('amazonInSellerOutgoingDomain falls back to legacy AMAZON_IN_SELLER_EMAIL_DOMAIN', () => {
+  assert.equal(
+    amazonInSellerOutgoingDomain({ AMAZON_IN_SELLER_EMAIL_DOMAIN: 'legacy.helixcer.com' }),
+    'legacy.helixcer.com'
+  );
+});
+
+test('amazonInSellerMailbox uses the outgoing domain', () => {
+  assert.equal(
+    amazonInSellerMailbox({ AMAZON_IN_SELLER_OUTGOING_DOMAIN: 'helixcer.win' }, 'ch_abc'),
+    'ch_abc@helixcer.win'
   );
 });
 
@@ -92,12 +105,6 @@ test('isAmazonIncomingSenderAllowed honors custom incoming domain', () => {
     headerFrom: 'buyer@example.com',
     envelopeFrom: '010201a236@eu-west-1.amazonses.com'
   }, env), true);
-});
-
-test('isAmazonOutgoingRecipientAllowed matches buyer relay domain only', () => {
-  assert.equal(isAmazonOutgoingRecipientAllowed('g01+x@marketplace.amazon.in'), true);
-  assert.equal(isAmazonOutgoingRecipientAllowed('buyer@example.com'), false);
-  assert.equal(isAmazonOutgoingRecipientAllowed('NISAR <g01+x@marketplace.amazon.in>'), true);
 });
 
 test('parseAmazonInSellerRecipient accepts matching domain only', () => {
