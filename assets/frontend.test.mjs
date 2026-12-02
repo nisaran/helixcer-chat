@@ -148,6 +148,11 @@ test("channel management supports multiple provider accounts without hardcoded c
   assert.match(html, /id="channelForm"/);
   assert.match(html, /id="channelProvider"/);
   assert.match(html, /<option value="" selected>Select a provider<\/option>/);
+  assert.match(html, /id="channelProviderTrigger"/);
+  assert.match(html, /id="channelProviderMenu"/);
+  assert.match(app, /function renderChannelProviderMenu/);
+  assert.match(app, /providerLogo\(option\.value, "channel-provider-logo"\)/);
+  assert.match(styles, /\.channel-provider-option\s*\{[^}]*display:\s*flex/);
   assert.match(html, /<option value="whatsapp_cloud">WhatsApp Cloud<\/option>/);
   assert.match(html, /<option value="telegram">Telegram Bot<\/option>/);
   assert.match(html, /<option value="instagram">Instagram<\/option>/);

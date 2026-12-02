@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261201-amazon-in-seller">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261202-provider-logos">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261201-amazon-in-seller" defer></script>
+  <script src="./assets/app.js?v=20261202-provider-logos" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1547,7 +1547,16 @@
       <input type="hidden" name="channelId" id="channelIdInput">
       <input type="hidden" name="metaVerifyToken" id="channelMetaVerifyToken">
       <div class="form-grid channel-form-grid">
-        <label class="field-label">Provider<select class="text-field" name="connectorType" id="channelProvider" required><option value="" selected>Select a provider</option><option value="whatsapp_cloud">WhatsApp Cloud</option><option value="telegram">Telegram Bot</option><option value="instagram">Instagram</option><option value="facebook_messenger">Facebook Messenger</option><option value="google_reviews">Google Reviews</option><option value="amazon_in_seller">Amazon India Seller</option></select></label>
+        <div class="field-label">Provider
+          <div class="channel-provider-picker">
+            <select class="text-field channel-provider-native" name="connectorType" id="channelProvider" required><option value="" selected>Select a provider</option><option value="whatsapp_cloud">WhatsApp Cloud</option><option value="telegram">Telegram Bot</option><option value="instagram">Instagram</option><option value="facebook_messenger">Facebook Messenger</option><option value="google_reviews">Google Reviews</option><option value="amazon_in_seller">Amazon India Seller</option></select>
+            <button class="text-field channel-provider-trigger" id="channelProviderTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="channelProviderMenu">
+              <span class="channel-provider-trigger-logo" id="channelProviderLogo"></span>
+              <span class="channel-provider-trigger-label" id="channelProviderLabel">Select a provider</span>
+            </button>
+            <div class="channel-provider-menu" id="channelProviderMenu" role="listbox" hidden></div>
+          </div>
+        </div>
         <label class="field-label">Connection name<input class="text-field" name="name" id="channelNameInput" required maxlength="80" placeholder="e.g. Sales WhatsApp"></label>
       </div>
 

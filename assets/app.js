@@ -18141,6 +18141,7 @@
     $("channelMetaVerifyToken").value = channel ? "" : generatePrivateToken();
     $("channelProvider").value = channel?.connectorType || "";
     $("channelProvider").disabled = Boolean(channel);
+    syncChannelProviderPicker();
     $("channelNameInput").value = channel?.name || "";
     $("channelEnabledInput").checked = channel?.enabled !== false;
     form.elements.wabaId.value = channel?.config?.wabaId || "";
@@ -19186,6 +19187,7 @@
       if (!channelId) {
         $("channelIdInput").value = savedChannelId;
         $("channelProvider").disabled = true;
+        syncChannelProviderPicker();
         $("channelDialogTitle").textContent = `Edit ${payload.name}`;
       }
       $("channelDialog").close();
@@ -20073,6 +20075,62 @@
     return channelStyles[channel?.connectorType] || channelStyles.generic;
   }
 
+  function renderChannelProviderMenu() {
+    const select = $("channelProvider");
+    const menu = $("channelProviderMenu");
+    if (!select || !menu) return;
+    menu.replaceChildren();
+    [...select.options].forEach((option) => {
+      if (!option.value) return;
+      const item = element("button", "channel-provider-option");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.dataset.providerValue = option.value;
+      item.setAttribute("aria-selected", select.value === option.value ? "true" : "false");
+      item.append(providerLogo(option.value, "channel-provider-logo"));
+      item.append(element("span", "", option.textContent));
+      menu.append(item);
+    });
+  }
+
+  function syncChannelProviderPicker() {
+    const select = $("channelProvider");
+    const trigger = $("channelProviderTrigger");
+    const label = $("channelProviderLabel");
+    const logo = $("channelProviderLogo");
+    const menu = $("channelProviderMenu");
+    if (!select || !trigger || !label || !logo || !menu) return;
+    const selected = select.selectedOptions[0];
+    label.textContent = selected?.textContent || "Select a provider";
+    logo.replaceChildren();
+    if (select.value) logo.append(providerLogo(select.value, "channel-provider-logo"));
+    trigger.disabled = select.disabled;
+    trigger.setAttribute("aria-expanded", "false");
+    menu.hidden = true;
+    menu.querySelectorAll("[data-provider-value]").forEach((item) => {
+      item.setAttribute("aria-selected", item.dataset.providerValue === select.value ? "true" : "false");
+    });
+  }
+
+  function closeChannelProviderMenu() {
+    const menu = $("channelProviderMenu");
+    const trigger = $("channelProviderTrigger");
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    trigger?.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleChannelProviderMenu() {
+    const select = $("channelProvider");
+    const menu = $("channelProviderMenu");
+    const trigger = $("channelProviderTrigger");
+    if (!select || !menu || !trigger || select.disabled) return;
+    const opening = menu.hidden;
+    if (!menu.childElementCount) renderChannelProviderMenu();
+    menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", String(opening));
+  }
+
   function providerLogo(connectorType, className = "provider-logo") {
     const style = channelStyles[connectorType] || channelStyles.generic;
     const path = providerLogoPaths[connectorType];
@@ -20346,6 +20404,7 @@
       if (!event.target.closest(".composer-route-wrap")) closeComposerRouteMenu();
       if (!event.target.closest(".composer-emoji-wrap")) closeEmojiPicker();
       if (!event.target.closest(".composer-more-wrap")) closeComposerMoreMenu();
+      if (!event.target.closest(".channel-provider-picker")) closeChannelProviderMenu();
       if (!event.target.closest(".notification-bell-wrap") && !event.target.closest("[data-action='toggle-notifications']")) {
         closeNotificationPanel();
       }
@@ -21515,7 +21574,18 @@
       event.preventDefault();
       confirmGoogleReviewsLocation(event.currentTarget);
     });
+    renderChannelProviderMenu();
+    syncChannelProviderPicker();
+    $("channelProviderTrigger")?.addEventListener("click", () => toggleChannelProviderMenu());
+    $("channelProviderMenu")?.addEventListener("click", (event) => {
+      const option = event.target.closest("[data-provider-value]");
+      const select = $("channelProvider");
+      if (!option || !select || select.disabled) return;
+      select.value = option.dataset.providerValue;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     $("channelProvider").addEventListener("change", (event) => {
+      syncChannelProviderPicker();
       state.providerSetupMode = "";
       const channelId = $("channelIdInput")?.value || "";
       const channel = state.channels.find((item) => item.channelId === channelId) || null;
