@@ -1,15 +1,14 @@
 /**
  * Amazon India Seller Buyer-Seller Messaging mailboxes.
  * Each Helixcer amazon_in_seller channel uses {channelId}@{mailbox domain}.
- * - AMAZON_IN_SELLER_OUTGOING_DOMAIN (replaces AMAZON_IN_SELLER_EMAIL_DOMAIN):
- *   Helixcer's own domain — the From address for replies and the mailbox
- *   domain Amazon sends notifications to ({channelId}@domain), e.g. helixcer.win.
+ * - AMAZON_IN_SELLER_OUTGOING_DOMAIN (required, replaces
+ *   AMAZON_IN_SELLER_EMAIL_DOMAIN): Helixcer's own domain — the From address
+ *   for replies and the mailbox domain Amazon sends notifications to
+ *   ({channelId}@domain), e.g. helixcer.win. There is no hardcoded default.
  * - AMAZON_IN_SELLER_INCOMING_DOMAIN: only accept inbound mail whose sender
  *   domain matches, e.g. marketplace.amazon.in (Amazon's buyer relay domain).
- * Legacy AMAZON_IN_SELLER_EMAIL_DOMAIN still works for the mailbox domain.
  */
 
-const DEFAULT_AMAZON_IN_SELLER_OUTGOING_DOMAIN = 'helixcer.win';
 const DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN = 'marketplace.amazon.in';
 
 function normalizeHostname(value, varName) {
@@ -32,18 +31,12 @@ export function amazonInSellerIncomingDomain(env = {}) {
 }
 
 /**
- * Helixcer's mailbox/From domain ({channelId}@domain), configured via
- * AMAZON_IN_SELLER_OUTGOING_DOMAIN (legacy AMAZON_IN_SELLER_EMAIL_DOMAIN
- * aliases are still honored).
+ * Helixcer's mailbox/From domain ({channelId}@domain). Read only from
+ * AMAZON_IN_SELLER_OUTGOING_DOMAIN — no hardcoded fallback.
  */
 export function amazonInSellerOutgoingDomain(env = {}) {
-  const raw = String(
-    env.AMAZON_IN_SELLER_OUTGOING_DOMAIN
-      || env.AMAZON_IN_SELLER_EMAIL_DOMAIN
-      || env.AMAZON_IN_EMAIL_DOMAIN
-      || env.AMAZON_SELLER_EMAIL_DOMAIN
-      || DEFAULT_AMAZON_IN_SELLER_OUTGOING_DOMAIN
-  ).trim();
+  const raw = String(env.AMAZON_IN_SELLER_OUTGOING_DOMAIN || '').trim();
+  if (!raw) throw new Error('AMAZON_IN_SELLER_OUTGOING_DOMAIN is required and must be a hostname like helixcer.win');
   const domain = raw.toLowerCase().replace(/^@+/, '').replace(/\.+$/, '');
   if (!domain || !domain.includes('.')) {
     throw new Error('AMAZON_IN_SELLER_OUTGOING_DOMAIN must be a hostname like helixcer.win');

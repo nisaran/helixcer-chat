@@ -88,7 +88,7 @@ Password-reset email delivery:
 
 Amazon India Seller messaging (email relay):
 
-- `AMAZON_IN_SELLER_OUTGOING_DOMAIN`: Helixcer's mailbox/From domain (replaces the old `AMAZON_IN_SELLER_EMAIL_DOMAIN`), default `helixcer.win`. Channel mailboxes are `{channelId}@{domain}` — the From address for replies and the address Amazon sends notifications to.
+- `AMAZON_IN_SELLER_OUTGOING_DOMAIN`: required — Helixcer's mailbox/From domain (replaces the old `AMAZON_IN_SELLER_EMAIL_DOMAIN`), e.g. `helixcer.win`. There is no hardcoded fallback; Amazon mailboxes are `{channelId}@{domain}`.
 - `AMAZON_IN_SELLER_INCOMING_DOMAIN`: only accept inbound mail whose sender domain matches, default `marketplace.amazon.in` (Amazon's buyer relay domain). Checked against the MIME `From:`/`Reply-To:` and the SMTP envelope `MAIL FROM`.
 - Keep this separate from Workspace MX (`@helixcer.com`) and from app transactional mail (`mail.helixcer.com`). Never enable Email Routing on the apex while Google Workspace remains the inbox.
 - Worker `email()` handler accepts mail for `{channelId}@helixcer.win`, looks up the enabled `amazon_in_seller` channel, and stores the message under the `amazon_in_seller` contact platform.
