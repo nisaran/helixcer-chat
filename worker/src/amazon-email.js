@@ -227,7 +227,7 @@ export function normalizeAmazonInboundEmail(input = {}) {
   if (!messageId) messageId = headerValue(headers, 'Message-ID');
   if (!date) date = headerValue(headers, 'Date');
 
-  return { to, from, subject, text, messageId, date, provider };
+  return { to, from, headerFrom, replyTo: replyTo || '', envelopeFrom: envelopeFrom || '', subject, text, messageId, date, provider };
 }
 
 export function decodeRfc2047(value) {
@@ -303,6 +303,51 @@ function extractCustomerNameFromSubject(subject) {
   if (!decoded) return '';
   const match = decoded.match(/from\s+Amazon\s+customer\s+(.+?)\s*$/i);
   return match?.[1]?.trim() || '';
+}
+
+export function extractAmazonSellerRecipientName(subject) {
+  const decoded = decodeRfc2047(String(subject || '').trim());
+  const match = decoded.match(/^Your email to\s+(.+?)\s*$/i);
+  return match?.[1]?.trim() || '';
+}
+
+function amazonDomainOf(address) {
+  const email = extractEmailLocalPart(address);
+  if (!email || !email.includes('@')) return '';
+  return (email.split('@')[1] || '').toLowerCase();
+}
+
+export function isAmazonNoReplySystemAddress(address) {
+  const email = extractEmailLocalPart(address);
+  if (!email) return false;
+  const domain = amazonDomainOf(email);
+  if (!/(^|\.)amazon\.(com|in)$/i.test(domain)) return false;
+  if (/marketplace\.amazon\.in$/i.test(domain)) return false;
+  const local = (email.split('@')[0] || '').toLowerCase();
+  return /(?:^|[-_.])?(?:do[-_.]?not[-_.]?reply|no[-_.]?reply|noreply|notification)(?:[-_.]|$)/.test(local)
+    || local === 'donotreply';
+}
+
+/**
+ * When a seller replies from Seller Central, Amazon emails the seller's own
+ * channel mailbox a copy of that sent message:
+ *   From: "Amazon.in" <donotreply@amazon.com>
+ *   Subject: Your email to NISAR
+ * That copy is the seller's own outbound message, not a new buyer message,
+ * and must never create a "donotreply@amazon.com" contact/chat.
+ */
+export function classifyAmazonSellerEcho({ headerFrom = '', replyTo = '', envelopeFrom = '', subject = '' } = {}) {
+  const decodedSubject = decodeRfc2047(String(subject || '').trim());
+  const buyerDisplayName = extractAmazonSellerRecipientName(decodedSubject);
+  const fromTexts = [headerFrom, replyTo, envelopeFrom];
+  const hasSystemSender = fromTexts.some((value) => isAmazonNoReplySystemAddress(value));
+  if (buyerDisplayName && hasSystemSender) {
+    return { isSellerEcho: true, isSystemNotification: false, buyerDisplayName };
+  }
+  if (hasSystemSender) {
+    return { isSellerEcho: false, isSystemNotification: true, buyerDisplayName: '' };
+  }
+  return { isSellerEcho: false, isSystemNotification: false, buyerDisplayName: '' };
 }
 
 /**
