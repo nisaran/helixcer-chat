@@ -1963,3 +1963,8 @@ test("timeline events render opened, closed, and assigned divider text with date
   assert.match(normalizeBody, /assignedToName/);
   assert.match(normalizeBody, /actorName/);
 });
+
+test("Amazon Last inbound falls back to latest conversation time", () => {
+  assert.match(app, /latestConversationAt/);
+  assert.match(app, /latestConversationAt \? relativeTime\(latestConversationAt\) : "Waiting"/);
+});
