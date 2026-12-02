@@ -354,6 +354,18 @@ function hasSubstantiveAmazonBody(cleanedText) {
   return stripped.length > 0;
 }
 
+export function extractAmazonEmailMetadata(value) {
+  const text = String(value || '');
+  const asin = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
+  const orderId = text.match(/Order\s*(?:ID|#):\s*([0-9]{3}-[0-9]{7}-[0-9]{7})/i);
+  return {
+    orderId: orderId ? orderId[1] : '',
+    asin: asin ? asin[1].toUpperCase() : ''
+  };
+}
+
+const AMAZON_FOOTER_START_PATTERN = /(?:Was this review helpful\?|View Message|Resolve case|Report suspicious|This service is provided solely for communication with buyers|Please be aware that Amazon will never ask you|For your information:\s*To help (?:to )?protect|Copyright \d{4}\s+Amazon|Reply to this message|Respond on Seller Central|SPC-[A-Z0-9-]+)/i;
+
 export function cleanAmazonEmailText(value) {
   const text = String(value || '')
     .replace(/\r\n/g, '\n')
@@ -364,46 +376,54 @@ export function cleanAmazonEmailText(value) {
     .trim();
   if (!text) return '';
 
-  const asin = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
-  const orderId = text.match(/Order\s*(?:ID|#):\s*([0-9]{3}-[0-9]{7}-[0-9]{7})/i);
-  const metaLines = [];
-  if (orderId) metaLines.push(`Order ID: ${orderId[1]}`);
-  if (asin) metaLines.push(`ASIN: ${asin[1].toUpperCase()}`);
-
-  const beginEndMatch = text.match(
-    /-{3,}\s*Begin message\s*-{3,}\s*([\s\S]*?)\s*-{3,}\s*End message\s*-{3,}/i
+  // Match Amazon's standard plain-text delimiters:
+  // "------------- Message: -------------" or "------------- Begin message -------------"
+  // through "------------- End message -------------".
+  const delimitedMatch = text.match(
+    /-{3,}\s*(?:Begin\s+message|Message\s*:?)\s*-{3,}\s*([\s\S]*?)\s*-{3,}\s*End\s+message\s*-{3,}/i
   );
-  if (beginEndMatch && beginEndMatch[1].trim()) {
-    const buyerMessage = beginEndMatch[1].trim().replace(/\n{3,}/g, '\n\n');
-    return (metaLines.length ? `${buyerMessage}\n\n${metaLines.join('\n')}` : buyerMessage).slice(0, 20000);
+  if (delimitedMatch && delimitedMatch[1].trim()) {
+    return delimitedMatch[1].trim().replace(/\n{3,}/g, '\n\n').slice(0, 20000);
+  }
+
+  // Fallback when opening dashed header exists without a matching End message line.
+  const openDelimitedMatch = text.match(
+    /-{3,}\s*(?:Begin\s+message|Message\s*:?)\s*-{3,}\s*([\s\S]*?)(?=\s*(?:\n|\|)\s*(?:Was this review helpful\?|View Message|Resolve case|Report suspicious|This service is provided|For your information|Copyright \d{4}\s+Amazon|Reply to this message|Respond on Seller Central|SPC-[A-Z0-9-]+)|$)/i
+  );
+  if (openDelimitedMatch && openDelimitedMatch[1].trim()) {
+    return openDelimitedMatch[1].trim().replace(/\n{3,}/g, '\n\n').slice(0, 20000);
   }
 
   const messageMatch = text.match(
-    /(?:^|\n)\s*Message:\s*([\s\S]*?)(?=\s*(?:\n|\|)\s*(?:View Message|Resolve case|Report suspicious|This service is provided|Was this review helpful\?|For Your Information|Reply to this message|Respond on Seller Central)|$)/i
+    /(?:^|\n)\s*Message:\s*([\s\S]*?)(?=\s*(?:\n|\|)\s*(?:-{3,}\s*End\s+message\s*-{3,}|View Message|Resolve case|Report suspicious|This service is provided|Was this review helpful\?|For your information|Copyright \d{4}\s+Amazon|Reply to this message|Respond on Seller Central|SPC-[A-Z0-9-]+)|$)/i
   );
   if (messageMatch && messageMatch[1].trim()) {
     const buyerMessage = messageMatch[1]
       .split('\n')
       .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-      .filter(Boolean)
+      .filter((line) => line && !/^-{3,}\s*End\s+message\s*-{3,}$/i.test(line))
       .join('\n');
     if (buyerMessage) {
-      return (metaLines.length ? `${buyerMessage}\n\n${metaLines.join('\n')}` : buyerMessage).slice(0, 20000);
+      return buyerMessage.slice(0, 20000);
     }
   }
 
-  const lines = text.split('\n').filter((line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return false;
-    if (/^[-_=]{3,}$/.test(trimmed)) return false;
-    if (/^amazon$/i.test(trimmed)) return false;
-    if (/^(View Message|Resolve case|Report suspicious activity|Was this review helpful\?|Unsubscribe)(\s*\|\s*(View Message|Resolve case|Report suspicious activity|Was this review helpful\?))*$/i.test(trimmed)) return false;
-    if (/This service is provided solely for communication with buyers/i.test(trimmed)) return false;
-    if (/Please be aware that Amazon will never ask you/i.test(trimmed)) return false;
-    if (/For Your Information:\s*To help protect/i.test(trimmed)) return false;
-    return true;
-  });
-  return lines.join('\n').trim().slice(0, 20000);
+  const kept = [];
+  for (const rawLine of text.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (AMAZON_FOOTER_START_PATTERN.test(trimmed)) break;
+    if (/^[-_=]{3,}$/.test(trimmed)) continue;
+    if (/^-{3,}\s*(?:Begin\s+message|Message\s*:?|End\s+message)\s*-{3,}$/i.test(trimmed)) continue;
+    if (/^You have received a message\.?$/i.test(trimmed)) continue;
+    if (/^amazon$/i.test(trimmed)) continue;
+    if (/^ASIN:\s*[A-Z0-9]{10}$/i.test(trimmed)) continue;
+    if (/^Order\s*(?:ID|#):\s*[0-9-]+$/i.test(trimmed)) continue;
+    if (/^https?:\/\/sellercentral\.amazon\.[a-z.]+\/\S*$/i.test(trimmed)) continue;
+    if (/^Unsubscribe$/i.test(trimmed)) continue;
+    kept.push(trimmed);
+  }
+  return kept.join('\n').trim().slice(0, 20000);
 }
 
 function decodeQuotedPrintableToBytes(input) {

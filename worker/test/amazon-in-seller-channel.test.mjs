@@ -280,12 +280,158 @@ test('Worker email() uses MIME From header (not SES bounce envelope), keeps one 
 
   const messages = database.prepare("SELECT text FROM messages WHERE direction='inbound' ORDER BY rowid ASC").all();
   assert.equal(messages.length, 2);
-  assert.match(messages[0].text, /Is it compatible with dgtf/);
-  assert.match(messages[0].text, /ASIN: B0HFPRJ5NB/);
-  assert.match(messages[1].text, /Second question about warranty/);
+  assert.equal(messages[0].text, 'Is it compatible with dgtf');
+  assert.equal(messages[1].text, 'Second question about warranty');
 
   const channelRow = database.prepare('SELECT config_json FROM channels WHERE channel_id=?1').get('amazon-in-main');
   assert.ok(JSON.parse(channelRow.config_json).lastWebhookAt, 'lastWebhookAt should be stamped');
+
+  database.close();
+});
+
+test('Amazon India Seller channel verify and outbound reply send threaded email via env.EMAIL', async () => {
+  const { database, DB } = await testDatabase();
+  const sentEmails = [];
+  const env = envFor(DB, {
+    EMAIL: {
+      async send(payload) {
+        sentEmails.push(payload);
+        return { messageId: 'cf-msg-123' };
+      }
+    }
+  });
+  const headers = {
+    Authorization: 'Bearer recovery-secret',
+    'Content-Type': 'application/json',
+    Origin: 'https://chat.helixcer.com'
+  };
+
+  const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      channelId: 'amazon-in-main',
+      name: 'Helixcer',
+      connectorType: 'amazon_in_seller',
+      config: {},
+      credentials: {}
+    })
+  }), env);
+  assert.equal(created.status, 201);
+
+  // Verify ("Recheck connection") must succeed for amazon_in_seller
+  const verified = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels/amazon-in-main/verify', {
+    method: 'POST',
+    headers
+  }), env);
+  assert.equal(verified.status, 200, await verified.clone().text());
+  const verifyBody = await verified.json();
+  assert.equal(verifyBody.ok, true);
+  assert.equal(verifyBody.health, 'connected');
+  assert.equal(verifyBody.inboundEmail, 'amazon-in-main@helixcer.win');
+
+  // Receive a real-format Amazon India email
+  const buyerHeaderFrom = '"NISAR" <g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in>';
+  const inboundMessageId = '<010201a2360b7798-489d9cd2-18a9-4c0c-8dd3-a788a52e163c-000000@eu-west-1.amazonses.com>';
+  const rawMime = [
+    `From: ${buyerHeaderFrom}`,
+    'To: amazon-in-main@helixcer.win',
+    'Subject: Product details enquiry from Amazon customer NISAR',
+    `Message-ID: ${inboundMessageId}`,
+    'Date: Wed, 02 Dec 2026 09:17:30 +0000',
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    'You have received a message.',
+    '------------- Message:  -------------',
+    'Hello',
+    '------------- End message -------------',
+    'Was this review helpful?  https://sellercentral.amazon.in/gp/satisfaction/survey-form.html',
+    'Resolve case https://sellercentral.amazon.in/messaging/no-response-needed',
+    'SPC-EUAmazon-2128656227464029'
+  ].join('\r\n');
+
+  await worker.email({
+    from: '010201a2360b7798-489d9cd2-18a9-4c0c-8dd3-a788a52e163c-000000@eu-west-1.amazonses.com',
+    to: 'amazon-in-main@helixcer.win',
+    headers: new Headers({
+      from: buyerHeaderFrom,
+      to: 'amazon-in-main@helixcer.win',
+      subject: 'Product details enquiry from Amazon customer NISAR',
+      'message-id': inboundMessageId,
+      date: 'Wed, 02 Dec 2026 09:17:30 +0000'
+    }),
+    raw: new Response(rawMime).body,
+    setReject(reason) {
+      throw new Error(`Unexpected email reject: ${reason}`);
+    }
+  }, env, { waitUntil() {} });
+
+  const inboundMsg = database.prepare("SELECT conversation_id, text FROM messages WHERE direction='inbound'").get();
+  assert.equal(inboundMsg.text, 'Hello');
+
+  // Simulate legacy channel config without verifiedProviderId to confirm backward compatibility
+  const row = database.prepare('SELECT config_json FROM channels WHERE channel_id=?1').get('amazon-in-main');
+  const legacyConfig = JSON.parse(row.config_json);
+  delete legacyConfig.verifiedProviderId;
+  database.prepare('UPDATE channels SET config_json=?1 WHERE channel_id=?2')
+    .run(JSON.stringify(legacyConfig), 'amazon-in-main');
+
+  // Send outbound reply
+  const pending = [];
+  const sent = await handleRequest(new Request(`https://api.chat.helixcer.com/api/conversations/${inboundMsg.conversation_id}/messages`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      channelId: 'amazon-in-main',
+      text: 'Order will be shipped soon'
+    })
+  }), env, { waitUntil(p) { pending.push(p); } });
+  assert.equal(sent.status, 202, await sent.clone().text());
+  const sentBody = await sent.json();
+  assert.equal(sentBody.ok, true);
+  await Promise.all(pending);
+
+  const outboundRow = database.prepare('SELECT status, provider_message_id FROM messages WHERE message_id=?1')
+    .get(sentBody.item.messageId);
+  assert.equal(outboundRow.status, 'sent');
+  assert.equal(outboundRow.provider_message_id, 'cf-msg-123');
+
+  assert.equal(sentEmails.length, 1);
+  assert.deepEqual(sentEmails[0].from, { email: 'amazon-in-main@helixcer.win', name: 'Helixcer' });
+  assert.equal(sentEmails[0].to, 'g01gp0gvmscg8zs+ce5d5094-5ade-4dd8-9cb0-8b232bbf119f@marketplace.amazon.in');
+  assert.equal(sentEmails[0].replyTo, 'amazon-in-main@helixcer.win');
+  assert.equal(sentEmails[0].subject, 'Re: Product details enquiry from Amazon customer NISAR');
+  assert.equal(sentEmails[0].text, 'Order will be shipped soon');
+  assert.deepEqual(sentEmails[0].headers, {
+    'In-Reply-To': inboundMessageId,
+    References: inboundMessageId
+  });
+
+  // Confirm E_SENDER_NOT_VERIFIED surfaces actionable guidance
+  env.EMAIL = {
+    async send() {
+      const err = new Error('E_SENDER_NOT_VERIFIED: sender domain helixcer.win is not verified');
+      err.code = 'E_SENDER_NOT_VERIFIED';
+      throw err;
+    }
+  };
+  const pendingFail = [];
+  const failedReq = await handleRequest(new Request(`https://api.chat.helixcer.com/api/conversations/${inboundMsg.conversation_id}/messages`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      channelId: 'amazon-in-main',
+      text: 'Second reply'
+    })
+  }), env, { waitUntil(p) { pendingFail.push(p); } });
+  assert.equal(failedReq.status, 202);
+  const failedBody = await failedReq.json();
+  await Promise.all(pendingFail);
+  const failedRow = database.prepare('SELECT status, error FROM messages WHERE message_id=?1')
+    .get(failedBody.item.messageId);
+  assert.equal(failedRow.status, 'failed');
+  assert.match(failedRow.error, /Email Sending for helixcer\.win/i);
 
   database.close();
 });
