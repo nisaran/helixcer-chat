@@ -12579,11 +12579,11 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
   const normalized = normalizeAmazonInboundEmail(payload);
   const parsed = findAmazonInSellerRecipient(normalized.to, env);
   if (!parsed) {
-    return json({ ok: false, error: 'Mailbox is not configured for Amazon India Seller messaging.' }, 422);
+    return json({ ok: false, error: 'This email address is not configured to receive mail' }, 422);
   }
   const channel = await getChannel(env, parsed.channelId);
   if (!channel || channel.connectorType !== 'amazon_in_seller') {
-    return json({ ok: false, error: 'Unknown Amazon India Seller mailbox.' }, 404);
+    return json({ ok: false, error: 'Unknown email address' }, 404);
   }
   const echoed = await handleAmazonSellerEcho(env, channel, {
     headerFrom: normalized.headerFrom || normalized.from,
@@ -12610,7 +12610,7 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
     replyTo: normalized.replyTo || '',
     envelopeFrom: normalized.envelopeFrom || ''
   }, env)) {
-    return json({ ok: false, error: 'Sender domain is not accepted for Amazon India Seller messaging.' }, 422);
+    return json({ ok: false, error: 'You are not allowed to send email to this email id' }, 422);
   }
   const event = amazonInboundEventFromEmail({
     from: normalized.from,
@@ -12655,12 +12655,12 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   const recipient = String(message?.to || '').trim().toLowerCase();
   const parsed = parseAmazonInSellerRecipient(recipient, env);
   if (!parsed) {
-    message.setReject('Mailbox is not configured for Amazon India Seller messaging.');
+    message.setReject('This email address is not configured to receive mail');
     return;
   }
   const channel = await getChannel(env, parsed.channelId);
   if (!channel || channel.connectorType !== 'amazon_in_seller') {
-    message.setReject('Unknown Amazon India Seller mailbox.');
+    message.setReject('Unknown email address');
     return;
   }
   const rawBuffer = await new Response(message.raw).arrayBuffer();
@@ -12694,7 +12694,7 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
   });
   if (echoed) return;
   if (!isAmazonIncomingSenderAllowed({ headerFrom, replyTo, envelopeFrom: message.from }, env)) {
-    message.setReject('Sender domain is not accepted for Amazon India Seller messaging.');
+    message.setReject('You are not allowed to send email to this email id');
     return;
   }
   const event = amazonInboundEventFromEmail({

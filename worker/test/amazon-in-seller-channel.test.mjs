@@ -562,7 +562,8 @@ test('Amazon India Seller inbound rejects mail not from the incoming domain', as
     }
   }, env, { waitUntil() {} });
 
-  assert.match(rejectedReason, /Sender domain/i);
+  assert.equal(rejectedReason, 'You are not allowed to send email to this email id');
+  assert.doesNotMatch(rejectedReason, /amazon/i);
   const stored = database.prepare("SELECT COUNT(1) AS n FROM messages WHERE channel_id='amazon-in-main'").get().n;
   assert.equal(stored, 0, 'rejected mail must not be stored');
 
