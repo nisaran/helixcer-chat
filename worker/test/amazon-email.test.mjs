@@ -4,11 +4,14 @@ import {
   amazonInboundEventFromEmail,
   amazonInSellerEmailDomain,
   amazonInSellerIncomingDomain,
+  amazonInSellerIncomingDomains,
   amazonInSellerMailbox,
   amazonInSellerOutgoingDomain,
   classifyAmazonSellerEcho,
   cleanAmazonEmailText,
+  composeAmazonInboxText,
   decodeRfc2047,
+  extractAmazonEmailMetadata,
   extractAmazonSellerRecipientName,
   extractEmailDisplayName,
   extractMimeHeader,
@@ -52,6 +55,20 @@ test('amazonInSellerIncomingDomain reads AMAZON_IN_SELLER_INCOMING_DOMAIN', () =
     amazonInSellerIncomingDomain({ AMAZON_IN_SELLER_INCOMING_DOMAIN: 'Marketplace.Amazon.In' }),
     'marketplace.amazon.in'
   );
+});
+
+test('amazonInSellerIncomingDomains supports comma-separated lists', () => {
+  assert.deepEqual(
+    amazonInSellerIncomingDomains({ AMAZON_IN_SELLER_INCOMING_DOMAIN: 'marketplace.amazon.in, helixcer.com' }),
+    ['marketplace.amazon.in', 'helixcer.com']
+  );
+});
+
+test('isAmazonIncomingSenderAllowed accepts any domain in the list', () => {
+  const env = { AMAZON_IN_SELLER_INCOMING_DOMAIN: 'marketplace.amazon.in,helixcer.com' };
+  assert.equal(isAmazonIncomingSenderAllowed({ headerFrom: 'NISAR <g01+x@marketplace.amazon.in>' }, env), true);
+  assert.equal(isAmazonIncomingSenderAllowed({ headerFrom: 'Nisar <nisaran@helixcer.com>' }, env), true);
+  assert.equal(isAmazonIncomingSenderAllowed({ headerFrom: 'Spammer <spammer@example.com>' }, env), false);
 });
 
 test('amazonInSellerOutgoingDomain throws when AMAZON_IN_SELLER_OUTGOING_DOMAIN is unset', () => {
@@ -184,6 +201,55 @@ test('cleanAmazonEmailText extracts ONLY buyer message from real Amazon.in Messa
     'SPC-EUAmazon-2128656227464029'
   ].join('\n');
   assert.equal(cleanAmazonEmailText(realBody), 'Hello');
+});
+
+test('extractAmazonEmailMetadata reads labelled order id and ASIN', () => {
+  const metadata = extractAmazonEmailMetadata('Order ID: 402-8130053-5423518\nASIN: B0HFPRJ5NB');
+  assert.equal(metadata.orderId, '402-8130053-5423518');
+  assert.equal(metadata.asin, 'B0HFPRJ5NB');
+});
+
+test('extractAmazonEmailMetadata reads ASIN from the HTML table row form', () => {
+  const metadata = extractAmazonEmailMetadata('# ASIN Product Name\n1 B0HFPRJ5NB Helixcer Capricorn Digital Signature (DSC)');
+  assert.equal(metadata.asin, 'B0HFPRJ5NB');
+  assert.equal(metadata.orderId, '');
+});
+
+test('extractAmazonEmailMetadata returns empty without order details', () => {
+  assert.deepEqual(extractAmazonEmailMetadata('Hello there'), { orderId: '', asin: '' });
+});
+
+test('composeAmazonInboxText prepends Order ID and ASIN headers', () => {
+  assert.equal(
+    composeAmazonInboxText('Is it compatible with dgtf', { orderId: '402-8130053-5423518', asin: 'B0HFPRJ5NB' }),
+    'Order ID: 402-8130053-5423518\nASIN: B0HFPRJ5NB\n\nIs it compatible with dgtf'
+  );
+});
+
+test('cleanAmazonEmailText strips the forwarded HTML-table boilerplate', () => {
+  const forwarded = [
+    '[image: Amazon.com]',
+    '<https://sellercentral.amazon.in/nms/redirect/abc?nt=BBC_MESSAGE_SENT_TO_MERCHANT>',
+    'Order ID: 402-8130053-5423518:',
+    '# ASIN Product Name',
+    '1 B0HFPRJ5NB Helixcer Capricorn Digital Signature (DSC) Class 3 -',
+    'Individual - Signing - 2 Years (without USB Token) *Message: *',
+    'Dear Amazon Seller,',
+    'This is Amazon\'s Customer Service team. A customer reached out to us',
+    'View Message',
+    'Resolve case'
+  ].join('\n');
+  assert.equal(
+    cleanAmazonEmailText(forwarded),
+    'Dear Amazon Seller,\nThis is Amazon\'s Customer Service team. A customer reached out to us'
+  );
+});
+
+test('composeAmazonInboxText omits missing labels', () => {
+  assert.equal(composeAmazonInboxText('Hello', { asin: 'B0HFPRJ5NB' }), 'ASIN: B0HFPRJ5NB\n\nHello');
+  assert.equal(composeAmazonInboxText('Hello', { orderId: '402-8130053-5423518' }), 'Order ID: 402-8130053-5423518\n\nHello');
+  assert.equal(composeAmazonInboxText('Hello'), 'Hello');
+  assert.equal(composeAmazonInboxText('', { asin: 'B0HFPRJ5NB' }), 'ASIN: B0HFPRJ5NB');
 });
 
 test('extractEmailDisplayName reads sender display name', () => {

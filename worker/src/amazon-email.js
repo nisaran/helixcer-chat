@@ -5,29 +5,31 @@
  *   AMAZON_IN_SELLER_EMAIL_DOMAIN): Helixcer's own domain — the From address
  *   for replies and the mailbox domain Amazon sends notifications to
  *   ({channelId}@domain), e.g. helixcer.win. There is no hardcoded default.
- * - AMAZON_IN_SELLER_INCOMING_DOMAIN: only accept inbound mail whose sender
- *   domain matches, e.g. marketplace.amazon.in (Amazon's buyer relay domain).
+ * - AMAZON_IN_SELLER_INCOMING_DOMAIN: comma-separated sender domains;
+ *   inbound mail is only accepted when a sender domain matches, e.g.
+ *   "marketplace.amazon.in" (Amazon's buyer relay domain). Add extra
+ *   domains (e.g. for temporary testing) as "marketplace.amazon.in,helixcer.com".
  */
 
 const DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN = 'marketplace.amazon.in';
 
-function normalizeHostname(value, varName) {
-  const domain = String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/^@+/, '')
-    .replace(/\.+$/, '');
-  if (!domain || !domain.includes('.')) {
-    throw new Error(`${varName} must be a hostname like helixcer.win`);
+export function amazonInSellerIncomingDomains(env = {}) {
+  const raw = String(
+    env.AMAZON_IN_SELLER_INCOMING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN
+  );
+  const domains = raw
+    .split(',')
+    .map((part) => part.trim().toLowerCase().replace(/^@+/, '').replace(/\.+$/, ''))
+    .filter(Boolean);
+  if (!domains.length || domains.some((domain) => !domain.includes('.'))) {
+    throw new Error('AMAZON_IN_SELLER_INCOMING_DOMAIN must be a comma-separated hostname list like marketplace.amazon.in');
   }
-  return domain;
+  return [...new Set(domains)];
 }
 
+/** @deprecated Prefer amazonInSellerIncomingDomains */
 export function amazonInSellerIncomingDomain(env = {}) {
-  return normalizeHostname(
-    env.AMAZON_IN_SELLER_INCOMING_DOMAIN || DEFAULT_AMAZON_IN_SELLER_INCOMING_DOMAIN,
-    'AMAZON_IN_SELLER_INCOMING_DOMAIN'
-  );
+  return amazonInSellerIncomingDomains(env)[0];
 }
 
 /**
@@ -249,12 +251,17 @@ export function normalizeAmazonInboundEmail(input = {}) {
   if (html) candidates.push({ kind: 'html', raw: stripHtmlToText(html) });
   const text = pickBestAmazonTextCandidate(candidates);
 
+  // Extract order/ASIN from the raw (pre-clean) text for the inbox header.
+  const metadata = extractAmazonEmailMetadata(
+    [subject, plainText || '', html ? stripHtmlToText(html) : ''].join('\n')
+  );
+
   let messageId = pick(data, ['messageId', 'MessageID', 'Message-Id', 'message-id', 'MessageId', 'id']);
   let date = pick(data, ['date', 'Date', 'timestamp']);
   if (!messageId) messageId = headerValue(headers, 'Message-ID');
   if (!date) date = headerValue(headers, 'Date');
 
-  return { to, from, headerFrom, replyTo: replyTo || '', envelopeFrom: envelopeFrom || '', subject, text, messageId, date, provider };
+  return { to, from, headerFrom, replyTo: replyTo || '', envelopeFrom: envelopeFrom || '', subject, text, messageId, date, provider, orderId: metadata.orderId, asin: metadata.asin };
 }
 
 export function decodeRfc2047(value) {
@@ -385,18 +392,18 @@ function hostMatchesDomain(host, domain) {
 }
 
 /**
- * Inbound sender allow-list: only accept Amazon mail whose sender domain is
- * AMAZON_IN_SELLER_INCOMING_DOMAIN (default marketplace.amazon.in). Accepts
- * when the MIME From:, Reply-To:, or the SMTP envelope MAIL FROM matches —
- * Amazon delivers via an SES bounce envelope (amazonses.com) while the
- * buyer's relay address lives in the MIME From: @marketplace.amazon.in.
- * Seller Central echoes (donotreply@amazon.com) are classified separately
- * and must be checked before this filter.
+ * Inbound sender allow-list: only accept Amazon mail whose sender domain is in
+ * AMAZON_IN_SELLER_INCOMING_DOMAIN (default marketplace.amazon.in; the var
+ * accepts a comma-separated list). Accepts when the MIME From:, Reply-To:, or
+ * the SMTP envelope MAIL FROM matches — Amazon delivers via an SES bounce
+ * envelope (amazonses.com) while the buyer's relay address lives in the MIME
+ * From: @marketplace.amazon.in. Seller Central echoes (donotreply@amazon.com)
+ * are classified separately and must be checked before this filter.
  */
 export function isAmazonIncomingSenderAllowed({ headerFrom = '', replyTo = '', envelopeFrom = '' } = {}, env = {}) {
-  const allowed = amazonInSellerIncomingDomain(env);
+  const allowedDomains = amazonInSellerIncomingDomains(env);
   const candidates = [headerFrom, replyTo, envelopeFrom];
-  return candidates.some((value) => hostMatchesDomain(amazonDomainOf(value), allowed));
+  return candidates.some((value) => allowedDomains.some((domain) => hostMatchesDomain(amazonDomainOf(value), domain)));
 }
 
 /**
@@ -450,12 +457,36 @@ function hasSubstantiveAmazonBody(cleanedText) {
 
 export function extractAmazonEmailMetadata(value) {
   const text = String(value || '');
-  const asin = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
   const orderId = text.match(/Order\s*(?:ID|#):\s*([0-9]{3}-[0-9]{7}-[0-9]{7})/i);
+  let asinMatch = text.match(/ASIN:\s*([A-Z0-9]{10})/i);
+  if (!asinMatch) {
+    // HTML table form: "1 B0HFPRJ5NB Helixcer Capricorn ..." or "| B0HFPRJ5NB |".
+    asinMatch = text.match(/(?:^|\n)\s*#?\s*\d+\s+([A-Z0-9]{10})\b/)
+      || text.match(/\|\s*([A-Z0-9]{10})\s*\|/);
+  }
   return {
     orderId: orderId ? orderId[1] : '',
-    asin: asin ? asin[1].toUpperCase() : ''
+    asin: asinMatch ? asinMatch[1].toUpperCase() : ''
   };
+}
+
+/**
+ * Compose the inbox message text for Amazon India Seller mail:
+ *
+ *   Order ID: 402-8130053-5423518
+ *   ASIN: B0HFPRJ5NB
+ *
+ *   <buyer message>
+ *
+ * The Order ID / ASIN lines are omitted when the mail carries none.
+ */
+export function composeAmazonInboxText(body, { orderId = '', asin = '' } = {}) {
+  const text = String(body || '').trim();
+  const headerLines = [];
+  if (orderId) headerLines.push(`Order ID: ${orderId}`);
+  if (asin) headerLines.push(`ASIN: ${asin}`);
+  if (!headerLines.length) return text;
+  return text ? `${headerLines.join('\n')}\n\n${text}` : headerLines.join('\n');
 }
 
 const AMAZON_FOOTER_START_PATTERN = /(?:Was this review helpful\?|View Message|Resolve case|Report suspicious|This service is provided solely for communication with buyers|Please be aware that Amazon will never ask you|For your information:\s*To help (?:to )?protect|Copyright \d{4}\s+Amazon|Reply to this message|Respond on Seller Central|SPC-[A-Z0-9-]+)/i;
@@ -511,8 +542,14 @@ export function cleanAmazonEmailText(value) {
     if (/^-{3,}\s*(?:Begin\s+message|Message\s*:?|End\s+message)\s*-{3,}$/i.test(trimmed)) continue;
     if (/^You have received a message\.?$/i.test(trimmed)) continue;
     if (/^amazon$/i.test(trimmed)) continue;
+    if (/^\[image:[^\]]*\]\s*$/i.test(trimmed)) continue;
+    if (/^<?https?:\/\/\S+>?$/i.test(trimmed)) continue;
     if (/^ASIN:\s*[A-Z0-9]{10}$/i.test(trimmed)) continue;
-    if (/^Order\s*(?:ID|#):\s*[0-9-]+$/i.test(trimmed)) continue;
+    if (/^Order\s*(?:ID|#):\s*[0-9-]+\s*:?$/i.test(trimmed)) continue;
+    if (/^#\s*ASIN\s+Product\s+Name$/i.test(trimmed)) continue;
+    if (/^#?\s*\d+\s+[A-Z0-9]{10}\s+\S/.test(trimmed)) continue;
+    if (/\*\s*Message:?\s*\*$/.test(trimmed)) continue;
+    if (/^\*?\s*Message:?\s*\*?$/i.test(trimmed)) continue;
     if (/^https?:\/\/sellercentral\.amazon\.[a-z.]+\/\S*$/i.test(trimmed)) continue;
     if (/^Unsubscribe$/i.test(trimmed)) continue;
     kept.push(trimmed);
@@ -656,7 +693,9 @@ export function amazonInboundEventFromEmail({
   subject = '',
   text = '',
   messageId = '',
-  date = ''
+  date = '',
+  orderId = '',
+  asin = ''
 } = {}) {
   const sender = resolveAmazonSender({
     headerFrom: headerFrom || from,
@@ -664,7 +703,7 @@ export function amazonInboundEventFromEmail({
     envelopeFrom: from,
     subject
   });
-  const body = String(text || '').trim();
+  const body = composeAmazonInboxText(String(text || '').trim(), { orderId, asin });
   const preview = body.slice(0, 240) || decodeRfc2047(String(subject || '').trim()) || 'Amazon India Seller message';
   const timestamp = date ? new Date(date).toISOString() : new Date().toISOString();
   return {
