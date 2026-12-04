@@ -377,6 +377,8 @@ test('serves Click to WhatsApp referrals from storage and renders their card', a
   assert.doesNotMatch(cssSource, /\.message-referral-link/);
   assert.match(appSource, /const adUrl = referral\.sourceUrl \|\| referral\.videoUrl/);
   assert.match(appSource, /message-referral-media is-link/);
+  assert.match(appSource, /message-referral-body is-link/);
+  assert.match(cssSource, /\.message-referral-body\.is-link:hover \.message-referral-headline/);
 });
 
 test('extracts Click to WhatsApp referral from legacy raw WhatsApp webhook payload_json', () => {

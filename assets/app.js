@@ -5895,12 +5895,12 @@
     const mediaUrl = referral.mediaType === "video"
       ? referral.thumbnailUrl || referral.videoUrl
       : referral.imageUrl || referral.thumbnailUrl;
+    const adUrl = referral.sourceUrl || referral.videoUrl;
     const card = element("div", "message-referral-card");
     card.setAttribute("role", "group");
     card.setAttribute("aria-label", `${referral.sourceType === "post" ? "Post" : "Ad"} from Click to WhatsApp: ${referral.headline || referral.body || "Ad"}`);
 
     if (mediaUrl) {
-      const adUrl = referral.sourceUrl || referral.videoUrl;
       const media = adUrl ? document.createElement("a") : element("div", "message-referral-media");
       if (adUrl) {
         media.className = "message-referral-media is-link";
@@ -5925,7 +5925,13 @@
       card.append(media);
     }
 
-    const body = element("div", "message-referral-body");
+    const body = adUrl ? document.createElement("a") : element("div", "message-referral-body");
+    if (adUrl) {
+      body.className = "message-referral-body is-link";
+      body.href = adUrl;
+      body.target = "_blank";
+      body.rel = "noopener noreferrer";
+    }
     body.append(element("span", "message-referral-source", referral.sourceType === "post" ? "Post · Click to WhatsApp" : "Ad · Click to WhatsApp"));
     if (referral.headline) body.append(element("div", "message-referral-headline", referral.headline));
     if (referral.body) body.append(element("p", "message-referral-text", referral.body));
