@@ -676,6 +676,44 @@ Content-Type: application/json</code></pre></div>
             </div>
           </details>
           <details>
+            <summary>Image, video, or document header <span class="tag">Media</span></summary>
+            <div class="detail"><p>Send the media value only — as <code class="plain">"1"</code> or the named key <code class="plain">media</code>. Helixcer reads the approved header format and builds the correct Meta parameter type (<code class="plain">image</code>, <code class="plain">video</code>, or <code class="plain">document</code>). Use a public HTTPS URL or a Meta media id. When you add <code class="plain">filename</code> on the header entry, it is sent to Meta on document headers and drives the inbox media preview for image, video, and document headers.</p>
+              <div class="code-card"><div class="code-head"><span>Image header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "1": "https://cdn.example.com/products/item-1001.jpg",
+    "filename": "item-1001.jpg"
+  },
+  { "component": "body", "1": "Asha" },
+  { "component": "button", "buttons": [{ "index": 0, "1": "item-1001" }] }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Video header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "1": "https://cdn.example.com/videos/demo-1001.mp4",
+    "filename": "demo-1001.mp4"
+  },
+  { "component": "body", "1": "Asha" }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Document header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "1": "https://cdn.example.com/invoices/INV-1001.pdf",
+    "filename": "INV-1001.pdf"
+  },
+  { "component": "body", "1": "Asha" }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Document header by media id</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "media": "4:0AAAbGNqSQ5w4qJT0b6Zr0h3C5z6QK9k3k3x7QhJq0V9Q4W4N9Vv7d0K8u8R0b",
+    "filename": "Ticket-TESTREF.pdf"
+  },
+  { "component": "body", "1": "Asha" }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
             <summary>Buttons in one entry — single or multiple <span class="tag">Buttons</span></summary>
             <div class="detail"><p>Put every button in the <code class="plain">buttons</code> array of a single <code class="plain">component: "button"</code> entry — Helixcer expands it into one Meta button component per item. The same array shape serves one button or many; each item takes its own <code class="plain">index</code>, <code class="plain">subType</code>, and values.</p>
               <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
@@ -792,44 +830,6 @@ Content-Type: application/json</code></pre></div>
     "requestId": "96fe6806-a769-451e-918a-034b33d06dc1"
   }
 }</code></pre></div>
-            </div>
-          </details>
-          <details>
-            <summary>Image, video, or document header <span class="tag">Media</span></summary>
-            <div class="detail"><p>Send the media value only — as <code class="plain">"1"</code> or the named key <code class="plain">media</code>. Helixcer reads the approved header format and builds the correct Meta parameter type (<code class="plain">image</code>, <code class="plain">video</code>, or <code class="plain">document</code>). Use a public HTTPS URL or a Meta media id. When you add <code class="plain">filename</code> on the header entry, it is sent to Meta on document headers and drives the inbox media preview for image, video, and document headers.</p>
-              <div class="code-card"><div class="code-head"><span>Image header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
-  {
-    "component": "header",
-    "1": "https://cdn.example.com/products/item-1001.jpg",
-    "filename": "item-1001.jpg"
-  },
-  { "component": "body", "1": "Asha" },
-  { "component": "button", "buttons": [{ "index": 0, "1": "item-1001" }] }
-]</code></pre></div>
-              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Video header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
-  {
-    "component": "header",
-    "1": "https://cdn.example.com/videos/demo-1001.mp4",
-    "filename": "demo-1001.mp4"
-  },
-  { "component": "body", "1": "Asha" }
-]</code></pre></div>
-              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Document header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
-  {
-    "component": "header",
-    "1": "https://cdn.example.com/invoices/INV-1001.pdf",
-    "filename": "INV-1001.pdf"
-  },
-  { "component": "body", "1": "Asha" }
-]</code></pre></div>
-              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Document header by media id</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
-  {
-    "component": "header",
-    "media": "4:0AAAbGNqSQ5w4qJT0b6Zr0h3C5z6QK9k3k3x7QhJq0V9Q4W4N9Vv7d0K8u8R0b",
-    "filename": "Ticket-TESTREF.pdf"
-  },
-  { "component": "body", "1": "Asha" }
-]</code></pre></div>
             </div>
           </details>
         </div>
