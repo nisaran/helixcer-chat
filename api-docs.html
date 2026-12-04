@@ -615,8 +615,9 @@ Content-Type: application/json</code></pre></div>
             <tr><td><code>component</code></td><td class="yes">Yes</td><td><code>header</code>, <code>body</code>, or <code>button</code>.</td></tr>
             <tr><td><code>"1"</code>, <code>"2"</code>, …</td><td>No</td><td>Positional placeholders issued by Meta (<code>{{1}}</code>, <code>{{2}}</code>). Keys must be consecutive starting at <code>1</code>. For media headers, <code>"1"</code> or <code>media</code> is accepted.</td></tr>
             <tr><td><code>name</code>, <code>order_id</code>, …</td><td>No</td><td>Named placeholders from the approved template. Do not mix numbered and named keys in the same component entry.</td></tr>
-            <tr><td><code>index</code></td><td>No</td><td>Button index (0–9). Defaults to <code>0</code>. Alias: <code>buttonIndex</code>.</td></tr>
-            <tr><td><code>subType</code></td><td>No</td><td>Optional button subtype override. When omitted, Helixcer infers it from the approved template. Alias: <code>sub_type</code>.</td></tr>
+            <tr><td><code>index</code></td><td>No</td><td>Button index (0–9). Defaults to <code>0</code>. Alias: <code>buttonIndex</code>. On a <code>buttons</code> list entry, each item is validated the same way (index defaults to its list position).</td></tr>
+            <tr><td><code>buttons</code></td><td>No</td><td>Button entries only. Array of <code>1</code>–<code>10</code> objects, one per button (<code>{ "index": 0, "1": "value" }</code>), so multiple buttons travel in a single <code>component: "button"</code> entry. Each item takes its own <code>index</code>/<code>buttonIndex</code>, <code>subType</code>/<code>sub_type</code>, and numbered or named values. Cannot be combined with direct value keys or an outer <code>index</code> on the same entry.</td></tr>
+            <tr><td><code>subType</code></td><td>No</td><td>Optional button subtype override. When omitted, Helixcer infers it from the approved template. Alias: <code>sub_type</code>. On a <code>buttons</code> list entry it acts as the default for every item; an item's own <code>subType</code> wins.</td></tr>
             <tr><td><code>filename</code></td><td>No</td><td>Optional media filename on a header entry. Sent to Meta for document headers and used for inbox media preview for image, video, and document headers.</td></tr>
           </tbody>
         </table></div>
@@ -669,6 +670,21 @@ Content-Type: application/json</code></pre></div>
   { "component": "header", "1": "Rahul" },
   { "component": "body", "1": "ORDR-1", "2": "In Transit" },
   { "component": "button", "index": 0, "1": "track-abc" }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Multiple buttons in one entry <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>Put every button in the <code class="plain">buttons</code> array of a single <code class="plain">component: "button"</code> entry — Helixcer expands it into one Meta button component per item. Indexes default to list position when omitted; each item can carry its own <code class="plain">subType</code>.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "1": "ORDR-1", "2": "In Transit" },
+  {
+    "component": "button",
+    "buttons": [
+      { "index": 0, "1": "track-abc" },
+      { "index": 1, "1": "ORD-1001" }
+    ]
+  }
 ]</code></pre></div>
             </div>
           </details>
