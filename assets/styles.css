@@ -3589,8 +3589,23 @@ html.vv-keyboard-open .viewport-fit-modal {
 .danger-button:hover { border-color: #d88d7c; background: #ffebe6; }
 .danger-button:disabled { cursor: not-allowed; opacity: .55; }
 .modal-danger-action { margin-right: auto; }
-.confirmation-modal { width: min(450px, calc(100vw - 28px)); }
-.confirmation-card { text-align: left; }
+.confirmation-modal {
+  width: min(450px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.confirmation-card {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  text-align: left;
+}
+.confirmation-card > .modal-actions {
+  flex: 0 0 auto;
+  background: white;
+}
 .confirmation-card h2 { margin: 7px 0 0; font-family: var(--font-sans); font-size: 24px; letter-spacing: -.5px; }
 .confirmation-card > .modal-copy { margin: 10px 0 0; }
 .confirmation-symbol { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #fff0ec; color: #b54731; }
@@ -3612,6 +3627,10 @@ html.vv-keyboard-open .viewport-fit-modal {
   flex: 0 0 auto;
 }
 .confirmation-note {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid #f0d2c9; border-radius: 10px; background: #fff7f4; color: #854333;
   margin: 13px 0 0; padding: 10px 11px; font-size: 10px; font-weight: 650; line-height: 1.55; white-space: pre-line;
 }
@@ -4256,6 +4275,8 @@ html.vv-keyboard-open .viewport-fit-modal {
   .contact-platform-id-row { grid-template-columns: 68px minmax(0, 1fr); }
   .contact-platform-id-row .identity-message-split { grid-column: 2; justify-self: start; }
   .contact-modal { max-height: calc(100dvh - 16px); }
+  .confirmation-modal,
+  .confirmation-card { max-height: calc(100dvh - 16px); }
   .contact-modal .modal-card { padding: 18px 15px; }
   .modal.profile-modal { max-height: calc(100dvh - 16px); }
   .modal.profile-modal .modal-card,
