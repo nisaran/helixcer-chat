@@ -10273,24 +10273,6 @@
     };
   }
 
-  function appendWhatsAppFormattedText(parent, text) {
-    const source = String(text ?? "");
-    const pattern = /(?<![A-Za-z0-9])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![A-Za-z0-9])|(?<![A-Za-z0-9])_([^\s_](?:[^_\n]*[^\s_])?)_(?![A-Za-z0-9])/g;
-    let last = 0;
-    let match;
-    let found = false;
-    while ((match = pattern.exec(source))) {
-      found = true;
-      if (match.index > last) parent.append(document.createTextNode(source.slice(last, match.index)));
-      const node = document.createElement(match[1] != null ? "strong" : "em");
-      appendWhatsAppFormattedText(node, match[1] ?? match[2]);
-      parent.append(node);
-      last = pattern.lastIndex;
-    }
-    if (!found) parent.append(document.createTextNode(source));
-    else if (last < source.length) parent.append(document.createTextNode(source.slice(last)));
-  }
-
   function templatePreviewBody(text) {
     const node = element("p", "template-preview-body");
     appendWhatsAppFormattedText(node, text);
