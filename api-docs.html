@@ -621,6 +621,7 @@ Content-Type: application/json</code></pre></div>
             <tr><td><code>filename</code></td><td>No</td><td>Optional media filename on a header entry. Sent to Meta for document headers and used for inbox media preview for image, video, and document headers.</td></tr>
           </tbody>
         </table></div>
+        <div class="notice"><span class="notice-mark" aria-hidden="true">!</span><p><code class="plain">buttons</code> rejects with <code class="plain">400 invalid_request</code>: <code class="plain">buttons</code> on a non-button entry; mixing direct value keys or an outer <code class="plain">index</code> with a <code class="plain">buttons</code> list; an empty, non-array, or more-than-10 <code class="plain">buttons</code> list; duplicate button indexes; an index outside 0–9; a button item with no value; or a nested <code class="plain">buttons</code> inside a button item. The Meta <code class="plain">components</code> format already carries one button component per entry, so no <code class="plain">buttons</code> list is needed there.</p></div>
         <div class="notice info"><span class="notice-mark" aria-hidden="true">i</span><p>Use <a href="#templates">List templates</a> or <a href="#template">Fetch template</a> to learn each variable's <code class="plain">component</code>, <code class="plain">key</code>, and <code class="plain">kind</code>. Currency, date/time, and other structured Meta parameter objects still use the <a href="#send">WhatsApp Meta</a> endpoint.</p></div>
       </section>
 
@@ -675,7 +676,7 @@ Content-Type: application/json</code></pre></div>
           </details>
           <details>
             <summary>Multiple buttons in one entry <span class="tag">Buttons</span></summary>
-            <div class="detail"><p>Put every button in the <code class="plain">buttons</code> array of a single <code class="plain">component: "button"</code> entry — Helixcer expands it into one Meta button component per item. Indexes default to list position when omitted; each item can carry its own <code class="plain">subType</code>.</p>
+            <div class="detail"><p>Put every button in the <code class="plain">buttons</code> array of a single <code class="plain">component: "button"</code> entry — Helixcer expands it into one Meta button component per item. Each item takes its own <code class="plain">index</code>, <code class="plain">subType</code>, and values.</p>
               <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
   { "component": "body", "1": "ORDR-1", "2": "In Transit" },
   {
@@ -686,6 +687,106 @@ Content-Type: application/json</code></pre></div>
     ]
   }
 ]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Mixed button types in one entry <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>The entry-level <code class="plain">subType</code> is the default for every item; an item's own <code class="plain">subType</code> wins. The value of a <code class="plain">quick_reply</code> item goes into the Meta <code class="plain">payload</code> parameter; a <code class="plain">url</code> item uses a <code class="plain">text</code> parameter. When you omit <code class="plain">subType</code> everywhere, Helixcer infers each button's type from the approved template.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "order_id": "ORD-1001" },
+  {
+    "component": "button",
+    "subType": "quick_reply",
+    "buttons": [
+      { "index": 0, "1": "CONFIRM_ORDER_1001" },
+      { "index": 1, "subType": "url", "1": "track-1001" },
+      { "index": 2, "subType": "copy_code", "1": "123-456" }
+    ]
+  }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Indexes default to list position <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>When an item has no <code class="plain">index</code>, it defaults to the item's position in the <code class="plain">buttons</code> array (<code class="plain">0</code>, <code class="plain">1</code>, <code class="plain">2</code>, …). Explicit indexes must still be unique.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "1": "Asha", "2": "ORD-1001" },
+  {
+    "component": "button",
+    "buttons": [
+      { "1": "track-abc" },
+      { "1": "ORD-1001" },
+      { "1": "invoice-1001" }
+    ]
+  }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Full request with multiple buttons <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>The complete body for <code class="plain">POST /api/v1/whatsapp/helixcer/template-messages</code>. Helixcer turns the two <code class="plain">buttons</code> items into two Meta button components (<code class="plain">sub_type: "url"</code>, indexes <code class="plain">"0"</code> and <code class="plain">"1"</code>) before sending.</p>
+              <div class="code-card"><div class="code-head"><span>JSON request body</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
+  "to": "919999999999",
+  "contact": {
+    "name": "Asha",
+    "company": "Acme Retail",
+    "tags": ["VIP", "Orders"]
+  },
+  "clientReference": "order-1001",
+  "previewText": "Your parcel is on the way",
+  "template": {
+    "name": "order_shipped",
+    "language": { "code": "en_US" }
+  },
+  "variables": [
+    { "component": "body", "1": "Asha", "2": "ORD-1001" },
+    {
+      "component": "button",
+      "buttons": [
+        { "index": 0, "1": "track-abc" },
+        { "index": 1, "1": "ORD-1001" }
+      ]
+    }
+  ]
+}</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Rejected multi-button shapes <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>Malformed <code class="plain">buttons</code> lists fail with <code class="plain">400 invalid_request</code>; the request is not queued. Correct the request — do not retry unchanged.</p>
+              <div class="code-card"><div class="code-head"><span>Duplicate button index</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "button",
+    "buttons": [
+      { "index": 0, "1": "track-abc" },
+      { "index": 0, "1": "ORD-1001" }
+    ]
+  }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>400 · invalid_request</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": false,
+  "error": {
+    "code": "invalid_request",
+    "message": "variables[0].buttons has a duplicate button index.",
+    "requestId": "96fe6806-a769-451e-918a-034b33d06dc1"
+  }
+}</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Value keys mixed with a buttons list</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "button",
+    "1": "track-abc",
+    "buttons": [{ "index": 0, "1": "ORD-1001" }]
+  }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>400 · invalid_request</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": false,
+  "error": {
+    "code": "invalid_request",
+    "message": "variables[0] cannot mix direct variable values with a buttons list.",
+    "requestId": "96fe6806-a769-451e-918a-034b33d06dc1"
+  }
+}</code></pre></div>
             </div>
           </details>
           <details>
