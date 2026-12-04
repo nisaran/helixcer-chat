@@ -6664,7 +6664,7 @@
     const expiryTime = new Date(expiresAt).getTime();
     if (!Number.isFinite(expiryTime)) return "";
     const remainingMs = expiryTime - Number(now);
-    if (!(remainingMs > 0)) return "red";
+    if (!(remainingMs > 0)) return "";
     if (remainingMs <= 5 * 60 * 60 * 1000) return "red";
     if (remainingMs <= 12 * 60 * 60 * 1000) return "orange";
     return "";
@@ -6757,7 +6757,7 @@
       const expiresAt = windowState.expiresAt ? new Date(windowState.expiresAt).toISOString() : "";
       const remaining = replyWindowCountdownText(expiresAt);
       const expired = !windowState.expiresAt || Number(windowState.expiresAt) <= Date.now();
-      const urgency = expired ? "red" : replyWindowUrgency(expiresAt);
+      const urgency = expired ? "" : replyWindowUrgency(expiresAt);
       host.hidden = false;
       textHost.textContent = remaining || "00:00:00";
       host.dataset.expired = String(expired);
