@@ -3620,6 +3620,17 @@
       state.authStatus = "authenticated";
       await applyLocationRoute({ openConversation: false });
       showApplication(auth);
+    } catch (error) {
+      const message = error.status === 403
+        ? "Your account does not currently have access to this workspace."
+        : error.status === 401
+          ? (signedOutNotice ? "You have signed out of the workspace." : "")
+          : "We could not reach the secure session service. Please try again.";
+      showSignedOut(callbackError || message);
+      await prepareSignedOutAuth({ resetToken, inviteToken });
+      return;
+    }
+    try {
       await Promise.all([
         loadAll({ preserveSelection: false }),
         hasPermission("team.manage") ? loadTeam() : Promise.resolve(),
@@ -3632,13 +3643,8 @@
       await consumeInstagramOAuthReturn();
       await consumeMessengerOAuthReturn();
     } catch (error) {
-      const message = error.status === 403
-        ? "Your account does not currently have access to this workspace."
-        : error.status === 401
-          ? (signedOutNotice ? "You have signed out of the workspace." : "")
-          : "We could not reach the secure session service. Please try again.";
-      showSignedOut(callbackError || message);
-      await prepareSignedOutAuth({ resetToken, inviteToken });
+      console.error("Workspace initialization failed", error);
+      showToast("Unable to load the workspace", error?.message || "Please refresh and try again.", true);
     }
   }
 
@@ -4604,11 +4610,13 @@
       if (!preserveSelection || !state.conversations.some((item) => item.conversationId === state.selectedConversationId)) {
         state.selectedConversationId = null;
       }
+      state.loading = false;
       renderAll();
       if (state.selectedConversationId) await selectConversation(state.selectedConversationId, { markRead: false, updateUrl: false });
       if (searchQuery) await refreshInboxCatalogue({ reset: true });
       if (contactListFiltersActive()) { state.contactListCatalogueAt = 0; await loadContactsPage(1); }
     } catch (error) {
+      state.loading = false;
       state.conversations = [];
       applyConversationPageMeta("");
       applyContactPageMeta({ nextCursor: "", total: 0, page: 1, pageSize: CONTACT_PAGE_SIZE });
@@ -4617,7 +4625,6 @@
       showToast("Unable to load the workspace", error.message, true);
     } finally {
       state.loading = false;
-      renderConversationList();
     }
   }
 
@@ -10290,24 +10297,6 @@
         }),
       },
     };
-  }
-
-  function appendWhatsAppFormattedText(parent, text) {
-    const source = String(text ?? "");
-    const pattern = /(?<![A-Za-z0-9])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![A-Za-z0-9])|(?<![A-Za-z0-9])_([^\s_](?:[^_\n]*[^\s_])?)_(?![A-Za-z0-9])/g;
-    let last = 0;
-    let match;
-    let found = false;
-    while ((match = pattern.exec(source))) {
-      found = true;
-      if (match.index > last) parent.append(document.createTextNode(source.slice(last, match.index)));
-      const node = document.createElement(match[1] != null ? "strong" : "em");
-      appendWhatsAppFormattedText(node, match[1] ?? match[2]);
-      parent.append(node);
-      last = pattern.lastIndex;
-    }
-    if (!found) parent.append(document.createTextNode(source));
-    else if (last < source.length) parent.append(document.createTextNode(source.slice(last)));
   }
 
   function templatePreviewBody(text) {

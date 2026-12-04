@@ -372,7 +372,8 @@ test("create WhatsApp template text is Arial and can insert WhatsApp bold, itali
   assert.match(html, /data-action="add-create-template-header-variable"/);
   assert.match(app, /function applyCreateTemplateBodyFormat/);
   assert.match(app, /function appendWhatsAppFormattedText/);
-  assert.match(app, /document\.createElement\(match\[1\] != null \? "strong" : "em"\)/);
+  assert.equal((app.match(/function appendWhatsAppFormattedText\s*\(/g) || []).length, 1);
+  assert.match(app, /const tag = isCode \? "code" : match\[2\] !== undefined \? "strong" : match\[3\] !== undefined \? "em" : "s"/);
   assert.match(app, /templatePreviewBody\(draft\.preview\.bodyText \|\| "Body text will appear here\."\)/);
   assert.match(styles, /\.template-preview-body strong\s*\{[^}]*font-weight:\s*700/);
   assert.match(styles, /\.template-preview-body em\s*\{[^}]*font-style:\s*italic/);
