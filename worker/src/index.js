@@ -2174,19 +2174,112 @@ export function validateHelixcerWhatsAppTemplateRequest(payload) {
   return { channelId, to, contact, template, variables, clientReference, previewText };
 }
 
-const HELIXCER_VARIABLE_RESERVED_KEYS = new Set(['component', 'index', 'buttonIndex', 'subType', 'sub_type', 'filename']);
+const HELIXCER_VARIABLE_RESERVED_KEYS = new Set(['component', 'index', 'buttonIndex', 'subType', 'sub_type', 'filename', 'buttons']);
+const HELIXCER_BUTTON_SUB_TYPES = new Set(['url', 'quick_reply', 'copy_code']);
 const HELIXCER_MEDIA_KINDS = new Set(['image', 'video', 'document']);
+
+function parseHelixcerVariableValues(source, label) {
+  const valueKeys = Object.keys(source).filter(key => !HELIXCER_VARIABLE_RESERVED_KEYS.has(key));
+  if (!valueKeys.length) throw httpError(400, `${label} must include at least one variable value.`);
+  const values = [];
+  let hasPositional = false;
+  let hasNamed = false;
+  for (const key of valueKeys) {
+    const rawValue = source[key];
+    if (typeof rawValue !== 'string') {
+      throw httpError(400, `${label}.${key} must be text.`);
+    }
+    if (rawValue.length > 2048) throw httpError(400, `${label}.${key} is longer than 2048 characters.`);
+    if (/^\d+$/.test(key)) {
+      const position = Number(key);
+      if (position < 1 || position > 50) throw httpError(400, `${label} has an invalid variable number.`);
+      hasPositional = true;
+      values.push({ key, position, value: rawValue });
+    } else {
+      const parameterName = providerIdentifier(key, 100);
+      if (!parameterName || !/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(parameterName)) {
+        throw httpError(400, `${label} has an invalid variable name.`);
+      }
+      hasNamed = true;
+      values.push({ key: parameterName, position: null, value: rawValue });
+    }
+  }
+  if (hasPositional && hasNamed) {
+    throw httpError(400, `${label} cannot mix numbered and named variables.`);
+  }
+  if (hasPositional) {
+    values.sort((left, right) => left.position - right.position);
+    for (let index = 0; index < values.length; index++) {
+      if (values[index].position !== index + 1) {
+        throw httpError(400, `${label} numbered keys must be consecutive starting at 1.`);
+      }
+    }
+  }
+  return values;
+}
+
+function normalizeHelixcerNestedButton(rawButton, label, fallbackSubType, defaultIndex) {
+  const buttonIndex = rawButton.index === undefined && rawButton.buttonIndex === undefined
+    ? defaultIndex
+    : Number(rawButton.index ?? rawButton.buttonIndex);
+  if (!Number.isInteger(buttonIndex) || buttonIndex < 0 || buttonIndex > 9) {
+    throw httpError(400, `${label} button index must be an integer from 0 to 9.`);
+  }
+  const subType = String(rawButton.subType || rawButton.sub_type || fallbackSubType || '').trim().toLowerCase();
+  if (subType && !HELIXCER_BUTTON_SUB_TYPES.has(subType)) {
+    throw httpError(400, `${label} button subType must be url, quick_reply, or copy_code.`);
+  }
+  return {
+    component: 'button',
+    buttonIndex,
+    subType,
+    filename: '',
+    values: parseHelixcerVariableValues(rawButton, label)
+  };
+}
 
 function normalizeHelixcerVariableEntries(variables) {
   if (variables === undefined || variables === null) return [];
   if (!Array.isArray(variables) || variables.length > 20) {
     throw httpError(400, 'Variables must be an array with no more than 20 items.');
   }
-  return variables.map((entry, entryIndex) => {
+  return variables.flatMap((entry, entryIndex) => {
     if (!isPlainObject(entry)) throw httpError(400, `variables[${entryIndex}] must be an object.`);
     const component = String(entry.component || '').trim().toLowerCase();
     if (!['header', 'body', 'button'].includes(component)) {
       throw httpError(400, `variables[${entryIndex}].component must be header, body, or button.`);
+    }
+    if (component !== 'button' && entry.buttons !== undefined) {
+      throw httpError(400, `variables[${entryIndex}].buttons is only allowed on button entries.`);
+    }
+    if (component === 'button' && entry.buttons !== undefined) {
+      const outerLabel = `variables[${entryIndex}]`;
+      const fallbackSubType = String(entry.subType || entry.sub_type || '').trim().toLowerCase();
+      if (fallbackSubType && !HELIXCER_BUTTON_SUB_TYPES.has(fallbackSubType)) {
+        throw httpError(400, `${outerLabel} button subType must be url, quick_reply, or copy_code.`);
+      }
+      if (entry.index !== undefined || entry.buttonIndex !== undefined) {
+        throw httpError(400, `${outerLabel} cannot specify both an index and a buttons list.`);
+      }
+      const directKeys = Object.keys(entry).filter(key => !HELIXCER_VARIABLE_RESERVED_KEYS.has(key));
+      if (directKeys.length) {
+        throw httpError(400, `${outerLabel} cannot mix direct variable values with a buttons list.`);
+      }
+      const rawButtons = entry.buttons;
+      if (!Array.isArray(rawButtons) || !rawButtons.length || rawButtons.length > 10) {
+        throw httpError(400, `${outerLabel}.buttons must be an array of 1 to 10 button objects.`);
+      }
+      const seenIndexes = new Set();
+      return rawButtons.map((rawButton, buttonPosition) => {
+        const label = `${outerLabel}.buttons[${buttonPosition}]`;
+        if (!isPlainObject(rawButton)) throw httpError(400, `${label} must be an object.`);
+        const normalized = normalizeHelixcerNestedButton(rawButton, label, fallbackSubType, buttonPosition);
+        if (seenIndexes.has(normalized.buttonIndex)) {
+          throw httpError(400, `${outerLabel}.buttons has a duplicate button index.`);
+        }
+        seenIndexes.add(normalized.buttonIndex);
+        return normalized;
+      });
     }
     const filename = entry.filename === undefined
       ? ''
@@ -2200,52 +2293,16 @@ function normalizeHelixcerVariableEntries(variables) {
       throw httpError(400, `variables[${entryIndex}] button index must be an integer from 0 to 9.`);
     }
     const subType = String(entry.subType || entry.sub_type || '').trim().toLowerCase();
-    if (subType && !['url', 'quick_reply', 'copy_code'].includes(subType)) {
+    if (subType && !HELIXCER_BUTTON_SUB_TYPES.has(subType)) {
       throw httpError(400, `variables[${entryIndex}] button subType must be url, quick_reply, or copy_code.`);
     }
-    const valueKeys = Object.keys(entry).filter(key => !HELIXCER_VARIABLE_RESERVED_KEYS.has(key));
-    if (!valueKeys.length) throw httpError(400, `variables[${entryIndex}] must include at least one variable value.`);
-    const values = [];
-    let hasPositional = false;
-    let hasNamed = false;
-    for (const key of valueKeys) {
-      const rawValue = entry[key];
-      if (typeof rawValue !== 'string') {
-        throw httpError(400, `variables[${entryIndex}].${key} must be text.`);
-      }
-      if (rawValue.length > 2048) throw httpError(400, `variables[${entryIndex}].${key} is longer than 2048 characters.`);
-      if (/^\d+$/.test(key)) {
-        const position = Number(key);
-        if (position < 1 || position > 50) throw httpError(400, `variables[${entryIndex}] has an invalid variable number.`);
-        hasPositional = true;
-        values.push({ key, position, value: rawValue });
-      } else {
-        const parameterName = providerIdentifier(key, 100);
-        if (!parameterName || !/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(parameterName)) {
-          throw httpError(400, `variables[${entryIndex}] has an invalid variable name.`);
-        }
-        hasNamed = true;
-        values.push({ key: parameterName, position: null, value: rawValue });
-      }
-    }
-    if (hasPositional && hasNamed) {
-      throw httpError(400, `variables[${entryIndex}] cannot mix numbered and named variables.`);
-    }
-    if (hasPositional) {
-      values.sort((left, right) => left.position - right.position);
-      for (let index = 0; index < values.length; index++) {
-        if (values[index].position !== index + 1) {
-          throw httpError(400, `variables[${entryIndex}] numbered keys must be consecutive starting at 1.`);
-        }
-      }
-    }
-    return {
+    return [{
       component,
       buttonIndex,
       subType,
       filename,
-      values
-    };
+      values: parseHelixcerVariableValues(entry, `variables[${entryIndex}]`)
+    }];
   });
 }
 

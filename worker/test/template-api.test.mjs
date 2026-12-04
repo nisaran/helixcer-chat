@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { encryptChannelCredential, handleRequest, renderWhatsAppTemplatePreview } from '../src/index.js';
+import { buildMetaComponentsFromHelixcerVariables, encryptChannelCredential, handleRequest, renderWhatsAppTemplatePreview } from '../src/index.js';
 
 class TestD1Statement {
   constructor(statement, values = []) {
@@ -327,6 +327,103 @@ test('Helixcer format endpoint expands variables and leaves the Meta endpoint un
     globalThis.fetch = originalFetch;
     database.close();
   }
+});
+
+test('Helixcer format expands a nested buttons list into one button component per item', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_helixbuttons.${'b'.repeat(43)}`;
+  await insertKey(database, token, 'key-helix-buttons', 'hxc_live_helixbuttons');
+  const waits = [];
+  const originalFetch = globalThis.fetch;
+  let providerBody = null;
+  globalThis.fetch = async (_url, init = {}) => {
+    providerBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.helixcer-buttons' }] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    const response = await handleRequest(postTemplate(token, 'helixcer-buttons-1', {
+      channelId: 'wa-sales', to: '919876543210',
+      template: { name: 'order_update', language: { code: 'en_US' } },
+      variables: [
+        { component: 'body', '1': 'ORDR-1', '2': 'In Transit' },
+        {
+          component: 'button',
+          buttons: [
+            { index: 0, '1': 'track-abc' },
+            { index: 1, '1': 'ORD-1001' }
+          ]
+        }
+      ]
+    }, {}, '/api/v1/whatsapp/helixcer/template-messages'), env, {
+      waitUntil(promise) { waits.push(promise); }
+    });
+    assert.equal(response.status, 202);
+    await Promise.all(waits);
+    assert.deepEqual(providerBody?.template?.components, [
+      { type: 'body', parameters: [{ type: 'text', text: 'ORDR-1' }, { type: 'text', text: 'In Transit' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] },
+      { type: 'button', sub_type: 'url', index: '1', parameters: [{ type: 'text', text: 'ORD-1001' }] }
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('buildMetaComponentsFromHelixcerVariables supports nested buttons with default indexes and subTypes', () => {
+  const components = buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'Asha' },
+    {
+      component: 'button',
+      buttons: [
+        { '1': 'track-abc' },
+        { subType: 'quick_reply', '1': 'CONFIRM_ORDER_1001' }
+      ]
+    }
+  ], {
+    variables: [
+      { component: 'body', key: '1', kind: 'text', parameterIndex: 0 },
+      { component: 'button', key: '1', kind: 'url', buttonIndex: 0, parameterIndex: 0 },
+      { component: 'button', key: '1', kind: 'quick_reply', buttonIndex: 1, parameterIndex: 0 }
+    ]
+  });
+  assert.deepEqual(components, [
+    { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] },
+    { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: 'CONFIRM_ORDER_1001' }] }
+  ]);
+});
+
+test('buildMetaComponentsFromHelixcerVariables rejects malformed nested buttons', () => {
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', buttons: [{ '1': 'x' }] }
+  ]), /only allowed on button entries/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', index: 0, buttons: [{ '1': 'x' }] }
+  ]), /cannot specify both an index and a buttons list/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', '1': 'x', buttons: [{ '1': 'y' }] }
+  ]), /cannot mix direct variable values with a buttons list/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [] }
+  ]), /buttons must be an array of 1 to 10 button objects/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: 'x' }
+  ]), /buttons must be an array of 1 to 10 button objects/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 0, '1': 'a' }, { index: 0, '1': 'b' }] }
+  ]), /duplicate button index/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 10, '1': 'a' }] }
+  ]), /button index must be an integer from 0 to 9/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 0 }] }
+  ]), /must include at least one variable value/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 0, '1': 'a', order_id: 'ORD-1' }] }
+  ]), /cannot mix numbered and named variables/);
 });
 
 test('Helixcer format infers image header type from the approved template catalogue', async () => {
