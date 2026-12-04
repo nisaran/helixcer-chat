@@ -8475,7 +8475,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
       ...(template ? { template } : {}),
       ...(paymentRequest ? { paymentRequest } : {}),
       ...(event ? { event } : {}),
-      referral: messageReferralView(payload),
+      referral: messageReferralView(payload, row.provider_message_id),
       ...((() => {
         const statusHistory = messageStatusHistoryView(payload);
         return statusHistory ? { statusHistory } : {};
@@ -8543,8 +8543,29 @@ function messageReplyView(payload) {
   };
 }
 
-function messageReferralView(payload) {
-  const referral = isPlainObject(payload?.referral) ? payload.referral : null;
+function legacyWhatsAppWebhookReferral(payload, providerMessageId = '') {
+  if (!isPlainObject(payload) || !Array.isArray(payload.entry)) return null;
+  const targetId = String(providerMessageId || '').trim();
+  let totalMessages = 0;
+  let fallback = null;
+  for (const entry of payload.entry) {
+    for (const change of entry?.changes || []) {
+      for (const message of change?.value?.messages || []) {
+        totalMessages += 1;
+        const referral = whatsappInboundReferral(message);
+        if (!referral) continue;
+        if (targetId && String(message?.id || '').trim() === targetId) return referral;
+        if (!fallback) fallback = referral;
+      }
+    }
+  }
+  return !targetId && totalMessages === 1 ? fallback : null;
+}
+
+export function messageReferralView(payload, providerMessageId = '') {
+  const referral = isPlainObject(payload?.referral)
+    ? payload.referral
+    : legacyWhatsAppWebhookReferral(payload, providerMessageId);
   if (!referral) return null;
   const url = (value) => {
     try {
