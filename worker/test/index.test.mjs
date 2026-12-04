@@ -369,6 +369,9 @@ test('serves Click to WhatsApp referrals from storage and renders their card', a
   assert.match(appSource, /message-referral-card/);
   assert.match(appSource, /bubble\.append\(referralCard\)/);
   assert.match(cssSource, /\.message-bubble\.is-referral/);
+  assert.match(cssSource, /\.message-referral-card\s*\{[^}]*background:\s*#eef1f0/);
+  assert.match(cssSource, /\.message-bubble\.is-referral\s+\.message-text\s*\{[^}]*padding:\s*10px 14px 0/);
+  assert.doesNotMatch(cssSource, /\.message-bubble\.is-referral\s*\{[^}]*background:\s*#fff/);
   assert.match(cssSource, /\.message-referral-media/);
 });
 

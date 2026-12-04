@@ -1142,10 +1142,8 @@ button.message-payment-action.is-action:active {
   padding: 0;
   overflow: hidden;
   border-color: var(--line);
-  background: #fff;
-  color: #111b21;
 }
-.message-referral-card { display: grid; gap: 0; }
+.message-referral-card { display: grid; gap: 0; background: #eef1f0; }
 .message-referral-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #0b141a; }
 .message-referral-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .message-referral-play {
@@ -1176,15 +1174,17 @@ button.message-payment-action.is-action:active {
   display: block;
   margin: 8px 14px 12px;
   padding: 8px 12px;
+  border: 1px solid #dde3e0;
   border-radius: 8px;
-  background: #f0f2f1;
+  background: #fff;
   color: #0a7ea4;
   font-size: 13px;
   font-weight: 700;
   text-align: center;
   text-decoration: none;
 }
-.message-referral-link:hover { background: #e4e9e7; color: #075e7a; }
+.message-referral-link:hover { background: #f5f8f7; color: #075e7a; }
+.message-bubble.is-referral .message-text { padding: 10px 14px 0; }
 .message-bubble.is-referral .message-foot {
   margin: 0;
   padding: 4px 14px 10px;
