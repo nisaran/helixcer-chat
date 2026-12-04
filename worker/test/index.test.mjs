@@ -279,6 +279,7 @@ test('normalizes inbound WhatsApp messages and statuses', () => {
   } }] }] });
   assert.equal(result.messages[0].displayName, 'Asha');
   assert.equal(result.messages[0].text, 'Hello');
+  assert.equal(result.messages[0].referral, undefined);
   assert.equal(result.messages[1].text, 'Receipt');
   assert.deepEqual(result.messages[1].attachment, {
     type: 'image', filename: 'image-wamid.2.jpeg', mimeType: 'image/jpeg', size: 0,
@@ -292,6 +293,82 @@ test('normalizes inbound WhatsApp messages and statuses', () => {
   assert.deepEqual(result.echoes, []);
   assert.deepEqual(result.historyChunks, []);
   assert.deepEqual(result.phoneNumberIds, ['123456789']);
+});
+
+test('normalizes Click to WhatsApp ad referrals onto inbound messages', () => {
+  const result = normalizeWhatsApp({ entry: [{ changes: [{ value: {
+    metadata: { phone_number_id: '123456789' },
+    contacts: [{ wa_id: '919999999999', profile: { name: 'Asha' } }],
+    messages: [{
+      id: 'wamid.ctwa.1', from: '919999999999', timestamp: '1761360100', type: 'text',
+      text: { body: 'Hello! Can I get more info on this?' },
+      referral: {
+        source_url: 'https://fb.me/2aGVJPBjMh',
+        source_id: '120226305854810726',
+        source_type: 'ad',
+        headline: 'Helixcer',
+        body: 'Every customer conversation in one inbox.',
+        media_type: 'video',
+        video_url: 'https://video.example.com/ad.mp4',
+        thumbnail_url: 'https://cdn.example.com/ad-thumb.jpg',
+        ctwa_clid: 'ctwa-clid-1',
+        welcome_message: { text: 'Hello! Can I get more info on this?' }
+      }
+    }, {
+      id: 'wamid.ctwa.2', from: '919999999999', timestamp: '1761360200', type: 'text',
+      text: { body: 'Is this in stock?' },
+      referral: {
+        source_url: 'https://www.instagram.com/p/ABC123/',
+        source_id: '180123456789',
+        source_type: 'post',
+        headline: 'Summer sale',
+        media_type: 'image',
+        image_url: 'https://cdn.example.com/promo.jpg'
+      }
+    }, {
+      id: 'wamid.plain', from: '919999999999', timestamp: '1761360300', type: 'text',
+      text: { body: 'No ad here' }
+    }]
+  } }] }] });
+  assert.equal(result.messages.length, 3);
+  const first = result.messages[0];
+  assert.equal(first.text, 'Hello! Can I get more info on this?');
+  assert.deepEqual(first.referral, {
+    sourceType: 'ad',
+    sourceId: '120226305854810726',
+    sourceUrl: 'https://fb.me/2aGVJPBjMh',
+    headline: 'Helixcer',
+    body: 'Every customer conversation in one inbox.',
+    mediaType: 'video',
+    imageUrl: '',
+    videoUrl: 'https://video.example.com/ad.mp4',
+    thumbnailUrl: 'https://cdn.example.com/ad-thumb.jpg',
+    ctwaClid: 'ctwa-clid-1',
+    welcomeMessage: 'Hello! Can I get more info on this?'
+  });
+  const second = result.messages[1];
+  assert.equal(second.referral.sourceType, 'post');
+  assert.equal(second.referral.mediaType, 'image');
+  assert.equal(second.referral.imageUrl, 'https://cdn.example.com/promo.jpg');
+  assert.equal(result.messages[2].referral, undefined);
+});
+
+test('serves Click to WhatsApp referrals from storage and renders their card', async () => {
+  const indexSource = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+  const appSource = await readFile(new URL('../../assets/app.js', import.meta.url), 'utf8');
+  const cssSource = await readFile(new URL('../../assets/styles.css', import.meta.url), 'utf8');
+  assert.match(indexSource, /function whatsappInboundReferral\(message\)/);
+  assert.match(indexSource, /\.\.\.\(referral \? \{ referral \} : \{\}\)/);
+  assert.match(indexSource, /function messageReferralView\(payload\)/);
+  assert.match(indexSource, /referral: messageReferralView\(storedPayload\)/);
+  assert.match(indexSource, /referral: messageReferralView\(payload\)/);
+  assert.match(appSource, /function normalizeReferral\(raw\)/);
+  assert.match(appSource, /const referral = normalizeReferral\(raw\?\.referral\)/);
+  assert.match(appSource, /function renderReferralCard\(message\)/);
+  assert.match(appSource, /message-referral-card/);
+  assert.match(appSource, /bubble\.append\(referralCard\)/);
+  assert.match(cssSource, /\.message-bubble\.is-referral/);
+  assert.match(cssSource, /\.message-referral-media/);
 });
 
 test('normalizes WhatsApp Business app coexistence message echoes as outbound', () => {

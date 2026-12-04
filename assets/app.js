@@ -4226,6 +4226,41 @@
     };
   }
 
+  function normalizeReferral(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const safeUrl = (value) => {
+      try {
+        const parsed = new URL(String(value || ""));
+        return parsed.protocol === "https:" ? parsed.toString() : "";
+      } catch {
+        return "";
+      }
+    };
+    const headline = String(raw.headline || "").trim().slice(0, 240);
+    const body = String(raw.body || "").trim().slice(0, 1000);
+    const sourceId = String(raw.sourceId || raw.source_id || "").trim().slice(0, 120);
+    const imageUrl = safeUrl(raw.imageUrl || raw.image_url);
+    const videoUrl = safeUrl(raw.videoUrl || raw.video_url);
+    const thumbnailUrl = safeUrl(raw.thumbnailUrl || raw.thumbnail_url);
+    if (![headline, body, sourceId, imageUrl, videoUrl, thumbnailUrl].some(Boolean)) return null;
+    const welcome = raw.welcomeMessage && typeof raw.welcomeMessage === "object"
+      ? String(raw.welcomeMessage.text || "")
+      : String(raw.welcomeMessage || "");
+    return {
+      sourceType: String(raw.sourceType || raw.source_type || "ad").toLocaleLowerCase() === "post" ? "post" : "ad",
+      sourceId,
+      sourceUrl: safeUrl(raw.sourceUrl || raw.source_url),
+      headline,
+      body,
+      mediaType: String(raw.mediaType || raw.media_type || "image").toLocaleLowerCase() === "video" ? "video" : "image",
+      imageUrl,
+      videoUrl,
+      thumbnailUrl,
+      ctwaClid: String(raw.ctwaClid || raw.ctwa_clid || "").trim().slice(0, 512),
+      welcomeMessage: welcome.trim().slice(0, 1000),
+    };
+  }
+
   function normalizeMessage(raw) {
     const replySource = raw?.reply && typeof raw.reply === "object" ? raw.reply : null;
     const templateSource = raw?.template && typeof raw.template === "object" ? raw.template : null;
@@ -4262,6 +4297,7 @@
         : "inbound";
     const eventSource = raw.event && typeof raw.event === "object" ? raw.event : null;
     const paymentRequest = normalizePaymentRequest(raw?.paymentRequest);
+    const referral = normalizeReferral(raw?.referral);
     return {
       ...raw,
       messageId: String(raw.messageId || raw.id || `message-${Date.now()}-${Math.random().toString(36).slice(2)}`),
@@ -4281,6 +4317,7 @@
       statusHistory: normalizeMessageStatusHistory(raw.statusHistory || raw.delivery || null),
       template,
       paymentRequest,
+      referral,
       reply,
       event: direction === "internal" ? {
         type: String(eventSource?.type || eventSource?.event || raw.messageType || "event"),
@@ -5845,6 +5882,52 @@
     return card;
   }
 
+  function renderReferralCard(message) {
+    const referral = normalizeReferral(message?.referral);
+    if (!referral) return null;
+    const mediaUrl = referral.mediaType === "video"
+      ? referral.thumbnailUrl || referral.videoUrl
+      : referral.imageUrl || referral.thumbnailUrl;
+    const card = element("div", "message-referral-card");
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", `${referral.sourceType === "post" ? "Post" : "Ad"} from Click to WhatsApp: ${referral.headline || referral.body || "Ad"}`);
+
+    if (mediaUrl) {
+      const media = element("div", "message-referral-media");
+      if (referral.mediaType === "video") media.classList.add("is-video");
+      const image = document.createElement("img");
+      image.src = mediaUrl;
+      image.alt = referral.headline || "Ad media";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      media.append(image);
+      if (referral.mediaType === "video") {
+        const play = element("span", "message-referral-play", "");
+        play.setAttribute("aria-hidden", "true");
+        media.append(play);
+      }
+      image.addEventListener("error", () => { media.style.display = "none"; });
+      card.append(media);
+    }
+
+    const body = element("div", "message-referral-body");
+    body.append(element("span", "message-referral-source", referral.sourceType === "post" ? "Post · Click to WhatsApp" : "Ad · Click to WhatsApp"));
+    if (referral.headline) body.append(element("div", "message-referral-headline", referral.headline));
+    if (referral.body) body.append(element("p", "message-referral-text", referral.body));
+    card.append(body);
+
+    if (referral.sourceUrl) {
+      const link = document.createElement("a");
+      link.className = "message-referral-link";
+      link.href = referral.sourceUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "View ad";
+      card.append(link);
+    }
+    return card;
+  }
+
   function renderPaymentRequestActions(message) {
     const actions = element("div", "message-payment-actions");
     actions.setAttribute("role", "group");
@@ -6045,6 +6128,11 @@
     if (quoted) bubble.append(quoted);
     const attachment = renderMessageAttachment(message);
     if (attachment) bubble.append(attachment);
+    const referralCard = renderReferralCard(message);
+    if (referralCard) {
+      bubble.classList.add("is-referral");
+      bubble.append(referralCard);
+    }
     const paymentCard = renderPaymentRequestCard(message);
     const paymentActions = paymentCard ? renderPaymentRequestActions(message) : null;
     let templateActions = null;

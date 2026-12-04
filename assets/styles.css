@@ -1134,6 +1134,62 @@ button.message-payment-action.is-action:active {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* Click-to-WhatsApp ad / post referral card */
+.message-bubble.is-referral {
+  min-width: min(260px, 100%);
+  max-width: min(320px, 100%);
+  padding: 0;
+  overflow: hidden;
+  border-color: var(--line);
+  background: #fff;
+  color: #111b21;
+}
+.message-referral-card { display: grid; gap: 0; }
+.message-referral-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #0b141a; }
+.message-referral-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.message-referral-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(11, 20, 26, .55);
+  display: grid;
+  place-items: center;
+}
+.message-referral-play::after {
+  content: "";
+  width: 0;
+  height: 0;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  border-left: 13px solid #fff;
+  margin-left: 3px;
+}
+.message-referral-body { display: grid; gap: 6px; padding: 10px 14px 4px; }
+.message-referral-source { color: #8696a0; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 1.3; }
+.message-referral-headline { color: #111b21; font-size: 15px; font-weight: 700; line-height: 1.35; }
+.message-referral-text { margin: 0; color: #3f4a47; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-referral-link {
+  display: block;
+  margin: 8px 14px 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0f2f1;
+  color: #0a7ea4;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+.message-referral-link:hover { background: #e4e9e7; color: #075e7a; }
+.message-bubble.is-referral .message-foot {
+  margin: 0;
+  padding: 4px 14px 10px;
+  border-top: 0;
+}
 .message-foot { display: block; min-width: 65px; margin-top: 5px; color: var(--chat-meta); font-size: 10px; }
 .message-foot-main { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; min-width: 0; }
 .message-route-row { width: 100%; flex: 0 0 auto; }
