@@ -13,6 +13,7 @@ import {
   inboundPushNotification,
   InboxHub,
   isRetryableWhatsAppStatus,
+  messageReferralView,
   normalizeGeneric,
   normalizeGenericStatuses,
   facebookMessengerNameFromMessageGraph,
@@ -359,9 +360,9 @@ test('serves Click to WhatsApp referrals from storage and renders their card', a
   const cssSource = await readFile(new URL('../../assets/styles.css', import.meta.url), 'utf8');
   assert.match(indexSource, /function whatsappInboundReferral\(message\)/);
   assert.match(indexSource, /\.\.\.\(referral \? \{ referral \} : \{\}\)/);
-  assert.match(indexSource, /function messageReferralView\(payload\)/);
+  assert.match(indexSource, /function messageReferralView\(payload, providerMessageId = ''\)/);
   assert.match(indexSource, /referral: messageReferralView\(storedPayload\)/);
-  assert.match(indexSource, /referral: messageReferralView\(payload\)/);
+  assert.match(indexSource, /referral: messageReferralView\(payload, row\.provider_message_id\)/);
   assert.match(appSource, /function normalizeReferral\(raw\)/);
   assert.match(appSource, /const referral = normalizeReferral\(raw\?\.referral\)/);
   assert.match(appSource, /function renderReferralCard\(message\)/);
@@ -369,6 +370,54 @@ test('serves Click to WhatsApp referrals from storage and renders their card', a
   assert.match(appSource, /bubble\.append\(referralCard\)/);
   assert.match(cssSource, /\.message-bubble\.is-referral/);
   assert.match(cssSource, /\.message-referral-media/);
+});
+
+test('extracts Click to WhatsApp referral from legacy raw WhatsApp webhook payload_json', () => {
+  const legacyPayload = {
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '2053926168641345',
+      changes: [{
+        field: 'messages',
+        value: {
+          messaging_product: 'whatsapp',
+          messages: [{
+            id: 'wamid.ctwa.legacy',
+            from: '918848389380',
+            timestamp: '1796377024',
+            type: 'text',
+            text: { body: 'Hello! Can I get more info on this?' },
+            referral: {
+              source_url: 'https://fb.me/6A97QC1ZG',
+              source_id: '52555290942496',
+              source_type: 'ad',
+              headline: 'Helixcer',
+              body: 'Every customer conversation in one inbox...',
+              media_type: 'video',
+              video_url: 'https://www.facebook.com/story.php?story_fbid=123',
+              thumbnail_url: 'https://scontent.example.com/thumb.jpg',
+              ctwa_clid: 'clid-legacy-1'
+            }
+          }]
+        }
+      }]
+    }]
+  };
+  const view = messageReferralView(legacyPayload, 'wamid.ctwa.legacy');
+  assert.deepEqual(view, {
+    sourceType: 'ad',
+    sourceId: '52555290942496',
+    sourceUrl: 'https://fb.me/6A97QC1ZG',
+    headline: 'Helixcer',
+    body: 'Every customer conversation in one inbox...',
+    mediaType: 'video',
+    imageUrl: '',
+    videoUrl: 'https://www.facebook.com/story.php?story_fbid=123',
+    thumbnailUrl: 'https://scontent.example.com/thumb.jpg',
+    ctwaClid: 'clid-legacy-1',
+    welcomeMessage: ''
+  });
+  assert.equal(messageReferralView(legacyPayload, 'wamid.other'), null);
 });
 
 test('normalizes WhatsApp Business app coexistence message echoes as outbound', () => {
