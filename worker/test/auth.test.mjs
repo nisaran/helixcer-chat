@@ -1539,7 +1539,8 @@ test('signed WhatsApp webhooks reach the Inbox before Meta API verification', as
       channelName: 'Inbound-first WhatsApp',
       channelProfileId: '919999999999',
       attachment: null,
-      reply: null
+      reply: null,
+      referral: null
     });
     assert.equal(inboundEvent.conversation.conversationId, conversation.conversation_id);
     assert.equal(inboundEvent.conversation.subject, 'Asha');

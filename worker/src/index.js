@@ -8475,6 +8475,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
       ...(template ? { template } : {}),
       ...(paymentRequest ? { paymentRequest } : {}),
       ...(event ? { event } : {}),
+      referral: messageReferralView(payload),
       ...((() => {
         const statusHistory = messageStatusHistoryView(payload);
         return statusHistory ? { statusHistory } : {};
@@ -8540,6 +8541,34 @@ function messageReplyView(payload) {
     messageType,
     ...(attachment?.type ? { attachment } : {})
   };
+}
+
+function messageReferralView(payload) {
+  const referral = isPlainObject(payload?.referral) ? payload.referral : null;
+  if (!referral) return null;
+  const url = (value) => {
+    try {
+      const parsed = new URL(String(value || ''));
+      return parsed.protocol === 'https:' ? parsed.toString() : '';
+    } catch {
+      return '';
+    }
+  };
+  const view = {
+    sourceType: String(referral.sourceType || 'ad').toLocaleLowerCase() === 'post' ? 'post' : 'ad',
+    sourceId: String(referral.sourceId || '').trim().slice(0, 120),
+    sourceUrl: url(referral.sourceUrl),
+    headline: String(referral.headline || '').trim().slice(0, 240),
+    body: String(referral.body || '').trim().slice(0, 1000),
+    mediaType: String(referral.mediaType || 'image').toLocaleLowerCase() === 'video' ? 'video' : 'image',
+    imageUrl: url(referral.imageUrl),
+    videoUrl: url(referral.videoUrl),
+    thumbnailUrl: url(referral.thumbnailUrl),
+    ctwaClid: String(referral.ctwaClid || '').trim().slice(0, 512),
+    welcomeMessage: String(referral.welcomeMessage || '').trim().slice(0, 1000)
+  };
+  return [view.headline, view.body, view.sourceId, view.imageUrl, view.videoUrl, view.thumbnailUrl]
+    .some(Boolean) ? view : null;
 }
 
 function paymentRequestMessageView(payload) {
@@ -12918,10 +12947,11 @@ async function storeInbound(env, channel, event, rawPayload) {
   const messageId = crypto.randomUUID();
   const reply = await resolveInboundReply(env, channel.workspaceId, conversation.conversation_id,
     channel.channelId, event.reply);
-  const storedPayload = event.attachment || reply
+  const storedPayload = event.attachment || reply || event.referral
     ? {
         ...(event.attachment ? { attachment: event.attachment } : {}),
         ...(reply ? { reply } : {}),
+        ...(event.referral ? { referral: messageReferralView({ referral: event.referral }) } : {}),
         providerMessageId: String(event.providerMessageId || '')
       }
     : rawPayload;
@@ -12957,7 +12987,8 @@ async function storeInbound(env, channel, event, rawPayload) {
     channelMessageId: String(event.providerMessageId || ''), error: '', senderName,
     connectorType: channel.connectorType, channelName: channel.name || '', channelProfileId: profileId,
     attachment: messageAttachmentView(messageType, storedPayload, messageId),
-    reply: messageReplyView(storedPayload)
+    reply: messageReplyView(storedPayload),
+    referral: messageReferralView(storedPayload)
   };
   const conversationItem = await getConversationItem(env, channel.workspaceId, conversation.conversation_id);
   return {
@@ -14625,13 +14656,15 @@ export function normalizeWhatsApp(payload) {
         const text = whatsappInboundText(message);
         const attachment = whatsappInboundAttachment(message);
         const reply = whatsappInboundReply(message);
+        const referral = whatsappInboundReferral(message);
         messages.push({
           channelProfileId: String(message.from || ''), displayName: contact.profile?.name || String(message.from || ''),
           text, providerMessageId: String(message.id || ''),
           timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : '',
           messageType: attachment?.type || String(message.type || 'text'),
           ...(attachment ? { attachment } : {}),
-          ...(reply ? { reply } : {})
+          ...(reply ? { reply } : {}),
+          ...(referral ? { referral } : {})
         });
       }
       // Coexistence: WhatsApp Business app → customer messages arrive as smb_message_echoes.
@@ -14679,6 +14712,7 @@ export function normalizeWhatsApp(payload) {
               ? '[WhatsApp media from chat history]'
               : whatsappInboundText(message);
             const reply = whatsappInboundReply(message);
+            const referral = whatsappInboundReferral(message);
             threadMessages.push({
               direction: outbound ? 'outbound' : 'inbound',
               channelProfileId: customerId,
@@ -14689,7 +14723,8 @@ export function normalizeWhatsApp(payload) {
               messageType: attachment?.type || (messageType === 'media_placeholder' ? 'document' : String(message.type || 'text')),
               historyStatus: String(message?.history_context?.status || '').toLowerCase(),
               ...(attachment ? { attachment } : {}),
-              ...(reply ? { reply } : {})
+              ...(reply ? { reply } : {}),
+              ...(referral ? { referral } : {})
             });
           }
           if (customerId && threadMessages.length) {
@@ -14779,6 +14814,26 @@ function whatsappInboundAttachment(message) {
 function whatsappInboundReply(message) {
   const channelMessageId = String(message?.context?.id || '').trim();
   return channelMessageId ? { channelMessageId } : null;
+}
+
+function whatsappInboundReferral(message) {
+  const referral = isPlainObject(message?.referral) ? message.referral : null;
+  if (!referral) return null;
+  const value = {
+    sourceType: String(referral.source_type || '').toLocaleLowerCase() === 'post' ? 'post' : 'ad',
+    sourceId: providerText(referral.source_id, 120),
+    sourceUrl: providerText(referral.source_url, 2048),
+    headline: providerText(referral.headline, 240),
+    body: providerMultilineText(referral.body, 1000),
+    mediaType: String(referral.media_type || '').toLocaleLowerCase() === 'video' ? 'video' : 'image',
+    imageUrl: providerText(referral.image_url, 2048),
+    videoUrl: providerText(referral.video_url, 2048),
+    thumbnailUrl: providerText(referral.thumbnail_url, 2048),
+    ctwaClid: providerText(referral.ctwa_clid, 512),
+    welcomeMessage: providerText(isPlainObject(referral.welcome_message) ? referral.welcome_message.text : '', 1000)
+  };
+  return [value.headline, value.body, value.sourceId, value.imageUrl, value.videoUrl, value.thumbnailUrl]
+    .some(Boolean) ? value : null;
 }
 
 export {
