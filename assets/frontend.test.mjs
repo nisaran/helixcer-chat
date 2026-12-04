@@ -349,6 +349,9 @@ test("WhatsApp template library aggregates, previews, searches, and multi-filter
   assert.match(app, /state\.whatsappTemplateFilters\[type\]\.add\(event\.target\.value\)/);
   assert.match(app, /templateLibrarySearchText\(template\)\.includes\(search\)/);
   assert.match(app, /function renderWhatsAppTemplatePreview/);
+  assert.match(app, /function appendTemplatePreviewButton/);
+  assert.match(app, /template-preview-button-url/);
+  assert.match(styles, /\.template-preview-button-url\s*\{[^}]*font-size:\s*8px/);
   assert.match(app, /templateLibraryComponent\(template, "HEADER"\)/);
   assert.match(app, /Array\.isArray\(template\?\.variables\) && template\.variables\.length/);
   assert.match(app, /templateLibraryComponent\(template, "BODY"\)/);
