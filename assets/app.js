@@ -9401,7 +9401,7 @@
       }
     }
     const bodyText = String(templateLibraryComponent(template, "BODY")?.text || "No body text provided.");
-    preview.append(element("p", "template-preview-body", bodyText));
+    preview.append(templatePreviewBody(bodyText));
     const footerText = String(templateLibraryComponent(template, "FOOTER")?.text || "").trim();
     if (footerText) preview.append(element("small", "template-preview-footer", footerText));
     const buttons = templateLibraryButtons(template);
@@ -10185,6 +10185,30 @@
     };
   }
 
+  function appendWhatsAppFormattedText(parent, text) {
+    const source = String(text ?? "");
+    const pattern = /(?<![A-Za-z0-9])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![A-Za-z0-9])|(?<![A-Za-z0-9])_([^\s_](?:[^_\n]*[^\s_])?)_(?![A-Za-z0-9])/g;
+    let last = 0;
+    let match;
+    let found = false;
+    while ((match = pattern.exec(source))) {
+      found = true;
+      if (match.index > last) parent.append(document.createTextNode(source.slice(last, match.index)));
+      const node = document.createElement(match[1] != null ? "strong" : "em");
+      appendWhatsAppFormattedText(node, match[1] ?? match[2]);
+      parent.append(node);
+      last = pattern.lastIndex;
+    }
+    if (!found) parent.append(document.createTextNode(source));
+    else if (last < source.length) parent.append(document.createTextNode(source.slice(last)));
+  }
+
+  function templatePreviewBody(text) {
+    const node = element("p", "template-preview-body");
+    appendWhatsAppFormattedText(node, text);
+    return node;
+  }
+
   function renderCreateTemplatePreview() {
     const draft = buildCreateTemplateDraft();
     const preview = $("createTemplatePreview");
@@ -10202,7 +10226,7 @@
       );
       preview.append(media);
     }
-    preview.append(element("p", "template-preview-body", draft.preview.bodyText || "Body text will appear here."));
+    preview.append(templatePreviewBody(draft.preview.bodyText || "Body text will appear here."));
     if (draft.preview.footerText) preview.append(element("small", "template-preview-footer", draft.preview.footerText));
     if (draft.preview.buttons.length) {
       const host = element("div", "template-preview-buttons");
@@ -10737,7 +10761,7 @@
     }
     parts.forEach((part) => {
       if (!part.token) {
-        node.append(document.createTextNode(part.text));
+        appendWhatsAppFormattedText(node, part.text);
         return;
       }
       const mark = element("span", `map-preview-token${part.mapped ? "" : " is-unmapped"}`, part.text);
@@ -13291,7 +13315,7 @@
     }
     if (model.location) host.append(element("div", "template-preview-location", `📍 ${model.location}`));
     if (model.header) host.append(element("strong", "template-preview-header", model.header));
-    if (model.body) host.append(element("p", "template-preview-body", model.body));
+    if (model.body) host.append(templatePreviewBody(model.body));
     if (model.footer) host.append(element("small", "template-preview-footer", model.footer));
     model.buttons.forEach((button) => {
       const action = element("span", "template-preview-action");
@@ -16497,7 +16521,7 @@
       }
       const bodyText = fillTemplatePreviewText(String(templateLibraryComponent(template, "BODY")?.text || ""), values)
         || "No body text provided.";
-      preview.append(element("p", "template-preview-body", bodyText));
+      preview.append(templatePreviewBody(bodyText));
       const footerText = String(templateLibraryComponent(template, "FOOTER")?.text || "").trim();
       if (footerText) preview.append(element("small", "template-preview-footer", footerText));
       const buttons = templateLibraryButtons(template);
