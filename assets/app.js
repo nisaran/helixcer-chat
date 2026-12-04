@@ -9380,6 +9380,14 @@
     $("clearWhatsAppTemplateFilters").hidden = total === 0 && !state.whatsappTemplateSearch;
   }
 
+  function appendTemplatePreviewButton(host, button, urlText = "") {
+    const item = element("span", "template-preview-button");
+    item.append(element("span", "template-preview-button-label", String(button?.text || button?.type || "Action")));
+    const url = String(urlText || button?.url || "").trim();
+    if (url) item.append(element("small", "template-preview-button-url", url));
+    host.append(item);
+  }
+
   function renderWhatsAppTemplatePreview(template) {
     const preview = element("div", "whatsapp-template-preview");
     const header = templateLibraryComponent(template, "HEADER");
@@ -9399,7 +9407,7 @@
     const buttons = templateLibraryButtons(template);
     if (buttons.length) {
       const buttonHost = element("div", "template-preview-buttons");
-      buttons.forEach((button) => buttonHost.append(element("span", "", String(button?.text || button?.type || "Action"))));
+      buttons.forEach((button) => appendTemplatePreviewButton(buttonHost, button));
       preview.append(buttonHost);
     }
     return preview;
@@ -10123,9 +10131,7 @@
     if (draft.preview.footerText) preview.append(element("small", "template-preview-footer", draft.preview.footerText));
     if (draft.preview.buttons.length) {
       const host = element("div", "template-preview-buttons");
-      draft.preview.buttons.forEach((button) => {
-        host.append(element("span", "", button.text || button.type || "Action"));
-      });
+      draft.preview.buttons.forEach((button) => appendTemplatePreviewButton(host, button));
       preview.append(host);
     }
     const keys = [
@@ -10722,18 +10728,15 @@
     if (buttons.length) {
       const buttonHost = element("div", "template-preview-buttons");
       buttons.forEach((button, buttonIndex) => {
-        const label = String(button?.text || button?.type || "Action");
-        const url = String(button?.url || "");
+        let url = String(button?.url || "");
         if (url && templatePlaceholders(url).length) {
-          const filledUrl = fillMapTemplatePreviewText(
+          url = fillMapTemplatePreviewText(
             url,
             descriptors.filter((item) => item.componentType === "button" && item.buttonIndex === buttonIndex),
             tokenById
           );
-          buttonHost.append(element("span", "", `${label} · ${filledUrl}`));
-        } else {
-          buttonHost.append(element("span", "", label));
         }
+        appendTemplatePreviewButton(buttonHost, button, url);
       });
       preview.append(buttonHost);
     }
@@ -16425,7 +16428,10 @@
       const buttons = templateLibraryButtons(template);
       if (buttons.length) {
         const buttonHost = element("div", "template-preview-buttons");
-        buttons.forEach((button) => buttonHost.append(element("span", "", String(button?.text || button?.type || "Action"))));
+        buttons.forEach((button) => {
+          const raw = String(button?.url || "");
+          appendTemplatePreviewButton(buttonHost, button, raw ? fillTemplatePreviewText(raw, values) : "");
+        });
         preview.append(buttonHost);
       }
       host.append(preview);
