@@ -8,6 +8,26 @@ GOOGLE_REDIRECT_URI="http://localhost:8787/auth/google/callback"
 # Separate callback for Google Business / Reviews channel connect (same OAuth client).
 # Add this exact URI in Google Cloud Console → Credentials → Authorized redirect URIs.
 GOOGLE_BUSINESS_REDIRECT_URI="http://localhost:8787/auth/google-business/callback"
+# Optional: Pub/Sub topic for near-realtime NEW_REVIEW / UPDATED_REVIEW events.
+# Format: projects/PROJECT_ID/topics/TOPIC_ID
+GOOGLE_BUSINESS_PUBSUB_TOPIC=""
+# Optional shared secret for the Pub/Sub push subscription URL:
+# https://api.chat.helixcer.com/webhooks/google-reviews-pubsub?token=...
+GOOGLE_REVIEWS_WEBHOOK_TOKEN=""
+# Meta WhatsApp Embedded Signup (Login with Facebook). App ID + config ID are public;
+# App Secret must stay a Worker secret. Create the Login for Business config in Meta.
+META_APP_ID="your-meta-app-id"
+META_APP_SECRET="your-meta-app-secret"
+META_EMBEDDED_SIGNUP_CONFIG_ID="your-facebook-login-for-business-config-id"
+# Required shared Meta app webhook verify token (WhatsApp + Instagram). Prefer a
+# long random value; set the same string in Meta App Dashboard Verify token fields.
+META_WEBHOOK_VERIFY_TOKEN="replace-with-a-long-random-verify-token"
+META_INSTAGRAM_LOGIN_CONFIG_ID="your-instagram-unified-login-config-id"
+# Facebook Login for Business configuration for Messenger (Continue with Facebook).
+META_MESSENGER_LOGIN_CONFIG_ID="your-messenger-login-config-id"
+# Optional override; defaults to the shared Instagram callback /auth/meta/callback.
+# META_MESSENGER_OAUTH_REDIRECT_URI="https://api.chat.helixcer.com/auth/meta/callback"
+META_GRAPH_API_VERSION="v22.0"
 BOOTSTRAP_OWNER_EMAIL="owner@example.com"
 ADMIN_TOKEN="generate-a-long-random-emergency-token"
 RECOVERY_MODE="false"
@@ -24,7 +44,17 @@ VAPID_SUBJECT="mailto:owner@example.com"
 FIREBASE_PROJECT_ID="your-firebase-project-id"
 FIREBASE_CLIENT_EMAIL="firebase-adminsdk@example-project.iam.gserviceaccount.com"
 FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nreplace-with-service-account-private-key\n-----END PRIVATE KEY-----\n"
-# Optional password-reset email delivery (Resend). Without this, invite links and
-# in-profile password set/change still work; forgot-password emails are skipped.
-RESEND_API_KEY="re_xxxxxxxx"
-EMAIL_FROM="Helixcer Chat <noreply@helixcer.com>"
+# Password-reset email delivery uses the Cloudflare Email Service EMAIL
+# binding from wrangler.toml (no SMTP). Optional Resend fallback for local
+# runs without the binding:
+# RESEND_API_KEY="re_xxxxxxxx"
+EMAIL_FROM="Helixcer Chat <noreply@mail.helixcer.com>"
+# Amazon Buyer-Seller Messaging (channel mailboxes {channelId}@helixcer.win, apex Email Routing):
+# AMAZON_IN_SELLER_OUTGOING_DOMAIN is Helixcer's mailbox/From domain; incoming
+# mail is only accepted from Amazon's buyer relay domain:
+AMAZON_IN_SELLER_OUTGOING_DOMAIN="helixcer.win"
+AMAZON_IN_SELLER_INCOMING_DOMAIN="marketplace.amazon.in"
+# Shared secret for POST /webhooks/amazon-in-seller/inbound (Mailgun/SendGrid/Postmark parse).
+# Required when using the HTTP email-parse fallback; omit only if Cloudflare Email Routing
+# delivers directly to the Worker email() handler. Set as a Worker secret in production.
+# AMAZON_IN_SELLER_INBOUND_SECRET="replace-with-a-long-random-token"

@@ -10,3 +10,11 @@ The provider glyphs in `assets/` are unmodified files from each provider's offic
 | `assets/provider-facebook.svg` | [Meta Brand Resource Center](https://about.meta.com/brand/resources/facebookapp/logo/) | Compact Facebook “f” glyph used to identify Messenger Page connections |
 
 These marks remain trademarks of their respective owners. Review the linked brand guidance before changing their color, shape, clear space, or context.
+
+## Integration marks
+
+| Local file | Notes |
+| --- | --- |
+| `assets/integration-tallyprime.png` | TallyPrime mark used on the Integration grid card and detail page. Tally / TallyPrime remain trademarks of their respective owners. |
+
+Review the provider’s brand guidance before changing this mark’s color, shape, clear space, or context.

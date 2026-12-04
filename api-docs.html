@@ -46,8 +46,8 @@
     .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,.92fr);align-items:start;gap:34px}.three-col{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
     .card{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);padding:22px;box-shadow:0 5px 20px rgba(29,41,42,.035)}.card h3{margin-top:0}.card p:last-child{margin-bottom:0}.number{display:grid;place-items:center;width:29px;height:29px;border-radius:9px;background:var(--brand-soft);color:var(--brand-deep);margin-bottom:14px;font-size:12px;font-weight:900}.muted{color:var(--muted)}
     .callout{border-left:3px solid var(--green);background:var(--green-soft);padding:15px 17px;color:#365f50;font-size:13px}.callout strong{color:#164c38}
-    .endpoint{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:#fff;margin:18px 0;padding:12px 14px;overflow:auto}.method{flex:0 0 auto;border-radius:7px;background:var(--green-soft);color:var(--green);padding:4px 8px;font-size:10px;font-weight:900;letter-spacing:.06em}.method.get{background:var(--blue-soft);color:var(--blue)}.endpoint code{white-space:nowrap;color:#33413f;font-size:12px}
-    .code-card{overflow:hidden;border:1px solid #263637;border-radius:14px;background:var(--code);box-shadow:0 10px 30px rgba(23,35,36,.12)}.code-head{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:42px;border-bottom:1px solid rgba(255,255,255,.08);padding:7px 10px 7px 16px;color:#8fa3a0;font-size:10px;font-weight:750;letter-spacing:.07em;text-transform:uppercase}.copy{border:1px solid rgba(255,255,255,.13);border-radius:7px;background:rgba(255,255,255,.05);color:#c6d1ce;padding:5px 9px;cursor:pointer;font-size:10px;font-weight:750;text-transform:none;letter-spacing:0}.copy:hover{background:rgba(255,255,255,.1);color:#fff}
+    .endpoint{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;background:#fff;margin:18px 0;padding:12px 14px;overflow:auto}.method{flex:0 0 auto;border-radius:7px;background:var(--green-soft);color:var(--green);padding:4px 8px;font-size:10px;font-weight:900;letter-spacing:.06em}.method.get{background:var(--blue-soft);color:var(--blue)}.endpoint code{flex:1 1 auto;min-width:0;white-space:nowrap;color:#33413f;font-size:12px;overflow:auto}.endpoint .copy{flex:0 0 auto;margin-left:auto;border:1px solid var(--line-strong);border-radius:7px;background:#f7f8f5;color:#53615e;padding:5px 9px;cursor:pointer;font-size:10px;font-weight:750}.endpoint .copy:hover{background:#eef1ed;color:var(--ink)}
+    .code-card{overflow:hidden;border:1px solid #263637;border-radius:14px;background:var(--code);box-shadow:0 10px 30px rgba(23,35,36,.12)}.code-head{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:42px;border-bottom:1px solid rgba(255,255,255,.08);padding:7px 10px 7px 16px;color:#8fa3a0;font-size:10px;font-weight:750;letter-spacing:.07em;text-transform:uppercase}.copy{border:1px solid rgba(255,255,255,.13);border-radius:7px;background:rgba(255,255,255,.05);color:#c6d1ce;padding:5px 9px;cursor:pointer;font-size:10px;font-weight:750;text-transform:none;letter-spacing:0}.code-card .copy:hover{background:rgba(255,255,255,.1);color:#fff}
     pre{margin:0;overflow:auto;padding:19px;color:var(--code-ink);font-size:12px;line-height:1.65;tab-size:2}pre code{font:inherit}.plain{border:1px solid var(--line);border-radius:8px;background:#f6f7f4;color:#394643;padding:2px 6px;font-size:.88em}
     .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#fff}table{width:100%;border-collapse:collapse;min-width:670px}th,td{border-bottom:1px solid var(--line);padding:13px 15px;text-align:left;vertical-align:top}th{background:#f7f8f5;color:#5c6966;font-size:10px;letter-spacing:.08em;text-transform:uppercase}td{color:#56625f;font-size:12px}tr:last-child td{border-bottom:0}td code{color:#253532;font-weight:700}.yes{color:var(--green);font-weight:800}.recommended{color:var(--amber);font-weight:800}
     .examples{display:grid;gap:14px;margin-top:25px}details{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:#fff}summary{display:flex;align-items:center;gap:12px;min-height:60px;padding:13px 17px;cursor:pointer;list-style:none;font-weight:800}summary::-webkit-details-marker{display:none}summary:before{content:"+";display:grid;place-items:center;width:27px;height:27px;flex:0 0 27px;border-radius:8px;background:#f0f2ef;color:#60706c;font-size:17px;font-weight:500}details[open] summary:before{content:"−";background:var(--brand-soft);color:var(--brand)}details[open] summary{border-bottom:1px solid var(--line)}.detail{padding:19px}.detail>p{color:var(--muted);font-size:13px}.detail>p:first-child{margin-top:0}.tag{margin-left:auto;border-radius:99px;background:#f2f4f1;color:#71807c;padding:4px 8px;font-size:9px;font-weight:850;letter-spacing:.06em;text-transform:uppercase}
@@ -75,12 +75,14 @@
     <aside class="sidebar" aria-label="Documentation navigation">
       <p class="nav-label">Start</p>
       <nav>
-        <ul class="nav-list"><li><a href="#overview">Overview</a></li><li><a href="#quickstart">Quickstart</a></li><li><a href="#authentication">Authentication</a></li></ul>
+        <ul class="nav-list"><li><a href="#overview">Overview</a></li><li><a href="#quickstart">Quickstart</a></li><li><a href="#authentication">Authentication</a></li><li><a href="#connection">Resolve connection</a></li><li><a href="#contacts">Add a contact</a></li><li><a href="#contact-fields">Contact fields</a></li></ul>
         <p class="nav-label">Channels</p>
-        <p class="nav-channel">WhatsApp</p>
+        <p class="nav-channel">WhatsApp Meta</p>
         <ul class="nav-list nav-sublist"><li><a href="#send">Template messages</a></li><li><a href="#templates">List templates</a></li><li><a href="#template">Fetch template</a></li><li><a href="#examples">Template examples</a></li><li><a href="#advanced">Advanced templates</a></li><li><a href="#meta">Meta references</a></li></ul>
+        <p class="nav-channel">WhatsApp Helixcer</p>
+        <ul class="nav-list nav-sublist"><li><a href="#helixcer-send">Template messages</a></li><li><a href="#helixcer-format">Helixcer format</a></li><li><a href="#helixcer-examples">Format examples</a></li></ul>
         <p class="nav-label">Operations</p>
-        <ul class="nav-list"><li><a href="#responses">Responses</a></li><li><a href="#status">Message status</a></li><li><a href="#webhooks">Chatbox &amp; webhooks</a></li><li><a href="#errors">Errors</a></li><li><a href="#security">Security checklist</a></li></ul>
+        <ul class="nav-list"><li><a href="#responses">Responses</a></li><li><a href="#status">Message status</a></li><li><a href="#bulk-status">Bulk message status</a></li><li><a href="#webhooks">Chatbox &amp; webhooks</a></li><li><a href="#errors">Errors</a></li><li><a href="#security">Security checklist</a></li></ul>
       </nav>
       <div class="sidebar-card"><strong>Helixcer Messaging API</strong>Available now: WhatsApp template sends that appear beside agent messages, inbound replies, and delivery updates.</div>
     </aside>
@@ -94,15 +96,15 @@
           <div class="quick-card"><small>Base URL</small><code>api.chat.helixcer.com</code></div>
           <div class="quick-card"><small>Authentication</small><code>Bearer hxc_live_…</code></div>
           <div class="quick-card"><small>Format</small><code>application/json</code></div>
-          <div class="quick-card"><small>Available channel</small><code>WhatsApp</code></div>
+          <div class="quick-card"><small>Available channel</small><code>WhatsApp Meta · Helixcer</code></div>
         </div>
       </section>
-      <div class="notice" role="note"><span class="notice-mark" aria-hidden="true">!</span><p><strong>Available now: WhatsApp template messages.</strong> Telegram and Instagram external-send endpoints are not enabled yet. Live WhatsApp delivery requires a valid Meta access token and an approved template whose name, language, components, and parameters match the request.</p></div>
+      <div class="notice" role="note"><span class="notice-mark" aria-hidden="true">!</span><p><strong>Available now: WhatsApp template messages.</strong> Use <strong>WhatsApp Meta</strong> for Meta-native <code class="plain">components</code>, or <strong>WhatsApp Helixcer</strong> for the simpler component variable map. Existing Meta integrations keep the same endpoint and payload. Telegram and Instagram external-send endpoints are not enabled yet.</p></div>
 
       <section id="quickstart">
         <p class="eyebrow">Quickstart</p><h2>Send a template from your server</h2>
         <p class="intro">Choose a saved WhatsApp channel, provide the recipient and approved Meta template, then retain the returned Helixcer message ID.</p>
-        <div class="endpoint"><span class="method">POST</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/template-messages</code></div>
+        <div class="endpoint"><span class="method">POST</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/template-messages</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
         <div class="code-card">
           <div class="code-head"><span>cURL · simple template</span><button class="copy" type="button">Copy</button></div>
           <pre><code>curl --request POST \
@@ -130,7 +132,7 @@
 
       <section id="authentication">
         <div class="two-col">
-          <div><p class="eyebrow">Authentication</p><h2>Your key stays on your server</h2><p class="intro">Create a workspace key in Helixcer and include it as a Bearer token. Every request must also include the workspace ID shown under <strong>Workspace</strong> in <code class="plain">X-Workspace-Id</code>. Helixcer verifies that it matches the API key; the header cannot grant access to another workspace. Sending requires <code class="plain">whatsapp:template:send</code>; reading status requires <code class="plain">messages:read</code>. Each send selects one of that workspace's connections with <code class="plain">channelId</code>.</p><div class="callout"><strong>A Helixcer key is not a Meta token.</strong> External applications never receive the Meta token, WABA ID, or phone-number ID saved on the channel.</div></div>
+          <div><p class="eyebrow">Authentication</p><h2>Your key stays on your server</h2><p class="intro">Create a workspace key in Helixcer and include it as a Bearer token. Every request must also include the workspace ID shown under <strong>Workspace</strong> in <code class="plain">X-Workspace-Id</code>. Helixcer verifies that it matches the API key; the header cannot grant access to another workspace. Creating contacts requires <code class="plain">contacts:write</code>; sending templates requires <code class="plain">whatsapp:template:send</code>; reading status requires <code class="plain">messages:read</code>. New keys include all three scopes. Template sends still select a workspace connection with <code class="plain">channelId</code>.</p><div class="callout"><strong>A Helixcer key is not a Meta token.</strong> External applications never receive the Meta token, WABA ID, or phone-number ID saved on the channel.</div></div>
           <div class="code-card"><div class="code-head"><span>Required headers</span><button class="copy" type="button">Copy</button></div><pre><code>Authorization: Bearer hxc_live_REPLACE_WITH_YOUR_KEY
 X-Workspace-Id: b0963871-a454-4fb8-94eb-80464e2358b0
 Content-Type: application/json</code></pre></div>
@@ -138,10 +140,124 @@ Content-Type: application/json</code></pre></div>
         <p style="margin-top:20px">An API key is shown once. Store it in a server-side secret manager or environment variable. Never place it in browser JavaScript, a mobile app, logs, screenshots, support messages, or a source repository. Revoke and replace it immediately if it may have leaked.</p>
       </section>
 
+      <section id="connection">
+        <p class="eyebrow">Connection</p><h2>Resolve workspace and channel names</h2>
+        <p class="intro">Confirm an API key can access a workspace channel and read the human-readable names. Used by integrations such as TallyPrime after the API key is entered. Any valid workspace API key can call this route; no extra scope is required. If the key is limited to specific channels, only those <code class="plain">channelId</code> values are allowed.</p>
+        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/connection?channelId=66d66f0c-0ca2-4c79-96b9-d182d5a481b4</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
+        <div class="code-card">
+          <div class="code-head"><span>cURL · resolve connection</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>curl --request GET \
+  --url 'https://api.chat.helixcer.com/api/v1/connection?channelId=66d66f0c-0ca2-4c79-96b9-d182d5a481b4' \
+  --header 'Authorization: Bearer hxc_live_REPLACE_WITH_YOUR_KEY' \
+  --header 'X-Workspace-Id: b0963871-a454-4fb8-94eb-80464e2358b0'</code></pre>
+        </div>
+        <div class="table-wrap" style="margin-top:18px"><table>
+          <thead><tr><th>Query</th><th>Required</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>channelId</code></td><td>Yes</td><td>Helixcer channel ID in the same workspace as the API key.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="code-card" style="margin-top:18px"><div class="code-head"><span>200 · connection resolved</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": true,
+  "workspaceId": "b0963871-a454-4fb8-94eb-80464e2358b0",
+  "workspaceName": "Acme Retail",
+  "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
+  "channelName": "WhatsApp Sales",
+  "connectorType": "whatsapp_cloud",
+  "enabled": true,
+  "requestId": "5d61b28e-f7fe-48f1-8b59-96bf43784340"
+}</code></pre></div>
+      </section>
+
+      <section id="contacts">
+        <p class="eyebrow">Contacts</p><h2>Add a contact</h2>
+        <p class="intro">Create a Helixcer contact with a display name and at least one platform ID. Company and tags are optional. This route does not use <code class="plain">Idempotency-Key</code>.</p>
+        <div class="endpoint"><span class="method">POST</span><code>https://api.chat.helixcer.com/api/v1/contacts</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
+        <div class="code-card">
+          <div class="code-head"><span>cURL · add contact</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>curl --request POST \
+  --url https://api.chat.helixcer.com/api/v1/contacts \
+  --header 'Authorization: Bearer hxc_live_REPLACE_WITH_YOUR_KEY' \
+  --header 'X-Workspace-Id: b0963871-a454-4fb8-94eb-80464e2358b0' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "Asha Sharma",
+    "company": "Acme Retail",
+    "tags": ["lead", "invoice"],
+    "platformIds": {
+      "whatsapp": "919999999999",
+      "email": "asha@example.com"
+    }
+  }'</code></pre>
+        </div>
+        <div class="table-wrap" style="margin-top:18px"><table>
+          <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>name</code></td><td class="yes">Yes</td><td>Display name. Alias <code>displayName</code>. See <a href="#contact-fields">Contact fields</a>.</td></tr>
+            <tr><td><code>company</code></td><td>No</td><td>Optional. See <a href="#contact-fields">Contact fields</a>.</td></tr>
+            <tr><td><code>tags</code></td><td>No</td><td>Optional. See <a href="#contact-fields">Contact fields</a>.</td></tr>
+            <tr><td><code>platformIds</code></td><td class="yes">Yes</td><td>At least one platform ID. See <a href="#contact-fields">Contact fields</a> for keys.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="code-card" style="margin-top:18px"><div class="code-head"><span>201 · contact created</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": true,
+  "requestId": "96fe6806-a769-451e-918a-034b33d06dc1",
+  "contactId": "af4d6756-e658-4b5f-8593-f1daef0998b7",
+  "item": {
+    "contactId": "af4d6756-e658-4b5f-8593-f1daef0998b7",
+    "displayName": "Asha Sharma",
+    "company": "Acme Retail",
+    "tags": ["lead", "invoice"],
+    "platformIds": {
+      "whatsapp": "919999999999",
+      "telegram": "",
+      "instagram": "",
+      "facebook": "",
+      "email": "asha@example.com"
+    }
+  }
+}</code></pre></div>
+      </section>
+
+      <section id="contact-fields">
+        <p class="eyebrow">Contacts</p><h2>Available contact field parameters</h2>
+        <p class="intro">Use only these parameter names. Unknown keys are rejected. The same profile fields apply on <a href="#contacts">Add a contact</a> and on the optional <code class="plain">contact</code> object for WhatsApp template sends.</p>
+        <h3>Profile fields</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Parameter</th><th>Type</th><th>Where</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>name</code></td><td>string</td><td>Create · Template <code>contact</code></td><td>Contact display name. Max 120 characters. Alias: <code>displayName</code>. When both <code>name</code> and <code>displayName</code> are sent they must match. Required on create; optional on template sends.</td></tr>
+            <tr><td><code>displayName</code></td><td>string</td><td>Create · Template <code>contact</code></td><td>Same value as <code>name</code>. Prefer one; do not send conflicting values.</td></tr>
+            <tr><td><code>company</code></td><td>string</td><td>Create · Template <code>contact</code></td><td>Company or organization. Max 160 characters. Optional.</td></tr>
+            <tr><td><code>tags</code></td><td>string[]</td><td>Create · Template <code>contact</code></td><td>Up to 20 tags, each up to 40 characters. On template sends, a supplied array replaces the contact's current tags.</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Platform IDs · create only</h3>
+        <p class="intro" style="margin-top:8px">Required on <code class="plain">POST /api/v1/contacts</code>. Include at least one non-empty ID. Not accepted inside the template-send <code class="plain">contact</code> object (the recipient is <code class="plain">to</code>).</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Parameter</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>platformIds</code></td><td>object</td><td>Map of platform → ID. Allowed keys only:</td></tr>
+            <tr><td><code>platformIds.whatsapp</code></td><td>string</td><td>International digits only, for example <code>919999999999</code> (<code>^[1-9]\d{7,14}$</code>).</td></tr>
+            <tr><td><code>platformIds.telegram</code></td><td>string</td><td>Telegram user or chat ID.</td></tr>
+            <tr><td><code>platformIds.instagram</code></td><td>string</td><td>Instagram-scoped user ID.</td></tr>
+            <tr><td><code>platformIds.facebook</code></td><td>string</td><td>Facebook Page-scoped user ID (Messenger).</td></tr>
+            <tr><td><code>platformIds.email</code></td><td>string</td><td>Email address (stored lowercased).</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Omit vs clear on template sends</h3>
+        <div class="notice info" style="margin-top:8px"><span class="notice-mark" aria-hidden="true">i</span><p>On template endpoints, include only the <code class="plain">contact</code> fields you want to change. <strong>Omitted</strong> fields keep their existing values. Send <code class="plain">""</code> or <code class="plain">null</code> (or <code class="plain">[]</code> / <code class="plain">null</code> for tags) to clear a field on an existing contact, or to store it empty on a new contact. Example: <code class="plain">"company":""</code>.</p></div>
+        <div class="code-card" style="margin-top:18px"><div class="code-head"><span>contact object · template send</span><button class="copy" type="button">Copy</button></div><pre><code>"contact": {
+  "name": "Asha",
+  "company": "Acme Retail",
+  "tags": ["VIP", "Orders"]
+}</code></pre></div>
+      </section>
+
       <section id="send">
-        <p class="eyebrow">Request contract</p><h2>Send a template message</h2>
-        <p class="intro">Helixcer validates the outer envelope, finds the channel's encrypted credentials, renders the approved template for the inbox, records its text and media, and submits a Meta-compatible template payload.</p>
-        <div class="endpoint"><span class="method">POST</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/template-messages</code></div>
+        <p class="eyebrow">WhatsApp Meta</p><h2>Send a template message</h2>
+        <p class="intro">Helixcer validates the outer envelope, finds the channel's encrypted credentials, renders the approved template for the inbox, records its text and media, and submits a Meta-compatible template payload. Existing integrations keep this endpoint unchanged.</p>
+        <div class="endpoint"><span class="method">POST</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/template-messages</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
         <div class="code-card" style="margin:22px 0"><div class="code-head"><span>JSON request body</span><button class="copy" type="button">Copy</button></div><pre><code>{
   "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
   "to": "919999999999",
@@ -171,10 +287,10 @@ Content-Type: application/json</code></pre></div>
           <tbody>
             <tr><td><code>channelId</code></td><td class="yes">Yes</td><td>Helixcer ID of the saved WhatsApp channel that sends the message.</td></tr>
             <tr><td><code>to</code></td><td class="yes">Yes</td><td>Recipient's WhatsApp number in international digits-only format, for example <code>919999999999</code>.</td></tr>
-            <tr><td><code>contact</code></td><td>No</td><td>Optional contact fields to save or update on the recipient. Include only the fields you want to change. Omitted fields keep their existing values and are never cleared to null.</td></tr>
-            <tr><td><code>contact.name</code></td><td>No</td><td>Contact display name. Alias: <code>displayName</code>. When both are sent they must match.</td></tr>
-            <tr><td><code>contact.company</code></td><td>No</td><td>Company or organization stored on the contact.</td></tr>
-            <tr><td><code>contact.tags</code></td><td>No</td><td>Array of tag strings. When provided, replaces the contact's current tags.</td></tr>
+            <tr><td><code>contact</code></td><td>No</td><td>Optional profile fields to save or update on the recipient. Accepted keys: <code>name</code> (alias <code>displayName</code>), <code>company</code>, <code>tags</code>. Full list and clear rules: <a href="#contact-fields">Contact fields</a>.</td></tr>
+            <tr><td><code>contact.name</code></td><td>No</td><td>Display name. Alias: <code>displayName</code>. Empty string or <code>null</code> clears the name.</td></tr>
+            <tr><td><code>contact.company</code></td><td>No</td><td>Company or organization. Empty string or <code>null</code> clears the company.</td></tr>
+            <tr><td><code>contact.tags</code></td><td>No</td><td>Tag string array; replaces current tags when provided. <code>[]</code> or <code>null</code> clears all tags.</td></tr>
             <tr><td><code>clientReference</code></td><td>No</td><td>Your order, ticket, campaign, or transaction ID. It is stored with and returned on the message.</td></tr>
             <tr><td><code>previewText</code></td><td>No</td><td>Optional inbox-text override. When omitted, Helixcer renders the approved Meta template with the supplied variables, media, footer, and action labels.</td></tr>
             <tr><td><code>template</code></td><td class="yes">Yes</td><td>Meta-native template object. <code>name</code> and <code>language.code</code> are required; add <code>components</code> when expected.</td></tr>
@@ -184,9 +300,9 @@ Content-Type: application/json</code></pre></div>
       </section>
 
       <section id="templates">
-        <p class="eyebrow">WhatsApp</p><h2>List all templates</h2>
+        <p class="eyebrow">WhatsApp Meta</p><h2>List all templates</h2>
         <p class="intro">Return the message templates stored on the selected WhatsApp Business Account, including name, language, status, category, components, and variables.</p>
-        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/templates?channelId=66d66f0c-0ca2-4c79-96b9-d182d5a481b4</code></div>
+        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/templates?channelId=66d66f0c-0ca2-4c79-96b9-d182d5a481b4</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
         <div class="table-wrap" style="margin:22px 0"><table>
           <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
           <tbody>
@@ -223,9 +339,9 @@ Content-Type: application/json</code></pre></div>
       </section>
 
       <section id="template">
-        <p class="eyebrow">WhatsApp</p><h2>Fetch template</h2>
+        <p class="eyebrow">WhatsApp Meta</p><h2>Fetch template</h2>
         <p class="intro">Fetch one template by Meta template name for a WhatsApp channel. When the template exists in multiple languages, every matching variant is returned unless you filter with <code class="plain">language</code>.</p>
-        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/templates/order_confirmation?channelId=66d66f0c-0ca2-4c79-96b9-d182d5a481b4</code></div>
+        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/templates/order_confirmation?channelId=66d66f0c-0ca2-4c79-96b9-d182d5a481b4</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
         <div class="table-wrap" style="margin:22px 0"><table>
           <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
           <tbody>
@@ -264,7 +380,7 @@ Content-Type: application/json</code></pre></div>
       </section>
 
       <section id="examples">
-        <p class="eyebrow">Template patterns</p><h2>Use the components Meta approved</h2>
+        <p class="eyebrow">WhatsApp Meta</p><h2>Use the components Meta approved</h2>
         <p class="intro">Each panel shows the template portion of a request. Add the same top-level <code class="plain">channelId</code>, <code class="plain">to</code>, contact/reference fields, and required headers shown above.</p>
         <div class="examples">
           <details open>
@@ -431,7 +547,7 @@ Content-Type: application/json</code></pre></div>
 
       <section id="advanced">
         <div class="two-col">
-          <div><p class="eyebrow">Future-compatible</p><h2>Advanced components pass through</h2><p class="intro">Helixcer keeps <code class="plain">template.components</code> Meta-native. Supported catalog/product, Flow, carousel/card, limited-time offer, and authentication components pass through without a second Helixcer-specific schema.</p><p>Helixcer validates the outer envelope and security boundary. Meta remains the authority on whether a component matches an approved template and whether the selected account can use it.</p></div>
+          <div><p class="eyebrow">WhatsApp Meta</p><h2>Advanced components pass through</h2><p class="intro">Helixcer keeps <code class="plain">template.components</code> Meta-native. Supported catalog/product, Flow, carousel/card, limited-time offer, and authentication components pass through without a second Helixcer-specific schema.</p><p>Helixcer validates the outer envelope and security boundary. Meta remains the authority on whether a component matches an approved template and whether the selected account can use it.</p></div>
           <div class="code-card"><div class="code-head"><span>Illustrative catalog button</span><button class="copy" type="button">Copy</button></div><pre><code>"template": {
   "name": "recommended_products",
   "language": { "code": "en_US" },
@@ -453,6 +569,272 @@ Content-Type: application/json</code></pre></div>
         </div>
         <div class="notice info"><span class="notice-mark" aria-hidden="true">i</span><p>This is illustrative, not a universal schema. Copy the exact structure, types, indexes, and values required by your approved template and the current Meta Cloud API.</p></div>
       </section>
+
+      <section id="helixcer-send">
+        <p class="eyebrow">WhatsApp Helixcer</p><h2>Send a template with Helixcer variables</h2>
+        <p class="intro">Same inbox recording, delivery, and status tracking as WhatsApp Meta. The difference is the request shape: send a flat variable map per component, and Helixcer expands it into Meta <code class="plain">components</code> before calling WhatsApp.</p>
+        <div class="endpoint"><span class="method">POST</span><code>https://api.chat.helixcer.com/api/v1/whatsapp/helixcer/template-messages</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
+        <div class="code-card" style="margin:22px 0"><div class="code-head"><span>JSON request body</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
+  "to": "919999999999",
+  "contact": {
+    "name": "Asha",
+    "company": "Acme Retail",
+    "tags": ["VIP", "Orders"]
+  },
+  "clientReference": "order-1001",
+  "previewText": "Order ORD-1001 confirmed",
+  "template": {
+    "name": "order_confirmation",
+    "language": { "code": "en_US" }
+  },
+  "variables": [
+    { "component": "body", "1": "Asha", "2": "ORD-1001" }
+  ]
+}</code></pre></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>channelId</code></td><td class="yes">Yes</td><td>Helixcer ID of the saved WhatsApp channel that sends the message.</td></tr>
+            <tr><td><code>to</code></td><td class="yes">Yes</td><td>Recipient's WhatsApp number in international digits-only format.</td></tr>
+            <tr><td><code>contact</code></td><td>No</td><td>Same optional profile fields as the Meta endpoint: <code>name</code> / <code>displayName</code>, <code>company</code>, <code>tags</code>. See <a href="#contact-fields">Contact fields</a>.</td></tr>
+            <tr><td><code>clientReference</code></td><td>No</td><td>Your order, ticket, campaign, or transaction ID.</td></tr>
+            <tr><td><code>previewText</code></td><td>No</td><td>Optional inbox-text override.</td></tr>
+            <tr><td><code>template</code></td><td class="yes">Yes</td><td>Template identity only: <code>name</code> and <code>language.code</code>. Do not send Meta <code>components</code> here.</td></tr>
+            <tr><td><code>variables</code></td><td>No</td><td>Array of component maps. Omit when the approved template has no runtime values.</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <section id="helixcer-format">
+        <p class="eyebrow">WhatsApp Helixcer</p><h2>Helixcer variable format</h2>
+        <p class="intro">Each item names a component (<code class="plain">header</code>, <code class="plain">body</code>, or <code class="plain">button</code>) and supplies values as <code class="plain">"1":"value"</code> or named keys such as <code class="plain">"customer_name":"Asha"</code>. You do not send Meta parameter <code class="plain">type</code>. Helixcer loads the approved template and maps each value to the correct Meta type (<code class="plain">text</code>, <code class="plain">image</code>, <code class="plain">video</code>, <code class="plain">document</code>, URL button text, and similar string-backed slots).</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>component</code></td><td class="yes">Yes</td><td><code>header</code>, <code>body</code>, or <code>button</code>.</td></tr>
+            <tr><td><code>"1"</code>, <code>"2"</code>, …</td><td>No</td><td>Positional placeholders issued by Meta (<code>{{1}}</code>, <code>{{2}}</code>). Keys must be consecutive starting at <code>1</code>. For media headers, <code>"1"</code> or <code>media</code> is accepted.</td></tr>
+            <tr><td><code>name</code>, <code>order_id</code>, …</td><td>No</td><td>Named placeholders from the approved template. Do not mix numbered and named keys in the same component entry.</td></tr>
+            <tr><td><code>buttons</code></td><td>No</td><td>Button entries only — the one canonical shape for single or multiple buttons. Array of <code>1</code>–<code>10</code> objects, one per button (<code>{ "index": 0, "1": "value" }</code>), so every button in a template travels in a single <code>component: "button"</code> entry. Each item takes its own <code>index</code>/<code>buttonIndex</code>, <code>subType</code>/<code>sub_type</code>, and numbered or named values. Cannot be combined with direct value keys or an outer <code>index</code> on the same entry.</td></tr>
+            <tr><td><code>index</code></td><td>No</td><td>Button index (0–9) on each <code>buttons</code> item. Defaults to the item's list position. Alias: <code>buttonIndex</code>.</td></tr>
+            <tr><td><code>subType</code></td><td>No</td><td>Optional button subtype override. When omitted, Helixcer infers it from the approved template. Alias: <code>sub_type</code>. On the <code>buttons</code> entry it acts as the default for every item; an item's own <code>subType</code> wins.</td></tr>
+            <tr><td><code>filename</code></td><td>No</td><td>Media filename on a header entry. Sent to Meta for document headers and used for inbox media preview for image, video, and document headers. See <a href="#helixcer-examples">media header examples</a>.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="notice"><span class="notice-mark" aria-hidden="true">!</span><p><code class="plain">buttons</code> rejects with <code class="plain">400 invalid_request</code>: <code class="plain">buttons</code> on a non-button entry; mixing direct value keys or an outer <code class="plain">index</code> with a <code class="plain">buttons</code> list; an empty, non-array, or more-than-10 <code class="plain">buttons</code> list; duplicate button indexes; an index outside 0–9; a button item with no value; or a nested <code class="plain">buttons</code> inside a button item. The Meta <code class="plain">components</code> format already carries one button component per entry, so no <code class="plain">buttons</code> list is needed there.</p></div>
+        <div class="notice info"><span class="notice-mark" aria-hidden="true">i</span><p><code class="plain">buttons</code> is the same array shape for one button or many — a single-button template uses a one-item array, with no special case. For backward compatibility, an older inline entry (<code class="plain">{ "component": "button", "index": 0, "1": "track-abc" }</code>) is still accepted and treated exactly like a one-item <code class="plain">buttons</code> array; prefer the array form everywhere.</p></div>
+        <div class="notice info"><span class="notice-mark" aria-hidden="true">i</span><p>Use <a href="#templates">List templates</a> or <a href="#template">Fetch template</a> to learn each variable's <code class="plain">component</code>, <code class="plain">key</code>, and <code class="plain">kind</code>. Currency, date/time, and other structured Meta parameter objects still use the <a href="#send">WhatsApp Meta</a> endpoint.</p></div>
+      </section>
+
+      <section id="helixcer-examples">
+        <p class="eyebrow">WhatsApp Helixcer</p><h2>Helixcer format examples</h2>
+        <p class="intro">Each panel shows the Helixcer <code class="plain">variables</code> portion. Add the same top-level <code class="plain">channelId</code>, <code class="plain">to</code>, <code class="plain">template.name</code>, language, and headers used above.</p>
+        <div class="examples">
+          <details open>
+            <summary>Simple template with no variables <span class="tag">No variables</span></summary>
+            <div class="detail"><p>Omit <code class="plain">variables</code> when the approved template contains no runtime values.</p>
+              <div class="code-card"><div class="code-head"><span>request</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
+  "to": "919999999999",
+  "template": {
+    "name": "hello_world",
+    "language": { "code": "en_US" }
+  }
+}</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Positional body variables <span class="tag">Body</span></summary>
+            <div class="detail"><p>Map Meta <code class="plain">{{1}}</code> and <code class="plain">{{2}}</code> with numbered keys.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "1": "ORD-1001", "2": "28 October" }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Named header, body, and button variables <span class="tag">Named</span></summary>
+            <div class="detail"><p>Use the approved parameter names as object keys for header, body, and dynamic URL buttons.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "header", "order_id": "1234" },
+  {
+    "component": "body",
+    "customer_name": "Asha",
+    "order_number": "ORD-1001"
+  },
+  { "component": "button", "buttons": [{ "index": 0, "order_id": "track-abc" }] }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Header, body, and URL button <span class="tag">Mixed</span></summary>
+            <div class="detail"><p>Numbering restarts per component. Header <code class="plain">{{1}}</code> and body <code class="plain">{{1}}</code> are different slots. Even a single button uses the <code class="plain">buttons</code> array.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "header", "1": "Rahul" },
+  { "component": "body", "1": "ORDR-1", "2": "In Transit" },
+  { "component": "button", "buttons": [{ "1": "track-abc" }] }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Image, video, or document header <span class="tag">Media</span></summary>
+            <div class="detail"><p>Send the media value only — as <code class="plain">"1"</code> or the named key <code class="plain">media</code>. Helixcer reads the approved header format and builds the correct Meta parameter type (<code class="plain">image</code>, <code class="plain">video</code>, or <code class="plain">document</code>). Use a public HTTPS URL or a Meta media id. When you add <code class="plain">filename</code> on the header entry, it is sent to Meta on document headers and drives the inbox media preview for image, video, and document headers.</p>
+              <div class="code-card"><div class="code-head"><span>Image header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "1": "https://cdn.example.com/products/item-1001.jpg",
+    "filename": "item-1001.jpg"
+  },
+  { "component": "body", "1": "Asha" },
+  { "component": "button", "buttons": [{ "index": 0, "1": "item-1001" }] }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Video header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "1": "https://cdn.example.com/videos/demo-1001.mp4",
+    "filename": "demo-1001.mp4"
+  },
+  { "component": "body", "1": "Asha" }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Document header with filename</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "1": "https://cdn.example.com/invoices/INV-1001.pdf",
+    "filename": "INV-1001.pdf"
+  },
+  { "component": "body", "1": "Asha" }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Document header by media id</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "header",
+    "media": "4:0AAAbGNqSQ5w4qJT0b6Zr0h3C5z6QK9k3k3x7QhJq0V9Q4W4N9Vv7d0K8u8R0b",
+    "filename": "Ticket-TESTREF.pdf"
+  },
+  { "component": "body", "1": "Asha" }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Buttons in one entry — single or multiple <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>Put every button in the <code class="plain">buttons</code> array of a single <code class="plain">component: "button"</code> entry — Helixcer expands it into one Meta button component per item. The same array shape serves one button or many; each item takes its own <code class="plain">index</code>, <code class="plain">subType</code>, and values.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "1": "ORDR-1", "2": "In Transit" },
+  {
+    "component": "button",
+    "buttons": [
+      { "index": 0, "1": "track-abc" },
+      { "index": 1, "1": "ORD-1001" }
+    ]
+  }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Single button — same array format</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "1": "ORDR-1" },
+  { "component": "button", "buttons": [{ "index": 0, "1": "track-abc" }] }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Mixed button types in one entry <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>The entry-level <code class="plain">subType</code> is the default for every item; an item's own <code class="plain">subType</code> wins. The value of a <code class="plain">quick_reply</code> item goes into the Meta <code class="plain">payload</code> parameter; a <code class="plain">url</code> item uses a <code class="plain">text</code> parameter. When you omit <code class="plain">subType</code> everywhere, Helixcer infers each button's type from the approved template.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "order_id": "ORD-1001" },
+  {
+    "component": "button",
+    "subType": "quick_reply",
+    "buttons": [
+      { "index": 0, "1": "CONFIRM_ORDER_1001" },
+      { "index": 1, "subType": "url", "1": "track-1001" },
+      { "index": 2, "subType": "copy_code", "1": "123-456" }
+    ]
+  }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Indexes default to list position <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>When an item has no <code class="plain">index</code>, it defaults to the item's position in the <code class="plain">buttons</code> array (<code class="plain">0</code>, <code class="plain">1</code>, <code class="plain">2</code>, …). Explicit indexes must still be unique.</p>
+              <div class="code-card"><div class="code-head"><span>variables</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  { "component": "body", "1": "Asha", "2": "ORD-1001" },
+  {
+    "component": "button",
+    "buttons": [
+      { "1": "track-abc" },
+      { "1": "ORD-1001" },
+      { "1": "invoice-1001" }
+    ]
+  }
+]</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Full request with multiple buttons <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>The complete body for <code class="plain">POST /api/v1/whatsapp/helixcer/template-messages</code>. Helixcer turns the two <code class="plain">buttons</code> items into two Meta button components (<code class="plain">sub_type: "url"</code>, indexes <code class="plain">"0"</code> and <code class="plain">"1"</code>) before sending.</p>
+              <div class="code-card"><div class="code-head"><span>JSON request body</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
+  "to": "919999999999",
+  "contact": {
+    "name": "Asha",
+    "company": "Acme Retail",
+    "tags": ["VIP", "Orders"]
+  },
+  "clientReference": "order-1001",
+  "previewText": "Your parcel is on the way",
+  "template": {
+    "name": "order_shipped",
+    "language": { "code": "en_US" }
+  },
+  "variables": [
+    { "component": "body", "1": "Asha", "2": "ORD-1001" },
+    {
+      "component": "button",
+      "buttons": [
+        { "index": 0, "1": "track-abc" },
+        { "index": 1, "1": "ORD-1001" }
+      ]
+    }
+  ]
+}</code></pre></div>
+            </div>
+          </details>
+          <details>
+            <summary>Rejected multi-button shapes <span class="tag">Buttons</span></summary>
+            <div class="detail"><p>Malformed <code class="plain">buttons</code> lists fail with <code class="plain">400 invalid_request</code>; the request is not queued. Correct the request — do not retry unchanged.</p>
+              <div class="code-card"><div class="code-head"><span>Duplicate button index</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "button",
+    "buttons": [
+      { "index": 0, "1": "track-abc" },
+      { "index": 0, "1": "ORD-1001" }
+    ]
+  }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>400 · invalid_request</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": false,
+  "error": {
+    "code": "invalid_request",
+    "message": "variables[0].buttons has a duplicate button index.",
+    "requestId": "96fe6806-a769-451e-918a-034b33d06dc1"
+  }
+}</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>Value keys mixed with a buttons list</span><button class="copy" type="button">Copy</button></div><pre><code>"variables": [
+  {
+    "component": "button",
+    "1": "track-abc",
+    "buttons": [{ "index": 0, "1": "ORD-1001" }]
+  }
+]</code></pre></div>
+              <div class="code-card" style="margin-top:12px"><div class="code-head"><span>400 · invalid_request</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": false,
+  "error": {
+    "code": "invalid_request",
+    "message": "variables[0] cannot mix direct variable values with a buttons list.",
+    "requestId": "96fe6806-a769-451e-918a-034b33d06dc1"
+  }
+}</code></pre></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
       <section id="responses">
         <p class="eyebrow">Accepted response</p><h2>Every valid send is asynchronous</h2>
         <p class="intro">Helixcer first records the message and queues provider delivery. Accepted sends therefore return <code class="plain">202 Accepted</code>. The first <code class="plain">messageStatus</code> value is normally <code class="plain">pending</code>; Meta submission happens just after the response.</p>
@@ -480,7 +862,7 @@ Content-Type: application/json</code></pre></div>
 
       <section id="status">
         <p class="eyebrow">Status API</p><h2>Read the current message state</h2>
-        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/messages/{messageId}</code></div>
+        <div class="endpoint"><span class="method get">GET</span><code>https://api.chat.helixcer.com/api/v1/messages/{messageId}</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
         <p class="intro">Use the same Bearer key and <code class="plain">X-Workspace-Id</code> header. The key requires the message-read scope and can read only messages it created.</p>
         <div class="status-line" aria-label="Typical message status progression">
           <span class="pill">pending</span><span class="arrow">→</span><span class="pill">retrying</span><span class="arrow">→</span><span class="pill">submitted</span><span class="arrow">→</span><span class="pill">sent</span><span class="arrow">→</span><span class="pill good">delivered</span><span class="arrow">→</span><span class="pill good">read</span>
@@ -502,6 +884,39 @@ Content-Type: application/json</code></pre></div>
 }</code></pre></div>
       </section>
 
+      <section id="bulk-status">
+        <p class="eyebrow">Status API</p><h2>Read many message states at once</h2>
+        <div class="endpoint"><span class="method post">POST</span><code>https://api.chat.helixcer.com/api/v1/messages/status</code><button class="copy" type="button" aria-label="Copy endpoint">Copy</button></div>
+        <p class="intro">Use the same Bearer key and <code class="plain">X-Workspace-Id</code> header. Send 1 to 100 message IDs in one request. The key can read only messages it created. Duplicate IDs are ignored. Unknown or inaccessible IDs are listed in <code class="plain">missingMessageIds</code> instead of failing the whole call.</p>
+        <div class="code-card" style="margin-top:22px"><div class="code-head"><span>Request body</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "messageIds": [
+    "594798db-1c00-481f-adab-137d1c80b2d8",
+    "7c2f0b1a-9d44-4e11-8f3a-21b0c9d4e5f6"
+  ]
+}</code></pre></div>
+        <div class="code-card" style="margin-top:22px"><div class="code-head"><span>200 · bulk status</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "status": true,
+  "items": [
+    {
+      "messageId": "594798db-1c00-481f-adab-137d1c80b2d8",
+      "conversationId": "9e9411e9-c1a7-4a66-a46f-e6e31d9577da",
+      "contactId": "af4d6756-e658-4b5f-8593-f1daef0998b7",
+      "channelId": "66d66f0c-0ca2-4c79-96b9-d182d5a481b4",
+      "messageStatus": "delivered",
+      "channelMessageId": "wamid.HBgMOTE5OTk5OTk5OTk5FQIAERgS...",
+      "error": "",
+      "clientReference": "order-1001",
+      "createdAt": "2026-10-25T10:30:12.442Z",
+      "statusUrl": "https://api.chat.helixcer.com/api/v1/messages/594798db-1c00-481f-adab-137d1c80b2d8"
+    }
+  ],
+  "missingMessageIds": [
+    "7c2f0b1a-9d44-4e11-8f3a-21b0c9d4e5f6"
+  ],
+  "requestId": "f2baa47a-97e6-47c8-a200-7a235cad5d92"
+}</code></pre></div>
+      </section>
+
       <section id="webhooks">
         <p class="eyebrow">Unified inbox</p><h2>External sends stay in the conversation</h2>
         <p class="intro">Helixcer resolves the WhatsApp identity, creates a contact and open conversation when needed, and records the outbound template before provider delivery runs.</p>
@@ -512,7 +927,7 @@ Content-Type: application/json</code></pre></div>
           <div class="flow-node"><strong>Customer</strong><small>message &amp; reply</small></div>
         </div>
         <p>Meta sends asynchronous status webhooks to the connected channel. Helixcer applies <code class="plain">sent</code>, <code class="plain">delivered</code>, <code class="plain">read</code>, or <code class="plain">failed</code> to the same item. Replies join the same contact and conversation, so agents see the complete thread.</p>
-        <div class="callout"><strong>Machine-to-machine status:</strong> poll the GET endpoint or use the chatbox today. When Helixcer outbound status webhooks are enabled, consumers should verify signatures, acknowledge quickly, deduplicate event IDs, expect retries and out-of-order events, and reconcile through GET.</div>
+        <div class="callout"><strong>Machine-to-machine status:</strong> poll <code class="plain">GET /api/v1/messages/{messageId}</code>, <code class="plain">POST /api/v1/messages/status</code>, or use the chatbox today. When Helixcer outbound status webhooks are enabled, consumers should verify signatures, acknowledge quickly, deduplicate event IDs, expect retries and out-of-order events, and reconcile through those status endpoints.</div>
       </section>
 
       <section id="errors">
@@ -554,7 +969,7 @@ Content-Type: application/json</code></pre></div>
         </ul></div>
       </section>
       <section id="meta">
-        <p class="eyebrow">Source of truth</p><h2>Official Meta references</h2>
+        <p class="eyebrow">WhatsApp Meta</p><h2>Official Meta references</h2>
         <p class="intro">Meta controls template approval, names, locales, component schemas, parameter types, limits, and feature availability by account and region. Use the current official payload for advanced components.</p>
         <div class="official">
           <a href="https://www.postman.com/meta/whatsapp-business-platform/documentation/wlk6lh4/whatsapp-cloud-api" target="_blank" rel="noopener"><strong>WhatsApp Cloud API collection</strong><span>Official Meta Postman documentation</span></a>
@@ -576,7 +991,7 @@ Content-Type: application/json</code></pre></div>
       menu.addEventListener('click',function(){var open=sidebar.classList.toggle('open');menu.setAttribute('aria-expanded',String(open))});
       links.forEach(function(link){link.addEventListener('click',function(){sidebar.classList.remove('open');menu.setAttribute('aria-expanded','false')})});
       document.addEventListener('click',function(e){if(window.innerWidth<=780&&sidebar.classList.contains('open')&&!sidebar.contains(e.target)&&!menu.contains(e.target)){sidebar.classList.remove('open');menu.setAttribute('aria-expanded','false')}});
-      document.querySelectorAll('.copy').forEach(function(button){button.addEventListener('click',function(){var code=button.closest('.code-card').querySelector('code').textContent;navigator.clipboard.writeText(code).then(function(){var original=button.textContent;button.textContent='Copied';setTimeout(function(){button.textContent=original},1300)}).catch(function(){button.textContent='Select & copy'})})});
+      document.querySelectorAll('.copy').forEach(function(button){button.addEventListener('click',function(){var host=button.closest('.code-card')||button.closest('.endpoint');var code=host&&host.querySelector('code');if(!code)return;navigator.clipboard.writeText(code.textContent).then(function(){var original=button.textContent;button.textContent='Copied';setTimeout(function(){button.textContent=original},1300)}).catch(function(){button.textContent='Select & copy'})})});
       if('IntersectionObserver' in window){var observer=new IntersectionObserver(function(entries){entries.forEach(function(entry){if(!entry.isIntersecting)return;links.forEach(function(link){link.classList.toggle('active',link.getAttribute('href')==='#'+entry.target.id)})})},{rootMargin:'-18% 0px -72% 0px'});document.querySelectorAll('main section[id]').forEach(function(section){observer.observe(section)})}
     }());
   </script>

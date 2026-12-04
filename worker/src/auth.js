@@ -616,7 +616,15 @@ export async function verifyGoogleIdToken(idToken, options, fetchImpl = fetch) {
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!audiences.includes(options.clientId)) throw authError(401, 'Google ID token audience mismatch.');
   const authorizedParties = new Set(options.authorizedParties || [options.clientId]);
-  if (payload.azp && !authorizedParties.has(payload.azp)) throw authError(401, 'Google ID token authorized-party mismatch.');
+  // Play App Signing SHA-1s create extra Android OAuth clients in the same GCP project.
+  // aud already matched GOOGLE_CLIENT_ID, so accept same-project azp for client installs.
+  if (
+    payload.azp &&
+    !authorizedParties.has(payload.azp) &&
+    !isSameGoogleCloudProjectClient(payload.azp, options.clientId)
+  ) {
+    throw authError(401, 'Google ID token authorized-party mismatch.');
+  }
   if (!GOOGLE_ISSUERS.has(payload.iss)) throw authError(401, 'Google ID token issuer mismatch.');
   if (!Number.isFinite(payload.exp) || payload.exp <= now - 30) throw authError(401, 'Google ID token expired.');
   if (payload.nbf !== undefined && (!Number.isFinite(payload.nbf) || payload.nbf > now + 30)) throw authError(401, 'Google ID token is not active yet.');
@@ -774,7 +782,7 @@ export async function updateUserProfile(env, principal, payload = {}) {
 
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 128;
-const PASSWORD_PBKDF2_ITERATIONS = 600000;
+const PASSWORD_PBKDF2_ITERATIONS = 100000;
 const PASSWORD_RESET_TTL_SECONDS = 60 * 60;
 
 export async function previewInvitation(env, token) {
@@ -871,7 +879,12 @@ export async function requestPasswordReset(env, payload = {}) {
   try {
     const { sendTransactionalEmail, passwordResetEmailContent } = await import('./mail.js');
     const content = passwordResetEmailContent(resetUrl);
-    await sendTransactionalEmail(env, { to: email, ...content });
+    const delivered = await sendTransactionalEmail(env, { to: email, ...content });
+    console.log('password_reset_email_sent', {
+      provider: delivered?.provider || '',
+      hasUser: Boolean(user),
+      hasInvite: Boolean(invite)
+    });
   } catch (error) {
     console.error('password_reset_email_failed', {
       code: error?.code || '',
@@ -1086,7 +1099,7 @@ function sessionResponse(session, principal) {
 }
 
 function appInviteUrl(env, token, returnTo = '/') {
-  const base = String(env.APP_ORIGIN || '').trim() || 'https://chat.helixcer.com';
+  const base = String(env.APP_ORIGIN || '').trim() || 'https://app.chat.helixcer.com';
   const url = new URL(base.endsWith('/') ? base : `${base}/`);
   url.searchParams.set('invite', token);
   try {
@@ -1098,7 +1111,7 @@ function appInviteUrl(env, token, returnTo = '/') {
 }
 
 function appResetUrl(env, token) {
-  const base = String(env.APP_ORIGIN || '').trim() || 'https://chat.helixcer.com';
+  const base = String(env.APP_ORIGIN || '').trim() || 'https://app.chat.helixcer.com';
   const url = new URL(base.endsWith('/') ? base : `${base}/`);
   url.searchParams.set('reset', token);
   return url.toString();
@@ -1320,6 +1333,16 @@ function cleanMobileDeviceId(value) {
 function googleAuthorizedParties(env) {
   return [env.GOOGLE_CLIENT_ID, ...String(env.GOOGLE_ANDROID_CLIENT_IDS || '')
     .split(',').map(value => value.trim()).filter(Boolean)];
+}
+
+/** True when azp is another OAuth client from the same Google Cloud project as the web client ID. */
+function isSameGoogleCloudProjectClient(clientId, trustedClientId) {
+  const azp = String(clientId || '').trim();
+  const trusted = String(trustedClientId || '').trim();
+  if (!azp || !trusted) return false;
+  const projectNumber = trusted.split('-')[0];
+  if (!/^\d{6,}$/.test(projectNumber)) return false;
+  return azp.startsWith(`${projectNumber}-`) && azp.endsWith('.apps.googleusercontent.com');
 }
 
 export async function hashToken(value) {

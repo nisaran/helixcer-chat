@@ -147,6 +147,9 @@ async function testDatabase() {
   database.exec(await readFile(new URL('../migrations/0025_campaign_jobs.sql', import.meta.url), 'utf8'));
   database.exec(await readFile(new URL('../migrations/0026_campaign_upload_chunks.sql', import.meta.url), 'utf8'));
   database.exec(await readFile(new URL('../migrations/0027_google_reviews_oauth.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0028_campaign_scheduled_at.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0032_instagram_login_oauth.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0033_google_contact_platform.sql', import.meta.url), 'utf8'));
   return { database, DB: new TestD1(database) };
 }
 
@@ -200,6 +203,19 @@ test('return_to accepts only exact configured origins', () => {
   assert.equal(validateReturnTo('https://chat.helixcer.com/settings', env), 'https://chat.helixcer.com/settings');
   assert.throws(() => validateReturnTo('https://evil.example/inbox', env), /not allowed/);
   assert.throws(() => validateReturnTo('javascript:alert(1)', env), /not allowed|protocol/);
+});
+
+test('return_to accepts the app dashboard origin when allowlisted', () => {
+  const env = envFor(null, {
+    APP_ORIGIN: 'https://app.chat.helixcer.com',
+    ALLOWED_ORIGINS: 'https://app.chat.helixcer.com,https://chat.helixcer.com,https://admin.chat.helixcer.com'
+  });
+  assert.equal(
+    validateReturnTo('https://app.chat.helixcer.com/#inbox/4a7ab0c3-23e9-495b-92fe-22c9da6d', env),
+    'https://app.chat.helixcer.com/#inbox/4a7ab0c3-23e9-495b-92fe-22c9da6d'
+  );
+  assert.equal(validateReturnTo('/#inbox', env), 'https://app.chat.helixcer.com/#inbox');
+  assert.throws(() => validateReturnTo('https://evil.example/#inbox', env), /not allowed/);
 });
 
 test('role hierarchy rejects an agent and accepts admins and owners', () => {
@@ -258,6 +274,15 @@ test('Google ID token verification checks signature, issuer, audience, expiry, e
     nonceHash, nowSeconds: now, jwksUrl
   }, fetchJwks);
   assert.equal(androidIdentity.sub, 'google-subject');
+
+  const projectWeb = '18847559311-web.apps.googleusercontent.com';
+  const projectAndroid = '18847559311-play.apps.googleusercontent.com';
+  const sameProjectToken = await fixture.sign({ ...basePayload, aud: projectWeb, azp: projectAndroid });
+  const sameProjectIdentity = await verifyGoogleIdToken(sameProjectToken, {
+    clientId: projectWeb,
+    nonceHash, nowSeconds: now, jwksUrl
+  }, fetchJwks);
+  assert.equal(sameProjectIdentity.sub, 'google-subject');
 
   const wrongAudience = await fixture.sign({ ...basePayload, aud: 'wrong-client' });
   await assert.rejects(() => verifyGoogleIdToken(wrongAudience, {
@@ -1477,7 +1502,7 @@ test('signed WhatsApp webhooks reach the Inbox before Meta API verification', as
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signed.signature }, body: signed.raw
     }), env);
     assert.equal(delivered.status, 200);
-    assert.deepEqual(await delivered.json(), { ok: true, received: 1, statuses: 0 });
+    assert.deepEqual(await delivered.json(), { ok: true, received: 1, echoes: 0, historyImported: 0, contactsSynced: 0, statuses: 0 });
     assert.equal(providerCalls, 0);
 
     const conversation = database.prepare(`SELECT conversation_id,status,subject,unread_count FROM conversations
@@ -1514,7 +1539,8 @@ test('signed WhatsApp webhooks reach the Inbox before Meta API verification', as
       channelName: 'Inbound-first WhatsApp',
       channelProfileId: '919999999999',
       attachment: null,
-      reply: null
+      reply: null,
+      referral: null
     });
     assert.equal(inboundEvent.conversation.conversationId, conversation.conversation_id);
     assert.equal(inboundEvent.conversation.subject, 'Asha');
@@ -1567,7 +1593,7 @@ test('signed WhatsApp webhooks reach the Inbox before Meta API verification', as
     const reopened = await handleRequest(new Request(`https://api.chat.helixcer.com/webhooks/whatsapp/${channelId}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': reopenedSigned.signature }, body: reopenedSigned.raw
     }), env);
-    assert.deepEqual(await reopened.json(), { ok: true, received: 1, statuses: 0 });
+    assert.deepEqual(await reopened.json(), { ok: true, received: 1, echoes: 0, historyImported: 0, contactsSynced: 0, statuses: 0 });
     const conversationMessages = await handleRequest(new Request(
       `https://api.chat.helixcer.com/api/conversations/${conversation.conversation_id}/messages`, {
         headers: { Authorization: 'Bearer recovery-secret' }
@@ -1604,6 +1630,181 @@ test('signed WhatsApp webhooks reach the Inbox before Meta API verification', as
     globalThis.fetch = originalFetch;
     database.close();
   }
+});
+
+test('WhatsApp Business app coexistence echoes store as outbound messages', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB, {
+    ADMIN_TOKEN: 'recovery-secret', RECOVERY_MODE: 'true',
+    CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2)
+  });
+  const headers = { Authorization: 'Bearer recovery-secret', 'Content-Type': 'application/json' };
+  const channelId = 'wa-smb-echo';
+  const phoneNumberId = '106540352242922';
+  const appSecret = '1234567890abcdef1234567890abcdef';
+  const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      channelId, name: 'Coexistence WhatsApp', connectorType: 'whatsapp_cloud', enabled: true,
+      config: { wabaId: '102290129340398', phoneNumberId, apiVersion: 'v26.0', authMode: 'embedded_signup' },
+      credentials: {
+        accessToken: 'echo-access-token-value-1234567890', appSecret, verifyToken: 'verify-token-value'
+      }
+    })
+  }), env);
+  assert.equal(created.status, 201, await created.clone().text());
+
+  const broadcasts = [];
+  env.INBOX_HUB = {
+    idFromName: value => value,
+    get: () => ({ fetch: async (url, init = {}) => {
+      if (String(url).endsWith('/broadcast')) broadcasts.push(JSON.parse(init.body));
+      return new Response(null, { status: 204 });
+    } })
+  };
+
+  const payload = {
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '102290129340398',
+      changes: [{
+        field: 'smb_message_echoes',
+        value: {
+          messaging_product: 'whatsapp',
+          metadata: { display_phone_number: '15550783881', phone_number_id: phoneNumberId },
+          contacts: [{ profile: { name: 'Asha' }, wa_id: '919999999999' }],
+          message_echoes: [{
+            from: '15550783881',
+            to: '919999999999',
+            id: 'wamid.echo-business-app',
+            timestamp: '1761360100',
+            type: 'text',
+            text: { body: 'Sent from WhatsApp Business app' }
+          }]
+        }
+      }]
+    }]
+  };
+  const raw = JSON.stringify(payload);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw));
+  const signature = `sha256=${Buffer.from(digest).toString('hex')}`;
+
+  const response = await handleRequest(new Request(`https://api.chat.helixcer.com/webhooks/whatsapp/${channelId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature },
+    body: raw
+  }), env);
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.deepEqual(await response.json(), { ok: true, received: 0, echoes: 1, historyImported: 0, contactsSynced: 0, statuses: 0 });
+
+  const message = database.prepare(`SELECT direction,text,status,provider_message_id,sender_login,sender_name
+    FROM messages WHERE channel_id=? AND provider_message_id=?`).get(channelId, 'wamid.echo-business-app');
+  assert.equal(message.direction, 'outbound');
+  assert.equal(message.text, 'Sent from WhatsApp Business app');
+  assert.equal(message.status, 'sent');
+  assert.equal(message.sender_login, 'whatsapp_business');
+  assert.equal(message.sender_name, 'WhatsApp Business');
+
+  const echoEvent = broadcasts.find(event => event.type === 'message.created'
+    && event.message?.channelMessageId === 'wamid.echo-business-app');
+  assert.ok(echoEvent);
+  assert.equal(echoEvent.message.direction, 'outbound');
+  assert.equal(echoEvent.message.senderName, 'WhatsApp Business');
+  assert.equal(echoEvent.source, 'webhook');
+  database.close();
+});
+
+test('WhatsApp coexistence contact sync saves address book names', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB, {
+    ADMIN_TOKEN: 'recovery-secret', RECOVERY_MODE: 'true',
+    CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2)
+  });
+  const headers = { Authorization: 'Bearer recovery-secret', 'Content-Type': 'application/json' };
+  const channelId = 'wa-smb-contacts';
+  const phoneNumberId = '106540352242922';
+  const appSecret = '1234567890abcdef1234567890abcdef';
+  const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      channelId, name: 'Coexistence Contacts', connectorType: 'whatsapp_cloud', enabled: true,
+      config: {
+        wabaId: '102290129340398', phoneNumberId, apiVersion: 'v26.0',
+        authMode: 'embedded_signup', coexistence: true
+      },
+      credentials: {
+        accessToken: 'contact-access-token-value-1234567890', appSecret, verifyToken: 'verify-token-value'
+      }
+    })
+  }), env);
+  assert.equal(created.status, 201, await created.clone().text());
+
+  // Seed a phone-only contact created by history/live messaging.
+  const seedContactId = 'ct-phone-only';
+  const seedIdentityId = 'id-phone-only';
+  const now = new Date().toISOString();
+  database.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
+    VALUES (?, ?, ?, ?, 'ws_default')`).run(seedContactId, '919643014144', now, now);
+  database.prepare(`INSERT INTO contact_identities
+    (identity_id,workspace_id,contact_id,platform,profile_id,phone_number,display_name,created_at,updated_at)
+    VALUES (?,'ws_default',?,'whatsapp',?,?,?,?,?)`).run(
+    seedIdentityId, seedContactId, '919643014144', '919643014144', '919643014144', now, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+    (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,active,first_seen_at,last_seen_at,created_at,updated_at)
+    VALUES (?,'ws_default',?,?,?,1,?,?,?,?)`).run(
+    'bind-phone-only', seedIdentityId, channelId, '919643014144', now, now, now, now);
+  database.prepare(`INSERT INTO conversations
+    (conversation_id,contact_id,channel_id,identity_id,status,subject,last_message_at,unread_count,created_at,updated_at,workspace_id)
+    VALUES (?,?,?,?,'open',?,?,0,?,?,'ws_default')`).run(
+    'conv-phone-only', seedContactId, channelId, seedIdentityId, '919643014144', now, now, now);
+
+  const payload = {
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '102290129340398',
+      changes: [{
+        field: 'smb_app_state_sync',
+        value: {
+          messaging_product: 'whatsapp',
+          metadata: { display_phone_number: '15550783881', phone_number_id: phoneNumberId },
+          state_sync: [{
+            type: 'contact',
+            action: 'add',
+            contact: {
+              full_name: 'Ananya Sharma',
+              first_name: 'Ananya',
+              phone_number: '919643014144'
+            },
+            metadata: { timestamp: '1739321024' }
+          }]
+        }
+      }]
+    }]
+  };
+  const raw = JSON.stringify(payload);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw));
+  const signature = `sha256=${Buffer.from(digest).toString('hex')}`;
+
+  const response = await handleRequest(new Request(`https://api.chat.helixcer.com/webhooks/whatsapp/${channelId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature },
+    body: raw
+  }), env);
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.deepEqual(await response.json(), {
+    ok: true, received: 0, echoes: 0, historyImported: 0, contactsSynced: 1, statuses: 0
+  });
+
+  const contact = database.prepare('SELECT display_name FROM contacts WHERE contact_id=?').get(seedContactId);
+  assert.equal(contact.display_name, 'Ananya Sharma');
+  const conversation = database.prepare('SELECT subject FROM conversations WHERE conversation_id=?')
+    .get('conv-phone-only');
+  assert.equal(conversation.subject, 'Ananya Sharma');
+  database.close();
 });
 
 test('Telegram and generic webhooks publish normalized granular message events', async () => {
@@ -1734,6 +1935,11 @@ test('Instagram verification uses /me and exposes sanitized credential errors', 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     providerCalls.push(url);
+    if (url.pathname.endsWith('/subscribed_apps')) {
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
     if (url.pathname !== '/v26.0/me') return new Response('{}', { status: 404 });
     if (url.searchParams.get('fields') !== 'user_id,username') return new Response('{}', { status: 400 });
     const authorization = new Headers(init.headers).get('Authorization') || '';
@@ -1753,8 +1959,12 @@ test('Instagram verification uses /me and exposes sanitized credential errors', 
     assert.equal(verified.status, 200);
     assert.equal(providerCalls[0].origin, 'https://graph.instagram.com');
     assert.equal(providerCalls[0].pathname, '/v26.0/me');
+    assert.ok(providerCalls.some(url => url.pathname === '/v26.0/17841400000000001/subscribed_apps'));
     assert.equal(database.prepare("SELECT json_extract(config_json,'$.verifiedProviderId') AS id FROM channels WHERE channel_id='ig-valid'").get().id,
       '17841400000000001');
+    assert.ok(database.prepare(
+      "SELECT json_extract(config_json,'$.subscribedAppsAt') AS at FROM channels WHERE channel_id='ig-valid'"
+    ).get().at);
 
     const rejected = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels/ig-invalid/verify', {
       method: 'POST', headers: { Authorization: 'Bearer recovery-secret' }
@@ -1855,6 +2065,92 @@ test('Messenger verification uses Page Graph lookup and shared app webhooks rout
       WHERE workspace_id=(SELECT workspace_id FROM channels WHERE channel_id='messenger-page-one')
         AND contact_id=(SELECT contact_id FROM contact_identities WHERE profile_id='100200300400500' LIMIT 1)`).get();
     assert.equal(conversation.subject, 'Asha Rao');
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('Messenger inbound names fall back to message from when User Profile API is denied', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB, {
+    ADMIN_TOKEN: 'recovery-secret', RECOVERY_MODE: 'true',
+    CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2)
+  });
+  const headers = { Authorization: 'Bearer recovery-secret', 'Content-Type': 'application/json' };
+  const appId = '998877665544332';
+  const appSecret = 'fedcba0987654321fedcba0987654321';
+  const verifyToken = 'messenger-profile-fallback-token';
+  const pageId = '209876543210988';
+  const psid = '29819418407663697';
+  const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      channelId: 'messenger-page-fallback', name: 'Messenger Fallback', connectorType: 'facebook_messenger',
+      config: { pageId, appId, pageName: 'Helixcer', apiVersion: 'v26.0' },
+      credentials: { accessToken: 'messenger-page-access-token-fallback', appSecret, verifyToken }
+    })
+  }), env);
+  assert.equal(created.status, 201);
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === `/v26.0/${pageId}` && url.searchParams.get('fields') === 'id,name') {
+      return new Response(JSON.stringify({ id: pageId, name: 'Helixcer' }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (url.pathname === `/v26.0/${pageId}/subscribed_apps`) {
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (url.pathname === `/v26.0/${psid}` && url.searchParams.get('fields') === 'name,first_name,last_name') {
+      return new Response(JSON.stringify({
+        error: { message: 'Unsupported get request. Object with ID does not exist', type: 'GraphMethodException', code: 100 }
+      }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.pathname === '/v26.0/m_mid.kate1' && url.searchParams.get('fields') === 'from') {
+      return new Response(JSON.stringify({
+        from: { id: psid, name: 'Kate', first_name: 'Kate' }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const verified = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels/messenger-page-fallback/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer recovery-secret' }
+    }), env);
+    assert.equal(verified.status, 200);
+
+    const payload = {
+      object: 'page',
+      entry: [{ id: pageId, messaging: [
+        { sender: { id: psid }, recipient: { id: pageId }, timestamp: Date.now(),
+          message: { mid: 'm_mid.kate1', text: 'Hi! My name is Kate' } }
+      ] }]
+    };
+    const raw = JSON.stringify(payload);
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw));
+    const signature = `sha256=${Buffer.from(digest).toString('hex')}`;
+    const delivered = await handleRequest(new Request(`https://api.chat.helixcer.com/webhooks/facebook-messenger-app/${appId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature },
+      body: raw
+    }), env);
+    assert.equal(delivered.status, 200);
+    assert.equal((await delivered.json()).received, 1);
+    const identity = database.prepare(`SELECT display_name FROM contact_identities
+      WHERE profile_id=?`).get(psid);
+    assert.equal(identity.display_name, 'Kate');
+    const contact = database.prepare(`SELECT display_name FROM contacts
+      WHERE contact_id=(SELECT contact_id FROM contact_identities WHERE profile_id=? LIMIT 1)`).get(psid);
+    assert.equal(contact.display_name, 'Kate');
+    const conversation = database.prepare(`SELECT subject FROM conversations
+      WHERE contact_id=(SELECT contact_id FROM contact_identities WHERE profile_id=? LIMIT 1)`).get(psid);
+    assert.equal(conversation.subject, 'Kate');
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
@@ -2003,6 +2299,90 @@ test('shared Instagram app webhook verifies all matches and routes each account 
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature }, body: singlePayload
   }), env);
   assert.equal(ambiguous.status, 409);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('fixed Instagram app webhook uses META_APP_ID path and app verify token', async () => {
+  const { database, DB } = await testDatabase();
+  const appId = '1051245721347219';
+  const appSecret = 'meta-app-secret-value-1234567890ab';
+  const verifyToken = 'helixcer-shared-ig-verify';
+  const env = envFor(DB, {
+    ADMIN_TOKEN: 'recovery-secret', RECOVERY_MODE: 'true',
+    CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2),
+    META_APP_ID: appId,
+    META_APP_SECRET: appSecret,
+    META_WEBHOOK_VERIFY_TOKEN: verifyToken
+  });
+  const headers = { Authorization: 'Bearer recovery-secret', 'Content-Type': 'application/json' };
+  const accountId = '17841400000000099';
+  const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      channelId: 'ig-shared-app',
+      name: 'IG Shared',
+      connectorType: 'instagram',
+      config: { instagramAccountId: accountId, appId, apiVersion: 'v26.0', authMode: 'unified_login' },
+      credentials: { accessToken: 'instagram-access-token-shared', appSecret, verifyToken: 'channel-local-token' }
+    })
+  }), env);
+  assert.equal(created.status, 201);
+
+  const listed = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+    headers: { Authorization: 'Bearer recovery-secret' }
+  }), env);
+  const item = (await listed.json()).items.find(row => row.channelId === 'ig-shared-app');
+  assert.equal(item.setup.callbackPath, '/webhooks/instagram-app');
+
+  const handshake = await handleRequest(new Request(
+    `https://api.chat.helixcer.com/webhooks/instagram-app?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(verifyToken)}&hub.challenge=ig-challenge`
+  ), env);
+  assert.equal(handshake.status, 200);
+  assert.equal(await handshake.text(), 'ig-challenge');
+  assert.ok(database.prepare(
+    `SELECT json_extract(config_json,'$.webhookVerifiedAt') AS at FROM channels WHERE channel_id='ig-shared-app'`
+  ).get().at);
+
+  const tokenResponse = await handleRequest(new Request(
+    'https://api.chat.helixcer.com/api/channels/ig-shared-app/verify-token',
+    { headers: { Authorization: 'Bearer recovery-secret' } }
+  ), env);
+  assert.equal(tokenResponse.status, 200);
+  assert.equal((await tokenResponse.json()).verifyToken, verifyToken);
+
+  const payload = {
+    object: 'instagram',
+    entry: [{
+      id: accountId,
+      messaging: [{
+        sender: { id: '5550099' },
+        recipient: { id: accountId },
+        timestamp: 1761360000000,
+        message: { mid: 'ig-shared-app-message', text: 'Shared path inbound' }
+      }]
+    }]
+  };
+  const raw = JSON.stringify(payload);
+  const hmacKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(raw));
+  const signature = `sha256=${Buffer.from(digest).toString('hex')}`;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 404 });
+  try {
+    const delivered = await handleRequest(new Request('https://api.chat.helixcer.com/webhooks/instagram-app', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature },
+      body: raw
+    }), env);
+    assert.equal(delivered.status, 200);
+    assert.deepEqual(await delivered.json(), { ok: true, received: 1, channels: 1 });
+    assert.equal(database.prepare(
+      "SELECT COUNT(*) AS count FROM messages WHERE provider_message_id='ig-shared-app-message'"
+    ).get().count, 1);
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
@@ -2656,7 +3036,7 @@ test('dashboard WhatsApp replies enforce the 24-hour window while templates and 
       body: statusRaw
     }), env, ctx);
     assert.equal(statusResponse.status, 200);
-    assert.deepEqual(await statusResponse.json(), { ok: true, received: 0, statuses: 1 });
+    assert.deepEqual(await statusResponse.json(), { ok: true, received: 0, echoes: 0, historyImported: 0, contactsSynced: 0, statuses: 1 });
     const afterStatus = database.prepare(
       'SELECT status,payload_json,sender_login,sender_name FROM messages WHERE message_id=?'
     ).get(plainItem.messageId);
@@ -2676,16 +3056,23 @@ test('dashboard WhatsApp replies enforce the 24-hour window while templates and 
       headers: { Authorization: 'Bearer recovery-secret' }
     }), env);
     assert.equal(protectedTemplateMedia.status, 200);
-    assert.match(protectedTemplateMedia.headers.get('Content-Disposition'), /^attachment;/);
+    assert.equal(protectedTemplateMedia.headers.get('Content-Type'), 'application/pdf');
+    assert.match(protectedTemplateMedia.headers.get('Content-Disposition'), /^inline;/);
     assert.equal(await protectedTemplateMedia.text(), 'invoice bytes');
 
     const protectedAttachment = await handleRequest(new Request(`https://api.chat.helixcer.com${documentMessage.attachment.url}`, {
       headers: { Authorization: 'Bearer recovery-secret' }
     }), env);
     assert.equal(protectedAttachment.status, 200);
-    assert.equal(protectedAttachment.headers.get('Content-Type'), 'application/octet-stream');
-    assert.match(protectedAttachment.headers.get('Content-Disposition'), /^attachment;/);
+    assert.equal(protectedAttachment.headers.get('Content-Type'), 'application/pdf');
+    assert.match(protectedAttachment.headers.get('Content-Disposition'), /^inline;/);
     assert.equal(await protectedAttachment.text(), 'invoice bytes');
+
+    const downloadedAttachment = await handleRequest(new Request(`https://api.chat.helixcer.com${documentMessage.attachment.url}?download=1`, {
+      headers: { Authorization: 'Bearer recovery-secret' }
+    }), env);
+    assert.equal(downloadedAttachment.status, 200);
+    assert.match(downloadedAttachment.headers.get('Content-Disposition'), /^attachment;/);
 
     const unsupportedBody = new FormData();
     unsupportedBody.set('file', new Blob(['binary'], { type: 'application/x-msdownload' }), 'unsafe.exe');
@@ -2766,8 +3153,8 @@ test('dashboard WhatsApp replies enforce the 24-hour window while templates and 
     assert.equal(allowedTemplateItem.text, `${'A'.repeat(5000)}`);
     assert.equal(allowedTemplateItem.senderName, 'Emergency recovery');
     assert.equal(allowedTemplateItem.attachment.type, 'image');
-    assert.equal(allowedTemplateItem.attachment.external, true);
-    assert.equal(allowedTemplateItem.attachment.url, 'https://cdn.example.com/banner.jpg');
+    assert.equal(allowedTemplateItem.attachment.external, false);
+    assert.match(allowedTemplateItem.attachment.url, /\/api\/messages\/.+\/attachment$/);
     assert.equal(database.prepare('SELECT message_type FROM messages WHERE message_id=?').get(allowedTemplateItem.messageId).message_type,
       'template');
     await Promise.all(pending.splice(0));
@@ -3936,7 +4323,7 @@ test('flat contact platform IDs create, extend, protect history, and export one 
   const createdBody = await created.json();
   const contactId = createdBody.contactId;
   assert.deepEqual(createdBody.item.platformIds, {
-    whatsapp: '919999911111', telegram: 'tg-flat-1', instagram: '', facebook: '', email: ''
+    whatsapp: '919999911111', telegram: 'tg-flat-1', instagram: '', facebook: '', email: '', google: '', amazon_in_seller: ''
   });
   assert.equal(createdBody.item.identities.length, 2, 'legacy identity views remain available for routing clients');
   assert.equal(database.prepare(`SELECT COUNT(*) AS count FROM contact_platform_ids
@@ -4022,7 +4409,7 @@ test('flat contact platform IDs create, extend, protect history, and export one 
   assert.equal(exported.status, 200);
   assert.match(exported.headers.get('content-type'), /text\/csv/);
   const csv = await exported.text();
-  assert.match(csv, /contact_id,display_name,company,tags,whatsapp_id,telegram_id,instagram_id,facebook_id,email/);
+  assert.match(csv, /contact_id,display_name,company,tags,whatsapp_id,telegram_id,instagram_id,facebook_id,email,google_id,amazon_in_seller_id/);
   assert.match(csv, /Flat Contact,"Example, Inc\.","VIP, Retail",919999911111,tg-flat-1,ig-flat-1,,/);
   assert.equal(csv.split('\r\n').filter(line => line.includes('Flat Contact')).length, 1);
   database.close();
@@ -4339,7 +4726,7 @@ test('agent invitations store channel access and restrict messaging to selected 
 
 test('password hashes verify with PBKDF2 encoding', async () => {
   const encoded = await hashPassword('correct-horse');
-  assert.match(encoded, /^pbkdf2-sha256\$600000\$/);
+  assert.match(encoded, /^pbkdf2-sha256\$100000\$/);
   assert.equal(await verifyPassword('correct-horse', encoded), true);
   assert.equal(await verifyPassword('wrong-horse', encoded), false);
 });

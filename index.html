@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#171827">
   <meta name="description" content="Helixcer Chat — a focused omnichannel inbox for customer conversations.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://api.chat.helixcer.com wss://api.chat.helixcer.com; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://connect.facebook.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://api.chat.helixcer.com wss://api.chat.helixcer.com https://www.facebook.com https://graph.facebook.com https://connect.facebook.net; frame-src 'self' blob: https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com https://m.facebook.com; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <title>Helixcer Chat</title>
   <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261106-role-cards" type="image/png">
@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261106-role-cards">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-template-preview-format">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261106-role-cards" defer></script>
+  <script src="./assets/app.js?v=20261204-template-preview-format" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -84,7 +84,7 @@
       </a>
 
       <nav class="primary-nav" id="primaryNav">
-        <button class="nav-button is-active" type="button" data-route="inbox" aria-current="page">
+        <button class="nav-button is-active" type="button" data-route="inbox" data-permission="chats.view" aria-current="page">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5.2 4v-4.8A2.5 2.5 0 0 1 4 13.5z"/></svg>
           </span>
@@ -103,7 +103,7 @@
           </span>
           <span>Campaign</span>
         </button>
-        <div class="nav-group" id="channelNavGroup" data-permission="channels.manage">
+        <div class="nav-group" id="channelNavGroup">
           <button class="nav-button nav-group-toggle" id="channelNavToggle" type="button" data-action="toggle-channel-nav" aria-expanded="false" aria-controls="channelNavChildren">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8m12.8 0a9 9 0 0 0 0-12.8M8.5 8.5a5 5 0 0 0 0 7m7 0a5 5 0 0 0 0-7"/></svg>
@@ -121,17 +121,27 @@
               <svg class="nav-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
             </button>
             <div class="nav-submenu nav-submenu-nested" id="channelDataNavChildren" hidden>
-              <button class="nav-button nav-subitem" type="button" data-route="whatsapp-templates" data-permission="channels.manage">
+              <button class="nav-button nav-subitem" type="button" data-route="whatsapp-templates" data-permission="channels.templates">
                 <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
                 <span>WhatsApp Templates</span>
               </button>
-              <button class="nav-button nav-subitem" type="button" data-route="import-chat" data-permission="channels.manage">
+              <button class="nav-button nav-subitem" type="button" data-route="whatsapp-payments" data-permission="channels.payments">
+                <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
+                <span>WhatsApp Payment</span>
+              </button>
+              <button class="nav-button nav-subitem" type="button" data-route="import-chat" data-permission="channels.import">
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg></span>
                 <span>Import Chat</span>
               </button>
             </div>
           </div>
         </div>
+        <button class="nav-button" type="button" data-route="integrations" data-permission="integrations.manage">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M8 7h3v3H8zm5 0h3v3h-3zM8 12h3v3H8zm5 0h3v3h-3z"/><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z"/></svg>
+          </span>
+          <span>Integration</span>
+        </button>
         <button class="nav-button" type="button" data-route="developer" data-permission="developer.manage">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="m8 5-6 7 6 7m8-14 6 7-6 7M14 3l-4 18"/></svg>
@@ -150,17 +160,29 @@
           </span>
           <span>Roles</span>
         </button>
-        <button class="nav-button" type="button" data-route="workspace">
+        <button class="nav-button" type="button" data-route="workspace" data-permission="workspace.view">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 11h2v2H9zm4 0h2v2h-2zm-4 5h2v2H9zm4 0h2v2h-2z"/></svg>
           </span>
           <span>Workspace</span>
         </button>
-        <button class="nav-button" type="button" data-route="settings">
+        <button class="nav-button" type="button" data-route="automation" data-permission="automation.manage">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.5"/></svg>
+          </span>
+          <span>Automation</span>
+        </button>
+        <button class="nav-button" type="button" data-route="settings" data-permission="settings.view">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
           </span>
           <span>Settings</span>
+        </button>
+        <button class="nav-button" type="button" data-route="support" data-permission="support.view">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 17.2h.01"/></svg>
+          </span>
+          <span>Support</span>
         </button>
       </nav>
 
@@ -192,6 +214,21 @@
           <button class="icon-button" id="refreshButton" type="button" aria-label="Refresh data">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5M4 18v-5h5M6.1 9a7 7 0 0 1 11.6-2.6L20 9M4 15l2.3 2.6A7 7 0 0 0 18 15"/></svg>
           </button>
+          <div class="notification-bell-wrap">
+            <button class="icon-button notification-bell-button" id="notificationBellButton" type="button" data-action="toggle-notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notificationPanel">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.2 2.2 0 0 0 2.1-1.5H9.9A2.2 2.2 0 0 0 12 22Zm7-5.5V11a7 7 0 1 0-14 0v5.5L3 18v1h18v-1l-2-1.5Z"/></svg>
+              <span class="notification-bell-badge" id="notificationBellBadge" hidden>0</span>
+            </button>
+            <div class="notification-panel" id="notificationPanel" hidden>
+              <div class="notification-panel-head">
+                <strong>Notifications</strong>
+                <button type="button" class="notification-mark-all" data-action="mark-all-notifications-read">Mark all read</button>
+              </div>
+              <div class="notification-panel-list" id="notificationPanelList">
+                <p class="notification-empty" id="notificationEmpty">No notifications yet.</p>
+              </div>
+            </div>
+          </div>
           <div class="user-menu-wrap">
             <button class="user-menu-button" id="userMenuButton" type="button" data-action="toggle-user-menu" aria-label="Open account menu" aria-expanded="false">
               <span class="avatar avatar-button" id="currentUserAvatar"><span id="currentUserInitials">—</span><img id="currentUserAvatarImage" alt="" hidden></span>
@@ -201,7 +238,6 @@
             <div class="user-menu" id="userMenu" hidden>
               <div class="user-menu-identity"><strong id="userMenuName">Account</strong><span id="userMenuEmail">—</span><em id="userMenuRole">Agent</em></div>
               <button type="button" data-action="open-profile">Profile</button>
-              <button type="button" data-action="open-password">Change password</button>
               <button class="logout-button" type="button" data-action="logout">Sign out</button>
             </div>
           </div>
@@ -293,6 +329,7 @@
                       <span class="chat-title" id="chatTitle">Conversation</span>
                       <span class="chat-profile-id" id="chatChannelProfileId" title="" hidden></span>
                     </span>
+                    <span class="chat-company" id="chatCompany" hidden></span>
                     <span class="chat-meta" hidden>
                       <span class="chat-channel-badge" id="chatChannelBadge" hidden><img id="chatProviderLogo" alt="" src="./assets/provider-whatsapp.svg"><span id="chatChannel">Channel</span></span>
                       <span id="chatPresence">Recently active</span>
@@ -300,10 +337,23 @@
                   </span>
                 </button>
                 <div class="chat-actions">
-                  <span class="whatsapp-reply-countdown" id="whatsappReplyCountdown" role="timer" aria-label="WhatsApp reply window remaining" hidden>
-                    <img src="./assets/whatsapp-window-timer.png" alt="" aria-hidden="true">
-                    <span id="whatsappReplyCountdownText"></span>
+                  <label class="sr-only" for="conversationAssignee">Assigned agent</label>
+                  <span class="chat-pill assignee-pill">
+                    <span class="chat-pill-label" id="assigneePillLabel" aria-hidden="true"></span>
+                    <select class="compact-select assignee-select" id="conversationAssignee" aria-label="Assigned agent">
+                      <option value="">Unassigned</option>
+                    </select>
                   </span>
+                  <div class="conversation-status-wrap">
+                    <label class="sr-only" for="conversationStatus">Conversation status</label>
+                    <span class="chat-pill-label" id="statusPillLabel" aria-hidden="true"></span>
+                    <select class="compact-select" id="conversationStatus">
+                      <option value="open">Open</option>
+                      <option value="pending">Pending</option>
+                      <option value="closed">Closed</option>
+                    </select>
+                    <div class="conversation-status-toast" id="conversationStatusToast" role="status" aria-live="polite" hidden></div>
+                  </div>
                   <div class="conversation-menu-wrap" data-permission="chats.delete">
                     <button class="conversation-more-button" id="conversationMenuButton" type="button" data-action="toggle-conversation-menu" aria-label="Conversation options" aria-haspopup="menu" aria-expanded="false" aria-controls="conversationActionMenu">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.5" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="12" cy="17.5" r="1.35"/></svg>
@@ -312,24 +362,14 @@
                       <button type="button" role="menuitem" data-action="delete-conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>Delete conversation</button>
                     </div>
                   </div>
-                  <label class="sr-only" for="conversationAssignee">Assigned agent</label>
-                  <select class="compact-select assignee-select" id="conversationAssignee" aria-label="Assigned agent">
-                    <option value="">Unassigned</option>
-                  </select>
-                  <div class="conversation-status-wrap">
-                    <label class="sr-only" for="conversationStatus">Conversation status</label>
-                    <select class="compact-select" id="conversationStatus">
-                      <option value="open">Open</option>
-                      <option value="pending">Pending</option>
-                      <option value="closed">Closed</option>
-                    </select>
-                    <div class="conversation-status-toast" id="conversationStatusToast" role="status" aria-live="polite" hidden></div>
-                  </div>
                   <button class="icon-button" type="button" data-action="toggle-details" aria-label="View contact details" aria-controls="detailsPanel" aria-expanded="false">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.2v.1"/></svg>
                   </button>
                 </div>
               </header>
+              <div class="reply-window-bar" id="whatsappReplyCountdown" role="timer" aria-label="Reply window remaining" hidden>
+                <span id="whatsappReplyCountdownText"></span>
+              </div>
 
               <div class="message-thread" id="messageThread" aria-live="polite"></div>
               <button class="message-jump-button" id="messageJumpButton" type="button" aria-label="Jump to latest message" hidden>
@@ -352,10 +392,29 @@
                       <button class="composer-icon" id="attachmentButton" type="button" data-action="choose-attachment" aria-label="Attach a file">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20.5 11.5-8.8 8.8a6 6 0 0 1-8.5-8.5l9.5-9.5a4 4 0 0 1 5.7 5.7l-9.6 9.5a2 2 0 1 1-2.8-2.8l8.8-8.8"/></svg>
                       </button>
-                      <button class="composer-icon" type="button" data-action="insert-greeting" aria-label="Insert greeting">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
+                      <div class="composer-emoji-wrap">
+                        <button class="composer-icon" id="emojiPickerButton" type="button" data-action="toggle-emoji-picker" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded="false" aria-controls="emojiPickerPanel" title="Insert emoji">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
+                        </button>
+                        <div class="composer-emoji-picker" id="emojiPickerPanel" role="dialog" aria-label="Choose an emoji" hidden></div>
+                      </div>
+                      <button class="composer-icon template-button" id="templateButton" type="button" data-action="open-template" hidden aria-label="Send template" title="Send template">T</button>
+                      <button class="composer-icon note-button" id="noteButton" type="button" data-action="open-note" aria-label="Add internal note" title="Add internal note">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M15 3v4h4M8 12h8M8 16h6"/></svg>
                       </button>
-                      <button class="template-button" id="templateButton" type="button" data-action="open-template" hidden>Template</button>
+                      <div class="composer-more-wrap">
+                        <button class="composer-icon composer-more-button" id="composerMoreButton" type="button" data-action="toggle-composer-more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="composerMoreMenu" title="More actions">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
+                        </button>
+                        <div class="composer-more-menu" id="composerMoreMenu" role="menu" hidden>
+                          <button class="composer-more-item" id="paymentButton" type="button" role="menuitem" data-action="open-payment" hidden title="Send a WhatsApp payment request">
+                            <span class="composer-more-item-icon payment-icon" aria-hidden="true">
+                              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 8.5h5.2M14.2 8.5 11.4 12H15M9 12h2.4M9 15.5h6"/></svg>
+                            </span>
+                            <span>Payment</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
                     <div class="send-group">
                       <span class="send-hint" id="sendHint">Use Send to send</span>
@@ -409,6 +468,7 @@
         <div class="route-heading contacts-heading">
           <div><h2 id="contactsTitle">Contacts</h2></div>
           <div class="route-heading-actions">
+            <button class="secondary-button" type="button" data-action="merge-contacts" data-permission="contacts.edit" id="contactMergeHeading">Merge Contacts</button>
             <button class="secondary-button" type="button" data-action="export-contacts">Export contacts</button>
             <button class="primary-button" type="button" data-action="new-contact" data-permission="contacts.create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add contact</button>
           </div>
@@ -422,7 +482,7 @@
                   <label class="sr-only" for="contactSearch">Search contacts</label>
                   <input id="contactSearch" type="search" placeholder="Search contacts…">
                 </div>
-                <button class="icon-button select-mode-toggle" id="contactSelectToggle" type="button" data-action="toggle-contact-select" data-permission="contacts.delete" aria-pressed="false" aria-label="Select contacts" title="Select contacts">
+                <button class="icon-button select-mode-toggle" id="contactSelectToggle" type="button" data-action="toggle-contact-select" aria-pressed="false" aria-label="Select contacts" title="Select contacts">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M7.2 8.4 8.5 9.7 10.8 7.4"/>
                     <path d="M12.2 8.6h4.2"/>
@@ -447,7 +507,8 @@
               <label class="bulk-select-all"><input type="checkbox" id="contactSelectAll"><span>Select all</span></label>
               <span class="subtle" id="contactSelectedCount">0 selected</span>
               <div class="bulk-action-buttons">
-                <button class="danger-button compact-button" type="button" data-action="bulk-delete-contacts" id="contactBulkDelete">Delete</button>
+                <button class="secondary-button compact-button" type="button" data-action="bulk-merge-contacts" id="contactBulkMerge" data-permission="contacts.edit">Merge Contacts</button>
+                <button class="danger-button compact-button" type="button" data-action="bulk-delete-contacts" id="contactBulkDelete" data-permission="contacts.delete">Delete</button>
               </div>
             </div>
             <div class="contact-table-wrap" id="contactTableWrap">
@@ -455,7 +516,7 @@
                 <thead>
                   <tr>
                     <th class="contact-select-col" id="contactSelectHeader" hidden><span class="sr-only">Select</span></th>
-                    <th>Contact</th><th>Company</th><th>Platforms</th><th>Tags</th><th>Last active</th><th>Status</th>
+                    <th>Contact</th><th>Company</th><th>Platforms</th><th>Tags</th><th>Last active</th><th>Status</th><th class="contact-message-col"><span class="sr-only">Message</span></th>
                   </tr>
                 </thead>
                 <tbody id="contactTableBody"></tbody>
@@ -802,6 +863,7 @@
               <p class="subtle" id="campaignCreateHelp">Existing chats keep their open or closed status. New upload contacts stay closed in the inbox.</p>
               <div class="campaign-create-action-buttons">
                 <button class="secondary-button" type="button" data-action="campaign-show-history">Discard</button>
+                <button class="secondary-button" type="button" id="campaignSchedule" data-action="campaign-schedule">Schedule</button>
                 <button class="primary-button" id="campaignSubmit" type="submit">Review &amp; send</button>
               </div>
             </div>
@@ -882,11 +944,7 @@
       </section>
 
       <section class="route content-route template-library-route" id="whatsappTemplatesRoute" data-route-panel="whatsapp-templates" aria-labelledby="whatsappTemplatesTitle" hidden>
-        <div class="route-heading">
-          <div><p class="eyebrow">Channel data · WhatsApp</p><h2 id="whatsappTemplatesTitle">WhatsApp Templates</h2><p>Search and preview templates from every connected WhatsApp account.</p></div>
-          <button class="secondary-button" id="refreshWhatsAppTemplates" type="button" data-action="refresh-whatsapp-templates"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5M4 18v-5h5M18.2 9A7 7 0 0 0 6.4 6.4L4 9m16 6-2.4 2.6A7 7 0 0 1 5.8 15"/></svg>Refresh</button>
-        </div>
-
+        <h2 class="sr-only" id="whatsappTemplatesTitle">WhatsApp Templates</h2>
         <section class="surface template-library-surface" aria-label="WhatsApp template library">
           <div class="template-library-toolbar">
             <label class="template-library-search" for="whatsappTemplateSearch">
@@ -928,6 +986,11 @@
                 </div>
               </div>
             </div>
+            <div class="template-library-toolbar-actions">
+              <button class="secondary-button" id="refreshWhatsAppTemplates" type="button" data-action="refresh-whatsapp-templates"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5M4 18v-5h5M18.2 9A7 7 0 0 0 6.4 6.4L4 9m16 6-2.4 2.6A7 7 0 0 1 5.8 15"/></svg>Refresh</button>
+              <button class="secondary-button" id="mapWhatsAppTemplates" type="button" data-action="open-map-whatsapp-templates"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M4 12h16M4 17h10M15 7h5M14 17h6"/></svg>Map Templates</button>
+              <button class="primary-button" type="button" data-action="open-create-whatsapp-template"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create template</button>
+            </div>
           </div>
           <div class="template-library-active-row">
             <div class="template-active-filters" id="whatsappTemplateActiveFilters" aria-label="Active template filters"></div>
@@ -936,6 +999,71 @@
           </div>
           <div class="template-library-notice" id="whatsappTemplateLibraryNotice" role="status" hidden></div>
           <div class="template-library-grid" id="whatsappTemplateGrid" aria-live="polite"></div>
+        </section>
+      </section>
+
+      <section class="route content-route" id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments" aria-labelledby="whatsappPaymentsTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <p class="eyebrow">Channel data</p>
+            <h2 id="whatsappPaymentsTitle">WhatsApp Payment</h2>
+            <p>Configure payment defaults, product or service rows, and a reusable custom message for each WhatsApp channel.</p>
+          </div>
+        </div>
+        <section class="surface whatsapp-payments-surface" aria-labelledby="whatsappPaymentsFormTitle">
+          <div class="surface-toolbar">
+            <div>
+              <strong id="whatsappPaymentsFormTitle">Payment setup</strong>
+              <span class="subtle">Save a default Meta payment configuration, a product or service catalogue, and a message template with contact and payment variables.</span>
+            </div>
+          </div>
+          <form class="whatsapp-payments-form" id="whatsappPaymentsForm" autocomplete="off">
+            <div class="whatsapp-payments-grid">
+              <label class="field-label" for="whatsappPaymentChannelSelect">
+                WhatsApp channel
+                <select class="text-field" id="whatsappPaymentChannelSelect" name="channelId" required>
+                  <option value="">Select a channel…</option>
+                </select>
+              </label>
+              <label class="field-label" for="whatsappPaymentConfigSelect">
+                Default payment configuration
+                <select class="text-field" id="whatsappPaymentConfigSelect" name="defaultConfigurationName" required disabled>
+                  <option value="">Choose a channel first…</option>
+                </select>
+              </label>
+              <label class="field-label" for="whatsappPaymentCurrencySelect">
+                Default currency
+                <select class="text-field" id="whatsappPaymentCurrencySelect" name="currency" required>
+                  <option value="INR">INR · Indian Rupee</option>
+                  <option value="BRL">BRL · Brazilian Real</option>
+                </select>
+              </label>
+              <label class="field-label form-span" for="whatsappPaymentMessageTemplate">
+                Custom message template
+                <textarea class="text-field" id="whatsappPaymentMessageTemplate" name="messageTemplate" rows="4" maxlength="1024" placeholder="Please pay {{payment.total}} for {{payment.item_name}}."></textarea>
+              </label>
+            </div>
+            <div class="template-library-notice" id="whatsappPaymentStatus" role="status">Select a WhatsApp channel to load its payment setup.</div>
+            <div class="whatsapp-payment-variables">
+              <strong>Available variables</strong>
+              <div class="whatsapp-payment-variable-list" id="whatsappPaymentVariableList"></div>
+              <p class="subtle">Contact variables are filled from the current chat. Payment variables come from the selected product or service and the form totals.</p>
+            </div>
+            <div class="whatsapp-payment-products">
+              <div class="surface-toolbar whatsapp-payment-products-head">
+                <div>
+                  <strong>Products or services</strong>
+                  <span class="subtle">Add reusable rows for quick payment requests. One row can be the default.</span>
+                </div>
+                <button class="secondary-button" id="whatsappPaymentAddProduct" type="button">Add product/service</button>
+              </div>
+              <div class="whatsapp-payment-product-list" id="whatsappPaymentProductList"></div>
+            </div>
+            <div class="whatsapp-payment-actions">
+              <button class="secondary-button" id="whatsappPaymentReset" type="button">Reset</button>
+              <button class="primary-button" id="whatsappPaymentSave" type="submit">Save payment setup</button>
+            </div>
+          </form>
         </section>
       </section>
 
@@ -1099,59 +1227,229 @@
           </div>
         </section>
       </section>
+
+      <section class="route content-route" id="automationRoute" data-route-panel="automation" aria-labelledby="automationTitle" hidden>
+        <div class="route-heading">
+          <div><p class="eyebrow">Customer auto replies</p><h2 id="automationTitle">Automation</h2><p>Set greeting and out of office messages that send automatically when customers message you.</p></div>
+        </div>
+        <form class="surface settings-surface automation-surface" id="automationForm" autocomplete="off">
+          <fieldset class="automation-card">
+            <div class="automation-card-head">
+              <div>
+                <legend>Greeting</legend>
+                <p class="subtle">Send a welcome reply when a customer messages after being quiet for a while.</p>
+              </div>
+              <label class="switch-control"><input type="checkbox" id="automationGreetingEnabled" name="greetingEnabled"><span aria-hidden="true"></span><em>Enable</em></label>
+            </div>
+            <label class="field-label" for="automationGreetingMessage">
+              Greeting message
+              <textarea class="text-field workspace-textarea" id="automationGreetingMessage" name="greetingMessage" rows="4" maxlength="4096" placeholder="Hi {{name}}, thanks for messaging us. How can we help?"></textarea>
+              <span class="field-help">Variables: {{name}}, {{first_name}}, {{company}}, {{channel}}</span>
+            </label>
+            <label class="field-label" for="automationGreetingInterval">
+              Send only if the customer’s last message was at least this many hours ago
+              <input class="text-field" id="automationGreetingInterval" name="greetingIntervalHours" type="number" min="0" max="8760" step="0.5" value="24">
+            </label>
+            <div class="automation-channel-access" id="automationGreetingChannelAccess">
+              <div class="invite-channel-access-head">
+                <div>
+                  <strong>Channels</strong>
+                  <span class="subtle">Greeting sends only on the channels you select.</span>
+                </div>
+                <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="greeting" id="automationGreetingSelectAll">Select all</button>
+              </div>
+              <div class="invite-channel-options" id="automationGreetingChannelOptions" role="group" aria-label="Greeting channels"></div>
+              <p class="field-hint" id="automationGreetingChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling greeting.</p>
+            </div>
+          </fieldset>
+
+          <fieldset class="automation-card">
+            <div class="automation-card-head">
+              <div>
+                <legend>Out of office</legend>
+                <p class="subtle">Reply automatically during selected hours. Sends at most once per conversation each day.</p>
+              </div>
+              <label class="switch-control"><input type="checkbox" id="automationOooEnabled" name="oooEnabled"><span aria-hidden="true"></span><em>Enable</em></label>
+            </div>
+            <label class="field-label" for="automationOooMessage">
+              Out of office message
+              <textarea class="text-field workspace-textarea" id="automationOooMessage" name="oooMessage" rows="4" maxlength="4096" placeholder="Hi {{name}}, we are currently away. We will get back to you soon."></textarea>
+              <span class="field-help">Variables: {{name}}, {{first_name}}, {{company}}, {{channel}}</span>
+            </label>
+            <div class="automation-time-grid">
+              <label class="field-label" for="automationOooTimezone">
+                Timezone
+                <select class="text-field" id="automationOooTimezone" name="oooTimezone">
+                  <option value="Asia/Kolkata">Asia/Kolkata</option>
+                  <option value="Asia/Dubai">Asia/Dubai</option>
+                  <option value="Asia/Singapore">Asia/Singapore</option>
+                  <option value="Europe/London">Europe/London</option>
+                  <option value="America/New_York">America/New_York</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </label>
+              <label class="field-label" for="automationOooStart">
+                Active from
+                <input class="text-field" id="automationOooStart" name="oooStartTime" type="time" value="18:00">
+              </label>
+              <label class="field-label" for="automationOooEnd">
+                Active until
+                <input class="text-field" id="automationOooEnd" name="oooEndTime" type="time" value="09:00">
+              </label>
+            </div>
+            <p class="subtle automation-window-help">Overnight windows are supported (for example 18:00 to 09:00).</p>
+            <div class="automation-channel-access" id="automationOooChannelAccess">
+              <div class="invite-channel-access-head">
+                <div>
+                  <strong>Channels</strong>
+                  <span class="subtle">Out of office sends only on the channels you select.</span>
+                </div>
+                <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="ooo" id="automationOooSelectAll">Select all</button>
+              </div>
+              <div class="invite-channel-options" id="automationOooChannelOptions" role="group" aria-label="Out of office channels"></div>
+              <p class="field-hint" id="automationOooChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling out of office.</p>
+            </div>
+          </fieldset>
+
+          <div class="workspace-form-actions automation-actions">
+            <span class="workspace-save-state" id="automationSaveState" role="status" aria-live="polite"></span>
+            <button class="primary-button" id="automationSaveButton" type="submit">Save automation</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="route content-route integration-route" id="integrationsRoute" data-route-panel="integrations" aria-labelledby="integrationsTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <p class="eyebrow">Connect your tools</p>
+            <h2 id="integrationsTitle">Integration</h2>
+            <p>Choose an integration to connect accounts software and other systems to Helixcer Chat.</p>
+          </div>
+        </div>
+        <section class="surface settings-surface integrations-surface" aria-label="Available integrations">
+          <div class="integrations-grid">
+            <button class="integration-card" type="button" data-route="integration/tallyprime" aria-label="Open TallyPrime integration">
+              <span class="integration-card-logo" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261122-integrations-grid" alt=""></span>
+              <span class="integration-card-body">
+                <strong>TallyPrime</strong>
+                <span>Send WhatsApp messages for sales, receipts, and outstanding reminders from Tally.</span>
+              </span>
+            </button>
+          </div>
+        </section>
+      </section>
+
+      <section class="route content-route integration-route" id="integrationTallyPrimeRoute" data-route-panel="integration/tallyprime" aria-labelledby="integrationTallyPrimeTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <button class="integration-back" type="button" data-route="integrations">← All integrations</button>
+            <p class="eyebrow">Integration</p>
+            <h2 id="integrationTallyPrimeTitle">TallyPrime</h2>
+            <p>Connect TallyPrime to Helixcer Chat and send WhatsApp messages for sales, receipts, and outstanding reminders in a few clicks.</p>
+          </div>
+        </div>
+        <section class="surface settings-surface integration-surface" aria-label="TallyPrime integration">
+          <div class="integration-hero">
+            <span class="integration-logo is-tally" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261122-integrations-grid" alt=""></span>
+            <div class="integration-copy">
+              <strong>Helixcer TallyPrime connector</strong>
+              <p>Use the connector inside TallyPrime to send WhatsApp messages for sale vouchers, receipt confirmations, outstanding reminders, and similar day-to-day accounts messages—quickly, without leaving Tally.</p>
+              <ul class="integration-points">
+                <li>Sale and invoice updates to customers on WhatsApp</li>
+                <li>Receipt acknowledgements as payments come in</li>
+                <li>Outstanding / payment reminder nudges</li>
+              </ul>
+            </div>
+          </div>
+          <div class="integration-actions">
+            <a class="primary-button" id="tallyPrimeConnectorDownload" href="https://api.chat.helixcer.com/downloads/integrations/tallyprime/Helixcer-TallyPrime-Connector.zip" rel="noopener noreferrer">Download Helixcer TallyPrime connector</a>
+            <p class="field-help">Installer package served from api.chat.helixcer.com. After download, follow the connector setup in TallyPrime.</p>
+          </div>
+        </section>
+      </section>
+
+      <section class="route content-route" id="supportRoute" data-route-panel="support" aria-labelledby="supportTitle" hidden>
+        <div class="route-heading">
+          <div><p class="eyebrow">We're here to help</p><h2 id="supportTitle">Support</h2><p>Reach the Helixcer team on WhatsApp or email.</p></div>
+        </div>
+        <section class="surface settings-surface support-surface" aria-label="Support contacts">
+          <div class="setting-row support-contact-row">
+            <div class="setting-copy">
+              <span class="setting-icon is-whatsapp" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.7-1.2A9 9 0 1 0 12 3Zm4.8 12.8c-.2.6-1.2 1.1-2 1.2-.5.1-1.2.2-3.5-.7-2.8-1.2-4.6-4.1-4.7-4.3-.2-.2-1.2-1.6-1.2-3s.8-2.1 1.1-2.4c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.4.7c-.1.2-.2.3-.1.5.4.7 1.1 1.5 1.8 2 .8.5 1.4.7 1.6.8.2.1.4.1.5-.1l.8-.9c.2-.2.4-.2.6-.1l1.8.8c.2.1.4.2.4.4 0 .1 0 .6-.2 1.2Z"/></svg></span>
+              <div>
+                <strong>WhatsApp</strong>
+                <span>Chat with support on WhatsApp.</span>
+                <a class="support-contact-link" href="https://wa.me/916282010794" target="_blank" rel="noopener noreferrer">+91 6282010794</a>
+              </div>
+            </div>
+            <a class="secondary-button support-contact-action" href="https://wa.me/916282010794" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
+          </div>
+          <div class="setting-row support-contact-row">
+            <div class="setting-copy">
+              <span class="setting-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg></span>
+              <div>
+                <strong>Email</strong>
+                <span>Send a message anytime.</span>
+                <a class="support-contact-link" href="mailto:info@helixcer.com">info@helixcer.com</a>
+              </div>
+            </div>
+            <a class="secondary-button support-contact-action" href="mailto:info@helixcer.com">Send email</a>
+          </div>
+        </section>
+      </section>
     </main>
   </div>
 
   <div class="mobile-scrim" id="mobileScrim" hidden></div>
 
   <dialog class="modal profile-modal" id="profileDialog" aria-labelledby="profileDialogTitle">
-    <form class="modal-card" id="profileForm" autocomplete="on">
-      <div class="modal-head">
-        <div><p class="eyebrow">Your account</p><h2 id="profileDialogTitle">Edit profile</h2></div>
-        <button class="icon-button" type="button" data-action="close-profile" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-      </div>
-      <div class="form-grid">
-        <label class="field-label form-span"><span>Login ID <span class="field-optional">Read only</span></span><input class="text-field" id="profileEmail" name="email" type="email" readonly aria-readonly="true" autocomplete="username"></label>
-        <label class="field-label form-span">Name<input class="text-field" id="profileDisplayName" name="displayName" required maxlength="120" autocomplete="name" placeholder="Your name"></label>
-        <label class="field-label form-span"><span>Phone number</span>
-          <span class="phone-fields">
-            <input class="text-field phone-country-code" id="profilePhoneCountryCode" name="phoneCountryCode" maxlength="6" inputmode="tel" autocomplete="tel-country-code" placeholder="+91" aria-label="Country code">
-            <input class="text-field phone-local-number" id="profilePhoneNumber" name="phoneNumber" maxlength="24" inputmode="tel" autocomplete="tel-national" placeholder="98765 43210" aria-label="Phone number">
-          </span>
-          <span class="field-help">Include a country code such as +91.</span>
-        </label>
-        <label class="field-label form-span">Address line 1<input class="text-field" id="profileAddressLine1" name="addressLine1" maxlength="180" autocomplete="address-line1" placeholder="Building, street or area"></label>
-        <label class="field-label form-span"><span>Address line 2 <span class="field-optional">Optional</span></span><input class="text-field" id="profileAddressLine2" name="addressLine2" maxlength="180" autocomplete="address-line2" placeholder="Suite, floor or landmark"></label>
-        <label class="field-label">City<input class="text-field" id="profileCity" name="city" maxlength="100" autocomplete="address-level2"></label>
-        <label class="field-label">State / region<input class="text-field" id="profileState" name="state" maxlength="100" autocomplete="address-level1"></label>
-        <label class="field-label">Postal code<input class="text-field" id="profilePostalCode" name="postalCode" maxlength="24" autocomplete="postal-code"></label>
-        <label class="field-label">Country<input class="text-field" id="profileCountry" name="country" maxlength="100" autocomplete="country-name" placeholder="India"></label>
-      </div>
-      <div class="modal-actions">
-        <span class="profile-save-state" id="profileSaveState" role="status" aria-live="polite"></span>
-        <button class="secondary-button" type="button" data-action="close-profile">Cancel</button>
-        <button class="primary-button" id="profileSaveButton" type="submit">Save profile</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog class="modal profile-modal" id="passwordDialog" aria-labelledby="passwordDialogTitle">
-    <form class="modal-card" id="passwordForm" autocomplete="on">
-      <div class="modal-head">
-        <div><p class="eyebrow">Your account</p><h2 id="passwordDialogTitle">Change password</h2></div>
-        <button class="icon-button" type="button" data-action="close-password" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-      </div>
-      <div class="form-grid">
-        <label class="field-label form-span" id="profileCurrentPasswordField"><span>Current password</span><input class="text-field" id="profileCurrentPassword" name="currentPassword" type="password" maxlength="128" autocomplete="current-password"></label>
-        <label class="field-label form-span">New password<input class="text-field" id="profileNewPassword" name="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
-        <label class="field-label form-span">Confirm password<input class="text-field" id="profileNewPasswordConfirm" name="newPasswordConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
-      </div>
-      <div class="modal-actions">
-        <span class="profile-save-state" id="passwordSaveState" role="status" aria-live="polite"></span>
-        <button class="secondary-button" type="button" data-action="close-password">Cancel</button>
-        <button class="primary-button" id="passwordSaveButton" type="submit">Save password</button>
-      </div>
-    </form>
+    <div class="modal-card profile-modal-card">
+      <form id="profileForm" autocomplete="on">
+        <div class="modal-head">
+          <div><p class="eyebrow">Your account</p><h2 id="profileDialogTitle">Edit profile</h2></div>
+          <button class="icon-button" type="button" data-action="close-profile" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="form-grid">
+          <label class="field-label form-span"><span>Login ID <span class="field-optional">Read only</span></span><input class="text-field" id="profileEmail" name="email" type="email" readonly aria-readonly="true" autocomplete="username"></label>
+          <label class="field-label form-span">Name<input class="text-field" id="profileDisplayName" name="displayName" required maxlength="120" autocomplete="name" placeholder="Your name"></label>
+          <label class="field-label form-span"><span>Phone number</span>
+            <span class="phone-fields">
+              <input class="text-field phone-country-code" id="profilePhoneCountryCode" name="phoneCountryCode" maxlength="6" inputmode="tel" autocomplete="tel-country-code" placeholder="+91" aria-label="Country code">
+              <input class="text-field phone-local-number" id="profilePhoneNumber" name="phoneNumber" maxlength="24" inputmode="tel" autocomplete="tel-national" placeholder="98765 43210" aria-label="Phone number">
+            </span>
+            <span class="field-help">Include a country code such as +91.</span>
+          </label>
+          <label class="field-label form-span">Address line 1<input class="text-field" id="profileAddressLine1" name="addressLine1" maxlength="180" autocomplete="address-line1" placeholder="Building, street or area"></label>
+          <label class="field-label form-span"><span>Address line 2 <span class="field-optional">Optional</span></span><input class="text-field" id="profileAddressLine2" name="addressLine2" maxlength="180" autocomplete="address-line2" placeholder="Suite, floor or landmark"></label>
+          <label class="field-label">City<input class="text-field" id="profileCity" name="city" maxlength="100" autocomplete="address-level2"></label>
+          <label class="field-label">State / region<input class="text-field" id="profileState" name="state" maxlength="100" autocomplete="address-level1"></label>
+          <label class="field-label">Postal code<input class="text-field" id="profilePostalCode" name="postalCode" maxlength="24" autocomplete="postal-code"></label>
+          <label class="field-label">Country<input class="text-field" id="profileCountry" name="country" maxlength="100" autocomplete="country-name" placeholder="India"></label>
+        </div>
+        <div class="modal-actions profile-details-actions">
+          <span class="profile-save-state" id="profileSaveState" role="status" aria-live="polite"></span>
+          <button class="secondary-button" type="button" data-action="close-profile">Cancel</button>
+          <button class="primary-button" id="profileSaveButton" type="submit">Save profile</button>
+        </div>
+      </form>
+      <section class="profile-password-section" aria-labelledby="passwordSectionTitle">
+        <form id="passwordForm" autocomplete="on">
+          <div class="profile-password-head">
+            <h3 id="passwordSectionTitle">Change password</h3>
+            <p class="field-help" id="passwordSectionHelp">Update the password used for email sign-in.</p>
+          </div>
+          <div class="form-grid">
+            <label class="field-label form-span" id="profileCurrentPasswordField"><span>Current password</span><input class="text-field" id="profileCurrentPassword" name="currentPassword" type="password" maxlength="128" autocomplete="current-password"></label>
+            <label class="field-label form-span">New password<input class="text-field" id="profileNewPassword" name="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+            <label class="field-label form-span">Confirm password<input class="text-field" id="profileNewPasswordConfirm" name="newPasswordConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+          </div>
+          <div class="modal-actions profile-password-actions">
+            <span class="profile-save-state" id="passwordSaveState" role="status" aria-live="polite"></span>
+            <button class="primary-button" id="passwordSaveButton" type="submit">Save password</button>
+          </div>
+        </form>
+      </section>
+    </div>
   </dialog>
 
   <dialog class="modal" id="createRoleDialog" aria-labelledby="createRoleTitle">
@@ -1249,17 +1547,48 @@
       <input type="hidden" name="channelId" id="channelIdInput">
       <input type="hidden" name="metaVerifyToken" id="channelMetaVerifyToken">
       <div class="form-grid channel-form-grid">
-        <label class="field-label">Provider<select class="text-field" name="connectorType" id="channelProvider" required><option value="whatsapp_cloud">WhatsApp Cloud</option><option value="telegram">Telegram Bot</option><option value="instagram">Instagram</option><option value="facebook_messenger">Facebook Messenger</option><option value="google_reviews">Google Reviews</option></select></label>
-        <label class="field-label">Connection name<input class="text-field" name="name" id="channelNameInput" required maxlength="80" placeholder="Sales WhatsApp"></label>
+        <div class="field-label">Provider
+          <div class="channel-provider-picker">
+            <select class="text-field channel-provider-native" name="connectorType" id="channelProvider" required><option value="" selected>Select a provider</option><option value="whatsapp_cloud">WhatsApp Cloud</option><option value="telegram">Telegram Bot</option><option value="instagram">Instagram</option><option value="facebook_messenger">Facebook Messenger</option><option value="google_reviews">Google Reviews</option><option value="amazon_in_seller">Amazon India Seller</option></select>
+            <button class="text-field channel-provider-trigger" id="channelProviderTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="channelProviderMenu">
+              <span class="channel-provider-trigger-logo" id="channelProviderLogo"></span>
+              <span class="channel-provider-trigger-label" id="channelProviderLabel">Select a provider</span>
+            </button>
+            <div class="channel-provider-menu" id="channelProviderMenu" role="listbox" hidden></div>
+          </div>
+        </div>
+        <label class="field-label">Connection name<input class="text-field" name="name" id="channelNameInput" required maxlength="80" placeholder="e.g. Sales WhatsApp"></label>
       </div>
 
-      <section class="provider-fields" data-provider-fields="whatsapp_cloud">
-        <div class="provider-form-head"><img class="provider-mark whatsapp" src="./assets/provider-whatsapp.svg" alt=""><div><strong>WhatsApp Cloud API</strong><span>Use the values shown in Meta's WhatsApp API setup.</span></div></div>
-        <div class="form-grid channel-form-grid">
-          <label class="field-label">WhatsApp Business Account ID <span class="field-hint">Messaging account ID in Meta</span><input class="text-field" name="wabaId" inputmode="numeric" maxlength="40" placeholder="123456789012345" required></label>
-          <label class="field-label">Phone Number ID <span class="field-hint">Shown directly below the selected From number</span><input class="text-field" name="phoneNumberId" inputmode="numeric" maxlength="40" placeholder="123456789012345" required></label>
-          <label class="field-label form-span">Access token<input class="text-field secret-field" name="whatsappAccessToken" type="password" maxlength="4096" spellcheck="false" placeholder="Paste a Meta access token" required><span class="field-help secret-help">Paste only the token value from WhatsApp → API setup—without quotes, labels, or JSON. The temporary token is fine for testing; replace it with a permanent System User token later. A green masked value means it is saved securely; focus the field only to replace it.</span></label>
-          <label class="field-label form-span">Meta App Secret<input class="text-field secret-field" name="whatsappAppSecret" type="password" maxlength="512" spellcheck="false" placeholder="Paste the App Secret" required><span class="field-help">Use App settings → Basic → App secret for this same Meta app—not the Client Token. A green masked value means it is saved securely.</span></label>
+      <section class="provider-fields" data-provider-fields="whatsapp_cloud" hidden>
+        <div class="provider-form-head"><img class="provider-mark whatsapp" src="./assets/provider-whatsapp.svg" alt=""><div><strong>WhatsApp Cloud API</strong><span>Choose how you want to connect this WhatsApp account.</span></div></div>
+        <div class="provider-setup-chooser" id="whatsappSetupChooser" role="group" aria-label="WhatsApp setup method">
+          <button class="secondary-button provider-setup-option" type="button" id="whatsappSetupManual" data-action="provider-setup-manual" data-provider="whatsapp_cloud" aria-pressed="false">Manual Setup</button>
+          <button class="facebook-login-button provider-setup-option" type="button" id="whatsappSetupFacebook" data-action="provider-setup-login" data-provider="whatsapp_cloud" disabled aria-disabled="true" aria-label="Login with Facebook">
+            <span class="facebook-login-button-spinner" aria-hidden="true"></span>
+            <span class="facebook-login-button-label">Login with Facebook</span>
+          </button>
+        </div>
+        <p class="field-help" id="whatsappEmbeddedSignupHelp" hidden>Opens Meta WhatsApp Embedded Signup. Helixcer stores the business token and wires this channel webhook automatically.</p>
+        <div class="provider-connected-summary" id="whatsappEmbeddedDetails" hidden>
+          <p class="provider-connected-eyebrow" id="whatsappEmbeddedEyebrow">Connected with Login with Facebook</p>
+          <dl class="provider-connected-grid">
+            <div class="form-span"><dt>Connection type</dt><dd id="whatsappEmbeddedConnectionType">—</dd></div>
+            <div><dt>Verified name</dt><dd id="whatsappEmbeddedVerifiedName">—</dd></div>
+            <div><dt>Phone number</dt><dd id="whatsappEmbeddedPhoneNumber">—</dd></div>
+            <div><dt>WhatsApp Business Account ID</dt><dd id="whatsappEmbeddedWabaId">—</dd></div>
+            <div><dt>Phone Number ID</dt><dd id="whatsappEmbeddedPhoneNumberId">—</dd></div>
+            <div class="form-span"><dt>Business portfolio ID</dt><dd id="whatsappEmbeddedBusinessId">—</dd></div>
+          </dl>
+          <p class="field-help">Access token and App Secret stay encrypted in Helixcer. Use Login with Facebook again only to re-link this account.</p>
+        </div>
+        <div class="provider-manual-fields" id="whatsappManualFields" hidden>
+          <div class="form-grid channel-form-grid">
+            <label class="field-label">WhatsApp Business Account ID <span class="field-hint">Messaging account ID in Meta</span><input class="text-field" name="wabaId" inputmode="numeric" maxlength="40" placeholder="123456789012345" required></label>
+            <label class="field-label">Phone Number ID <span class="field-hint">Shown directly below the selected From number</span><input class="text-field" name="phoneNumberId" inputmode="numeric" maxlength="40" placeholder="123456789012345" required></label>
+            <label class="field-label form-span">Access token<input class="text-field secret-field" name="whatsappAccessToken" type="password" maxlength="4096" spellcheck="false" placeholder="Paste a Meta access token" required><span class="field-help secret-help">Paste only the token value from WhatsApp → API setup—without quotes, labels, or JSON. The temporary token is fine for testing; replace it with a permanent System User token later. A green masked value means it is saved securely; focus the field only to replace it.</span></label>
+            <label class="field-label form-span">Meta App Secret<input class="text-field secret-field" name="whatsappAppSecret" type="password" maxlength="512" spellcheck="false" placeholder="Paste the App Secret" required><span class="field-help">Use App settings → Basic → App secret for this same Meta app—not the Client Token. A green masked value means it is saved securely.</span></label>
+          </div>
         </div>
       </section>
 
@@ -1272,34 +1601,85 @@
       </section>
 
       <section class="provider-fields" data-provider-fields="instagram" hidden>
-        <div class="provider-form-head"><img class="provider-mark instagram" src="./assets/provider-instagram.svg" alt=""><div><strong>Instagram Messaging</strong><span>Connect an Instagram Business or Creator account through its Meta app.</span></div></div>
-        <div class="form-grid channel-form-grid">
-          <label class="field-label">Instagram account ID<input class="text-field" name="instagramAccountId" inputmode="numeric" maxlength="40" placeholder="17841400000000000" required></label>
-          <label class="field-label"><span>Meta App ID <span class="optional-label">Optional</span></span><input class="text-field" name="instagramAppId" inputmode="numeric" maxlength="40" placeholder="Your Meta app ID"></label>
-          <label class="field-label form-span"><span>Instagram username <span class="optional-label">Optional</span></span><input class="text-field" name="instagramUsername" maxlength="60" autocomplete="off" placeholder="your_business"></label>
-          <label class="field-label form-span">Instagram User access token<input class="text-field secret-field" name="instagramAccessToken" type="password" maxlength="4096" spellcheck="false" placeholder="Paste a long-lived Instagram User access token" required><span class="field-help secret-help">A green masked value means the token is saved securely; focus the field only to replace it.</span></label>
-          <label class="field-label form-span">Meta App Secret<input class="text-field secret-field" name="instagramAppSecret" type="password" maxlength="512" spellcheck="false" placeholder="Paste the App Secret" required><span class="field-help">A green masked value means it is saved securely; focus the field only to replace it.</span></label>
+        <div class="provider-form-head"><img class="provider-mark instagram" src="./assets/provider-instagram.svg" alt=""><div><strong>Instagram Messaging</strong><span>Choose how you want to connect this Instagram account.</span></div></div>
+        <div class="provider-setup-chooser" id="instagramSetupChooser" role="group" aria-label="Instagram setup method">
+          <button class="secondary-button provider-setup-option" type="button" id="instagramSetupManual" data-action="provider-setup-manual" data-provider="instagram" aria-pressed="false">Manual Setup</button>
+          <button class="instagram-login-button provider-setup-option" type="button" id="instagramSetupLogin" data-action="provider-setup-login" data-provider="instagram" disabled aria-disabled="true" title="Login with Instagram is not configured yet">Login with Instagram</button>
+        </div>
+        <p class="field-help provider-setup-help" id="instagramLoginHelp" hidden>Opens Meta Login with Instagram. Helixcer stores the business token and links the shared Instagram professional account.</p>
+        <div class="provider-connected-summary" id="instagramLoginDetails" hidden>
+          <p class="provider-connected-eyebrow" id="instagramLoginEyebrow">Connected with Login with Instagram</p>
+          <dl class="provider-connected-grid">
+            <div><dt>Instagram username</dt><dd id="instagramLoginUsername">—</dd></div>
+            <div><dt>Display name</dt><dd id="instagramLoginDisplayName">—</dd></div>
+            <div class="form-span"><dt>Instagram account ID</dt><dd id="instagramLoginAccountId">—</dd></div>
+          </dl>
+          <p class="field-help">Access token and App Secret stay encrypted in Helixcer. Use Re-connect only to re-link this Instagram account.</p>
+        </div>
+        <div class="provider-manual-fields" id="instagramManualFields" hidden>
+          <div class="form-grid channel-form-grid">
+            <label class="field-label">Instagram account ID<input class="text-field" name="instagramAccountId" inputmode="numeric" maxlength="40" placeholder="17841400000000000" required></label>
+            <label class="field-label"><span>Meta App ID <span class="optional-label">Optional</span></span><input class="text-field" name="instagramAppId" inputmode="numeric" maxlength="40" placeholder="Your Meta app ID"></label>
+            <label class="field-label form-span"><span>Instagram username <span class="optional-label">Optional</span></span><input class="text-field" name="instagramUsername" maxlength="60" autocomplete="off" placeholder="your_business"></label>
+            <label class="field-label form-span">Instagram User access token<input class="text-field secret-field" name="instagramAccessToken" type="password" maxlength="4096" spellcheck="false" placeholder="Paste a long-lived Instagram User access token" required><span class="field-help secret-help">A green masked value means the token is saved securely; focus the field only to replace it.</span></label>
+            <label class="field-label form-span">Meta App Secret<input class="text-field secret-field" name="instagramAppSecret" type="password" maxlength="512" spellcheck="false" placeholder="Paste the App Secret" required><span class="field-help">A green masked value means it is saved securely; focus the field only to replace it.</span></label>
+          </div>
         </div>
       </section>
 
       <section class="provider-fields" data-provider-fields="facebook_messenger" hidden>
-        <div class="provider-form-head"><img class="provider-mark facebook" src="./assets/provider-facebook.svg" alt=""><div><strong>Facebook Messenger</strong><span>Connect a Facebook Page through its Meta app with the Messenger product.</span></div></div>
-        <div class="form-grid channel-form-grid">
-          <label class="field-label">Facebook Page ID<input class="text-field" name="messengerPageId" inputmode="numeric" maxlength="40" placeholder="123456789012345" required></label>
-          <label class="field-label"><span>Meta App ID <span class="optional-label">Optional</span></span><input class="text-field" name="messengerAppId" inputmode="numeric" maxlength="40" placeholder="Your Meta app ID"></label>
-          <label class="field-label form-span"><span>Page name <span class="optional-label">Optional</span></span><input class="text-field" name="messengerPageName" maxlength="100" autocomplete="off" placeholder="Your Page name"></label>
-          <label class="field-label form-span">Page access token<input class="text-field secret-field" name="messengerAccessToken" type="password" maxlength="4096" spellcheck="false" placeholder="Paste a Page access token" required><span class="field-help secret-help">Use a Page token with pages_messaging. A green masked value means it is saved securely; focus the field only to replace it.</span></label>
-          <label class="field-label form-span">Meta App Secret<input class="text-field secret-field" name="messengerAppSecret" type="password" maxlength="512" spellcheck="false" placeholder="Paste the App Secret" required><span class="field-help">Use App settings → Basic → App secret for this same Meta app. A green masked value means it is saved securely.</span></label>
+        <div class="provider-form-head"><img class="provider-mark facebook" src="./assets/provider-facebook.svg" alt=""><div><strong>Facebook Messenger</strong><span>Choose how you want to connect this Facebook Page.</span></div></div>
+        <div class="provider-setup-chooser" id="messengerSetupChooser" role="group" aria-label="Messenger setup method">
+          <button class="secondary-button provider-setup-option" type="button" id="messengerSetupManual" data-action="provider-setup-manual" data-provider="facebook_messenger" aria-pressed="false">Manual Setup</button>
+          <button class="facebook-login-button provider-setup-option" type="button" id="messengerSetupFacebook" data-action="provider-setup-login" data-provider="facebook_messenger" disabled aria-disabled="true" title="Login with Facebook is not configured yet" aria-label="Continue with Facebook">
+            <span class="facebook-login-button-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M22.675 0H1.325C.593 0 0 .593 0 1.325v21.351C0 23.407.593 24 1.325 24H12.82v-9.294H9.692v-3.622h3.128V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116C23.407 24 24 23.407 24 22.676V1.325C24 .593 23.407 0 22.675 0z"/></svg>
+            </span>
+            <span class="facebook-login-button-label">Continue with Facebook</span>
+          </button>
+        </div>
+        <p class="field-help provider-setup-help" id="messengerLoginHelp" hidden>Opens Facebook Login for Business. Helixcer stores the Page access token and links the shared Facebook Page for Messenger.</p>
+        <div class="provider-connected-summary" id="messengerLoginDetails" hidden>
+          <p class="provider-connected-eyebrow">Connected with Login with Facebook</p>
+          <dl class="provider-connected-grid">
+            <div class="form-span"><dt>Page name</dt><dd id="messengerLoginPageName">—</dd></div>
+            <div class="form-span"><dt>Facebook Page ID</dt><dd id="messengerLoginPageId">—</dd></div>
+          </dl>
+          <p class="field-help">Page access token and App Secret stay encrypted in Helixcer. Use Re-connect only to re-link this Facebook Page.</p>
+        </div>
+        <div class="provider-manual-fields" id="messengerManualFields" hidden>
+          <div class="form-grid channel-form-grid">
+            <label class="field-label">Facebook Page ID<input class="text-field" name="messengerPageId" inputmode="numeric" maxlength="40" placeholder="123456789012345" required></label>
+            <label class="field-label"><span>Meta App ID <span class="optional-label">Optional</span></span><input class="text-field" name="messengerAppId" inputmode="numeric" maxlength="40" placeholder="Your Meta app ID"></label>
+            <label class="field-label form-span"><span>Page name <span class="optional-label">Optional</span></span><input class="text-field" name="messengerPageName" maxlength="100" autocomplete="off" placeholder="Your Page name"></label>
+            <label class="field-label form-span">Page access token<input class="text-field secret-field" name="messengerAccessToken" type="password" maxlength="4096" spellcheck="false" placeholder="Paste a Page access token" required><span class="field-help secret-help">Use a Page token with pages_messaging. A green masked value means it is saved securely; focus the field only to replace it.</span></label>
+            <label class="field-label form-span">Meta App Secret<input class="text-field secret-field" name="messengerAppSecret" type="password" maxlength="512" spellcheck="false" placeholder="Paste the App Secret" required><span class="field-help">Use App settings → Basic → App secret for this same Meta app. A green masked value means it is saved securely.</span></label>
+          </div>
         </div>
       </section>
 
       <section class="provider-fields" data-provider-fields="google_reviews" hidden>
         <div class="provider-form-head"><img class="provider-mark google" src="./assets/provider-google.svg" alt=""><div><strong>Google Reviews</strong><span>Connect a Google Business Profile location with Google sign-in. No API keys or tokens to paste.</span></div></div>
+        <div class="provider-connected-summary" id="googleReviewsDetails" hidden>
+          <p class="provider-connected-eyebrow">Connected with Google</p>
+          <dl class="provider-connected-grid">
+            <div class="form-span"><dt>Business location</dt><dd id="googleReviewsConnectedLocationName">—</dd></div>
+            <div><dt>Location ID</dt><dd id="googleReviewsConnectedLocationId">—</dd></div>
+            <div><dt>Account</dt><dd id="googleReviewsConnectedAccountName">—</dd></div>
+            <div class="form-span"><dt>Account ID</dt><dd id="googleReviewsConnectedAccountId">—</dd></div>
+          </dl>
+          <p class="field-help">OAuth tokens stay encrypted in Helixcer. Use Reconnect only to re-authorize this location.</p>
+        </div>
         <div class="google-oauth-connect" id="googleReviewsConnectPanel">
           <p class="field-help">Your client signs in with Google, chooses the business location, and Helixcer stores the connection securely.</p>
           <button class="primary-button" type="button" id="googleReviewsConnectButton" data-action="connect-google-reviews">Connect with Google</button>
-          <p class="field-help" id="googleReviewsConnectedNote" hidden>This location is already linked. Connect with Google again only when you need to re-authorize the same location.</p>
+          <p class="field-help" id="googleReviewsConnectedNote" hidden>This location is already linked. Use Reconnect only when you need to re-authorize the same location.</p>
         </div>
+      </section>
+
+      <section class="provider-fields" data-provider-fields="amazon_in_seller" hidden>
+        <div class="provider-form-head"><img class="provider-mark amazon" src="./assets/provider-amazon.png" alt=""><div><strong>Amazon India Seller</strong><span>No API keys. Helixcer creates a channel mailbox for Amazon.in Buyer-Seller Messaging.</span></div></div>
+        <p class="field-help">After you save, copy the generated email and add it in Amazon.in Seller Central → Settings → Notification Preferences → Buyer Messages (and Messaging Permissions for sending).</p>
       </section>
 
       <label class="channel-enabled"><input type="checkbox" name="enabled" id="channelEnabledInput" checked><span><strong>Connection enabled</strong><small>Disabled channels keep their history but stop sending and receiving.</small></span></label>
@@ -1324,6 +1704,53 @@
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="close-google-reviews-location">Cancel</button>
         <button class="primary-button" id="googleReviewsLocationSubmit" type="submit" disabled>Connect location</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal viewport-fit-modal" id="whatsappProfileDialog" aria-labelledby="whatsappProfileDialogTitle">
+    <form class="modal-card whatsapp-profile-card" id="whatsappProfileForm" autocomplete="off">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">WhatsApp</p>
+          <h2 id="whatsappProfileDialogTitle">Business profile</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-whatsapp-profile" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy" id="whatsappProfileDialogCopy">Update the public WhatsApp business profile on Meta. All fields are optional.</p>
+      <input type="hidden" name="channelId" id="whatsappProfileChannelId">
+      <div class="whatsapp-profile-loading" id="whatsappProfileLoading" hidden>
+        <span class="auth-spinner" aria-hidden="true"></span>
+        <span>Loading profile from Meta…</span>
+      </div>
+      <div class="whatsapp-profile-fields" id="whatsappProfileFields">
+      <div class="whatsapp-profile-picture-row">
+        <div class="whatsapp-profile-picture-preview" id="whatsappProfilePicturePreview" aria-hidden="true"></div>
+        <label class="field-label whatsapp-profile-picture-field">Profile picture
+          <input class="text-field" type="file" name="picture" id="whatsappProfilePictureInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+          <span class="field-help">JPEG or PNG, up to 5 MB. Leave empty to keep the current photo.</span>
+        </label>
+      </div>
+      <label class="field-label">Category
+        <select class="text-field" name="vertical" id="whatsappProfileVertical"></select>
+      </label>
+      <label class="field-label">Description
+        <textarea class="text-field" name="description" id="whatsappProfileDescription" rows="3" maxlength="512" placeholder="Short description of your business"></textarea>
+      </label>
+      <label class="field-label">Address
+        <textarea class="text-field" name="address" id="whatsappProfileAddress" rows="2" maxlength="256" placeholder="Business address"></textarea>
+      </label>
+      <label class="field-label">Email
+        <input class="text-field" type="email" name="email" id="whatsappProfileEmail" maxlength="128" placeholder="hello@example.com" autocomplete="off">
+      </label>
+      <label class="field-label">Website
+        <input class="text-field" type="url" name="website" id="whatsappProfileWebsite" maxlength="256" placeholder="https://example.com" autocomplete="off">
+      </label>
+      <p class="field-help" id="whatsappProfileStatus" aria-live="polite"></p>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-whatsapp-profile">Cancel</button>
+        <button class="primary-button" id="whatsappProfileSubmit" type="submit">Save to Meta</button>
       </div>
     </form>
   </dialog>
@@ -1371,6 +1798,47 @@
     </form>
   </dialog>
 
+  <dialog class="modal note-modal" id="noteDialog" aria-labelledby="noteDialogTitle">
+    <form class="modal-card note-card" id="noteForm">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Internal only</p>
+          <h2 id="noteDialogTitle">Add note</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-note" aria-label="Close note dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="modal-copy">Notes stay in Helixcer for your team. Customers never see them.</p>
+      <label class="field-label" for="noteInput">
+        Note
+        <textarea class="text-field workspace-textarea" id="noteInput" name="text" rows="5" maxlength="4000" required placeholder="Add context for your teammates…"></textarea>
+      </label>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-note">Cancel</button>
+        <button class="primary-button" id="noteSubmit" type="submit">Save note</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal confirmation-modal" id="campaignScheduleDialog" aria-labelledby="campaignScheduleTitle" aria-describedby="campaignScheduleMessage">
+    <form class="modal-card confirmation-card" id="campaignScheduleForm">
+      <div class="confirmation-symbol is-schedule" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3v2M17 3v2M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm6 6v4l2.5 1.5"/></svg></div>
+      <p class="eyebrow">Schedule campaign</p>
+      <h2 id="campaignScheduleTitle">Pick a send time</h2>
+      <p class="modal-copy" id="campaignScheduleMessage">Choose when this campaign should start sending.</p>
+      <label class="field-label" for="campaignScheduleAt">
+        Date and time
+        <input class="text-field" id="campaignScheduleAt" name="scheduledAt" type="datetime-local" required>
+      </label>
+      <p class="confirmation-note is-info" id="campaignScheduleNote" hidden></p>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-campaign-schedule">Cancel</button>
+        <button class="primary-button" id="campaignScheduleSubmit" type="submit">Schedule campaign</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="modal contact-modal" id="contactDialog" aria-labelledby="contactDialogTitle">
     <form class="modal-card" id="contactForm">
       <div class="modal-head">
@@ -1406,7 +1874,240 @@
     </form>
   </dialog>
 
-  <dialog class="modal" id="templateDialog" aria-labelledby="templateDialogTitle">
+  <dialog class="modal create-template-modal" id="createWhatsAppTemplateDialog" aria-labelledby="createWhatsAppTemplateTitle">
+    <form class="modal-card create-template-card" id="createWhatsAppTemplateForm" autocomplete="off">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow" id="createWhatsAppTemplateEyebrow">WhatsApp template</p>
+          <h2 id="createWhatsAppTemplateTitle">Create a template</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-create-whatsapp-template" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="create-template-layout">
+        <div class="create-template-fields">
+          <div class="form-grid">
+            <label class="field-label form-span">WhatsApp channel
+              <select class="text-field" name="channelId" id="createTemplateChannel" required></select>
+            </label>
+            <label class="field-label">Template name<input class="text-field" name="name" id="createTemplateName" required maxlength="512" pattern="[a-z0-9_]+" placeholder="order_confirmation"><span class="field-hint">Lowercase letters, numbers, and underscores only.</span></label>
+            <label class="field-label">Language
+              <select class="text-field" name="language" id="createTemplateLanguage" required></select>
+            </label>
+            <label class="field-label">Category
+              <select class="text-field" name="category" id="createTemplateCategory" required>
+                <option value="UTILITY">Utility</option>
+                <option value="MARKETING">Marketing</option>
+              </select>
+            </label>
+            <label class="field-label">Variable format
+              <select class="text-field" name="parameterFormat" id="createTemplateParameterFormat">
+                <option value="positional">Numbered · {{1}}, {{2}}</option>
+                <option value="named">Named · {{customer_name}}</option>
+              </select>
+            </label>
+          </div>
+
+          <fieldset class="create-template-section">
+            <legend>Header <span class="optional-label">optional</span></legend>
+            <div class="form-grid">
+              <label class="field-label">Type
+                <select class="text-field" name="headerFormat" id="createTemplateHeaderFormat">
+                  <option value="NONE">None</option>
+                  <option value="TEXT">Text</option>
+                  <option value="IMAGE">Image</option>
+                  <option value="VIDEO">Video</option>
+                  <option value="DOCUMENT">Document</option>
+                </select>
+              </label>
+              <div class="field-label form-span" id="createTemplateHeaderTextWrap" hidden>Header text
+                <input class="text-field" name="headerText" id="createTemplateHeaderText" maxlength="60" placeholder="Order update for {{1}}">
+                <span class="create-template-body-hint-row">
+                  <span class="field-hint">One variable, such as {{1}}.</span>
+                  <button class="secondary-button compact-button create-template-add-variable" type="button" data-action="add-create-template-header-variable" data-keep-template-selection title="Insert one variable at the cursor">+ Variable</button>
+                </span>
+              </div>
+              <label class="field-label form-span" id="createTemplateHeaderMediaWrap" hidden>Sample media
+                <input class="text-field" type="file" name="headerMedia" id="createTemplateHeaderMedia" accept="">
+                <span class="field-hint" id="createTemplateHeaderMediaHint">Meta reviews this sample with the template. Actual media is chosen when you send.</span>
+              </label>
+              <div class="form-span create-template-examples" id="createTemplateHeaderExamples" hidden></div>
+            </div>
+          </fieldset>
+
+          <fieldset class="create-template-section">
+            <legend>Body</legend>
+            <div class="field-label">Message text
+              <textarea class="text-field workspace-textarea" name="bodyText" id="createTemplateBodyText" required rows="3" maxlength="1024" placeholder="Hi {{1}}, your order {{2}} is confirmed."></textarea>
+              <span class="create-template-body-hint-row">
+                <span class="field-hint" id="createTemplateBodyHint">Use numbered variables such as {{1}} and {{2}}. Sample values are required for every variable.</span>
+                <span class="create-template-format-actions">
+                  <button class="create-template-format-button" type="button" data-action="format-create-template-body" data-format="bold" data-keep-template-selection title="Bold. WhatsApp shows *text* in bold">B</button>
+                  <button class="create-template-format-button is-italic" type="button" data-action="format-create-template-body" data-format="italic" data-keep-template-selection title="Italic. WhatsApp shows _text_ in italic">I</button>
+                  <button class="secondary-button compact-button create-template-add-variable" type="button" data-action="add-create-template-body-variable" data-keep-template-selection title="Insert variable at cursor">+ Variable</button>
+                </span>
+              </span>
+            </div>
+            <div class="create-template-examples" id="createTemplateBodyExamples"></div>
+          </fieldset>
+
+          <fieldset class="create-template-section">
+            <legend>Footer <span class="optional-label">optional</span></legend>
+            <label class="field-label">Footer text
+              <input class="text-field" name="footerText" id="createTemplateFooterText" maxlength="60" placeholder="Thank you for shopping with us">
+            </label>
+          </fieldset>
+
+          <fieldset class="create-template-section">
+            <legend>Buttons <span class="optional-label">optional</span></legend>
+            <div class="create-template-section-head">
+              <span class="subtle">Add up to 10 actions</span>
+              <button class="secondary-button compact-button" type="button" data-action="add-create-template-button">Add button</button>
+            </div>
+            <div class="create-template-buttons" id="createTemplateButtons"></div>
+            <p class="field-hint">Quick reply, Visit website (static or dynamic URL), and phone buttons are supported. Dynamic website URLs use one numbered variable at the end of the link ({{1}}). Meta does not support named variables on buttons.</p>
+          </fieldset>
+        </div>
+        <section class="create-template-preview-panel" aria-live="polite">
+          <span class="field-label">Live preview</span>
+          <div class="template-preview-phone">
+            <div class="whatsapp-template-preview" id="createTemplatePreview"></div>
+          </div>
+          <div class="create-template-variable-summary" id="createTemplateVariableSummary"></div>
+        </section>
+      </div>
+      <div class="modal-actions create-template-actions">
+        <button class="danger-button" id="deleteWhatsAppTemplateButton" type="button" data-action="delete-whatsapp-template" hidden>
+          <span class="create-template-submit-spinner" aria-hidden="true"></span>
+          <span data-delete-whatsapp-template-label>Delete</span>
+        </button>
+        <div class="create-template-actions-end">
+          <button class="secondary-button" type="button" data-action="close-create-whatsapp-template">Cancel</button>
+          <button class="primary-button" id="createWhatsAppTemplateSubmit" type="submit">
+            <span class="create-template-submit-spinner" aria-hidden="true"></span>
+            <span data-create-template-submit-label>Submit to Meta</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal map-templates-modal" id="mapWhatsAppTemplatesDialog" aria-labelledby="mapWhatsAppTemplatesTitle">
+    <form class="modal-card map-templates-card" id="mapWhatsAppTemplatesForm" autocomplete="off">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">WhatsApp templates</p>
+          <h2 id="mapWhatsAppTemplatesTitle">Map template variables</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-map-whatsapp-templates" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy">Set default sources for each variable. Inbox and campaigns will auto-fill from these mappings — you can still change values when sending. External API sends are not affected.</p>
+      <div class="map-templates-layout">
+        <div class="map-templates-fields">
+          <div class="form-grid">
+            <label class="field-label form-span">Template
+              <span class="searchable-combobox is-clickable" id="mapTemplateCombobox" data-map-template-combobox>
+                <input class="text-field searchable-combobox-input" id="mapTemplateSearch" type="text" placeholder="Search or choose a template…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mapTemplateOptions" spellcheck="false">
+                <button class="searchable-combobox-toggle" type="button" id="mapTemplateToggle" aria-label="Show templates" tabindex="-1"></button>
+                <input type="hidden" id="mapTemplateSelect">
+                <span class="searchable-combobox-menu" id="mapTemplateOptions" role="listbox" aria-label="Templates" hidden></span>
+              </span>
+            </label>
+            <div class="map-templates-summary form-span" id="mapTemplateSummary" hidden></div>
+            <div class="map-templates-variable-fields form-span" id="mapTemplateVariableFields"></div>
+          </div>
+        </div>
+        <section class="map-templates-preview-panel" aria-live="polite">
+          <span class="field-label">Live preview</span>
+          <div class="template-preview-phone">
+            <div class="whatsapp-template-preview" id="mapTemplatePreview"></div>
+          </div>
+          <p class="field-hint" id="mapTemplatePreviewHint">Mapped variables appear as {{Contact name}}, {{Workspace name}}, and so on.</p>
+        </section>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-map-whatsapp-templates">Cancel</button>
+        <button class="primary-button" id="mapWhatsAppTemplatesSubmit" type="submit">
+          <span class="create-template-submit-spinner" aria-hidden="true"></span>
+          <span data-map-templates-submit-label>Save mapping</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal viewport-fit-modal" id="paymentRequestViewDialog" aria-labelledby="paymentRequestViewTitle">
+    <div class="modal-card payment-request-view-card">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">WhatsApp payment</p>
+          <h2 id="paymentRequestViewTitle">Payment request</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-payment-request-view" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy" id="paymentRequestViewCopy">Review the order details below. Customers complete payment with Review and pay / Pay now inside WhatsApp.</p>
+      <dl class="payment-request-view-grid" id="paymentRequestViewDetails"></dl>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-payment-request-view">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal viewport-fit-modal" id="paymentDialog" aria-labelledby="paymentDialogTitle">
+    <form class="modal-card" id="paymentForm" autocomplete="off">
+      <div class="modal-head">
+        <div><p class="eyebrow">WhatsApp payment</p><h2 id="paymentDialogTitle">Request a payment</h2></div>
+        <button class="icon-button" type="button" data-action="close-payment" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy">Choose an Active payment configuration from Meta, enter the amount, and send a Pay on WhatsApp request.</p>
+      <div class="form-grid">
+        <label class="field-label form-span">Payment configuration
+          <select class="text-field" id="paymentConfigSelect" name="configurationName" required disabled>
+            <option value="">Loading configurations…</option>
+          </select>
+        </label>
+        <div class="template-load-state form-span" id="paymentLoadStatus" role="status">Loading payment configurations from Meta…</div>
+        <label class="field-label form-span">Order ID
+          <input class="text-field" id="paymentOrderId" name="referenceId" maxlength="35" required>
+        </label>
+        <div class="field-label form-span">Product / service
+          <span class="searchable-combobox is-clickable" id="paymentProductCombobox">
+            <input class="text-field searchable-combobox-input" id="paymentItemName" name="itemName" maxlength="60" placeholder="Select or type a product / service" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentProductOptions" spellcheck="false" required>
+            <button class="searchable-combobox-clear" type="button" id="paymentProductClear" aria-label="Clear product" hidden>×</button>
+            <button class="searchable-combobox-toggle" type="button" id="paymentProductToggle" aria-label="Show products" tabindex="-1"></button>
+            <span class="searchable-combobox-menu" id="paymentProductOptions" role="listbox" aria-label="Products or services" hidden></span>
+          </span>
+        </div>
+        <p class="field-help form-span" id="paymentProductHelp">Choose a saved product, or type a new product / service name.</p>
+        <label class="field-label">Quantity
+          <input class="text-field" id="paymentQuantity" name="quantity" type="number" min="1" max="100" step="1" value="1" required>
+        </label>
+        <label class="field-label">Amount
+          <input class="text-field" id="paymentAmount" name="amount" inputmode="decimal" placeholder="420.00" required>
+        </label>
+        <label class="field-label">Tax
+          <input class="text-field" id="paymentTax" name="tax" inputmode="decimal" placeholder="0.00" value="0" required>
+        </label>
+        <label class="field-label">Currency
+          <select class="text-field" id="paymentCurrency" name="currency" required>
+            <option value="INR">INR · Indian Rupee</option>
+            <option value="BRL">BRL · Brazilian Real</option>
+          </select>
+        </label>
+        <label class="field-label form-span">Total
+          <input class="text-field" id="paymentTotal" name="total" readonly tabindex="-1" value="₹0.00">
+        </label>
+        <label class="field-label form-span">Message
+          <textarea class="text-field" id="paymentBodyText" name="bodyText" rows="3" maxlength="1024" placeholder="Please pay for your order." required></textarea>
+        </label>
+      </div>
+      <p class="field-help form-span" id="paymentDialogHelp">Meta currently accepts INR for India payments and BRL for Brazil payments. This Helixcer send flow currently submits the India payment payload shape, so use INR on Indian WhatsApp payment channels. Total = (amount × quantity) + tax. Message is sent as the WhatsApp order body text.</p>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-payment">Cancel</button>
+        <button class="primary-button" id="paymentSubmit" type="submit" disabled>Send payment request</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal viewport-fit-modal" id="templateDialog" aria-labelledby="templateDialogTitle">
     <form class="modal-card" id="templateForm" autocomplete="off">
       <div class="modal-head">
         <div><p class="eyebrow">WhatsApp template</p><h2 id="templateDialogTitle">Send an approved template</h2></div>

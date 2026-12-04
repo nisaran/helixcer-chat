@@ -20,6 +20,9 @@ test('campaign variable resolution prefers contact fields, CSV headers, and cons
     row: { Phone: '919999999999' }
   }), '919999999999');
   assert.equal(resolveCampaignVariableValue({ source: 'constant', value: 'Hello' }, {}), 'Hello');
+  assert.equal(resolveCampaignVariableValue({ source: 'workspace.name' }, {
+    workspace: { name: 'Helixcer' }
+  }), 'Helixcer');
 });
 
 test('campaign text templates substitute mapped variables', () => {
@@ -73,6 +76,14 @@ test('campaigns migration creates campaign tables', async () => {
   const tables = database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
   assert.ok(tables.includes('campaigns'));
   assert.ok(tables.includes('campaign_recipients'));
+});
+
+test('campaign schedule migration adds scheduled_at', async () => {
+  const database = new DatabaseSync(':memory:');
+  database.exec(await readFile(new URL('../migrations/0021_campaigns.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0028_campaign_scheduled_at.sql', import.meta.url), 'utf8'));
+  const columns = database.prepare("SELECT name FROM pragma_table_info('campaigns')").all().map((row) => row.name);
+  assert.ok(columns.includes('scheduled_at'));
 });
 
 test('campaign template previews defer to approved copy for new and legacy name-only previews', () => {

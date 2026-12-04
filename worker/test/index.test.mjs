@@ -15,7 +15,9 @@ import {
   isRetryableWhatsAppStatus,
   normalizeGeneric,
   normalizeGenericStatuses,
+  facebookMessengerNameFromMessageGraph,
   facebookMessengerProfileNameFromGraph,
+  fetchFacebookMessengerNameFromMessage,
   fetchFacebookMessengerProfileName,
   fetchInstagramProfileName,
   instagramProfileNameFromGraph,
@@ -23,14 +25,30 @@ import {
   normalizeInstagram,
   normalizeTelegram,
   normalizeWhatsApp,
+  isWhatsAppPlaceholderContactName,
   normalizeWhatsAppRecipient,
   outboundSenderAttribution,
   outboundSenderLabel,
   resolveTemplate,
   sanitizeWhatsAppTemplateDefinition,
+  decodeWhatsAppTemplateUrlPlaceholders,
+  normalizeWhatsAppTemplateButtonUrl,
   searchMessages,
   timingSafeEqual,
   validateWhatsAppTemplateRequest,
+  validateHelixcerWhatsAppTemplateRequest,
+  validateWhatsAppTemplateCreateRequest,
+  validateWhatsAppTemplateUpdateRequest,
+  validateWhatsAppTemplateDeleteRequest,
+  buildMetaWhatsAppTemplateCreatePayload,
+  buildMetaWhatsAppTemplateUpdatePayload,
+  buildMetaComponentsFromHelixcerVariables,
+  providerError,
+  encodeMetaUploadSessionToken,
+  metaResumableUploadSessionPath,
+  metaResumableUploadSessionUrl,
+  metaResumableUploadSessionIdFromResponse,
+  metaTemplateSampleFileName,
   whatsappReplyWindowState,
   verifyMetaSignature
 } from '../src/index.js';
@@ -261,6 +279,7 @@ test('normalizes inbound WhatsApp messages and statuses', () => {
   } }] }] });
   assert.equal(result.messages[0].displayName, 'Asha');
   assert.equal(result.messages[0].text, 'Hello');
+  assert.equal(result.messages[0].referral, undefined);
   assert.equal(result.messages[1].text, 'Receipt');
   assert.deepEqual(result.messages[1].attachment, {
     type: 'image', filename: 'image-wamid.2.jpeg', mimeType: 'image/jpeg', size: 0,
@@ -271,7 +290,235 @@ test('normalizes inbound WhatsApp messages and statuses', () => {
   assert.equal(result.messages[2].attachment.filename, 'invoice.pdf');
   assert.equal(result.statuses[0].status, 'delivered');
   assert.equal(result.statuses[0].internalMessageId, 'internal-message-1');
+  assert.deepEqual(result.echoes, []);
+  assert.deepEqual(result.historyChunks, []);
   assert.deepEqual(result.phoneNumberIds, ['123456789']);
+});
+
+test('normalizes Click to WhatsApp ad referrals onto inbound messages', () => {
+  const result = normalizeWhatsApp({ entry: [{ changes: [{ value: {
+    metadata: { phone_number_id: '123456789' },
+    contacts: [{ wa_id: '919999999999', profile: { name: 'Asha' } }],
+    messages: [{
+      id: 'wamid.ctwa.1', from: '919999999999', timestamp: '1761360100', type: 'text',
+      text: { body: 'Hello! Can I get more info on this?' },
+      referral: {
+        source_url: 'https://fb.me/2aGVJPBjMh',
+        source_id: '120226305854810726',
+        source_type: 'ad',
+        headline: 'Helixcer',
+        body: 'Every customer conversation in one inbox.',
+        media_type: 'video',
+        video_url: 'https://video.example.com/ad.mp4',
+        thumbnail_url: 'https://cdn.example.com/ad-thumb.jpg',
+        ctwa_clid: 'ctwa-clid-1',
+        welcome_message: { text: 'Hello! Can I get more info on this?' }
+      }
+    }, {
+      id: 'wamid.ctwa.2', from: '919999999999', timestamp: '1761360200', type: 'text',
+      text: { body: 'Is this in stock?' },
+      referral: {
+        source_url: 'https://www.instagram.com/p/ABC123/',
+        source_id: '180123456789',
+        source_type: 'post',
+        headline: 'Summer sale',
+        media_type: 'image',
+        image_url: 'https://cdn.example.com/promo.jpg'
+      }
+    }, {
+      id: 'wamid.plain', from: '919999999999', timestamp: '1761360300', type: 'text',
+      text: { body: 'No ad here' }
+    }]
+  } }] }] });
+  assert.equal(result.messages.length, 3);
+  const first = result.messages[0];
+  assert.equal(first.text, 'Hello! Can I get more info on this?');
+  assert.deepEqual(first.referral, {
+    sourceType: 'ad',
+    sourceId: '120226305854810726',
+    sourceUrl: 'https://fb.me/2aGVJPBjMh',
+    headline: 'Helixcer',
+    body: 'Every customer conversation in one inbox.',
+    mediaType: 'video',
+    imageUrl: '',
+    videoUrl: 'https://video.example.com/ad.mp4',
+    thumbnailUrl: 'https://cdn.example.com/ad-thumb.jpg',
+    ctwaClid: 'ctwa-clid-1',
+    welcomeMessage: 'Hello! Can I get more info on this?'
+  });
+  const second = result.messages[1];
+  assert.equal(second.referral.sourceType, 'post');
+  assert.equal(second.referral.mediaType, 'image');
+  assert.equal(second.referral.imageUrl, 'https://cdn.example.com/promo.jpg');
+  assert.equal(result.messages[2].referral, undefined);
+});
+
+test('serves Click to WhatsApp referrals from storage and renders their card', async () => {
+  const indexSource = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+  const appSource = await readFile(new URL('../../assets/app.js', import.meta.url), 'utf8');
+  const cssSource = await readFile(new URL('../../assets/styles.css', import.meta.url), 'utf8');
+  assert.match(indexSource, /function whatsappInboundReferral\(message\)/);
+  assert.match(indexSource, /\.\.\.\(referral \? \{ referral \} : \{\}\)/);
+  assert.match(indexSource, /function messageReferralView\(payload\)/);
+  assert.match(indexSource, /referral: messageReferralView\(storedPayload\)/);
+  assert.match(indexSource, /referral: messageReferralView\(payload\)/);
+  assert.match(appSource, /function normalizeReferral\(raw\)/);
+  assert.match(appSource, /const referral = normalizeReferral\(raw\?\.referral\)/);
+  assert.match(appSource, /function renderReferralCard\(message\)/);
+  assert.match(appSource, /message-referral-card/);
+  assert.match(appSource, /bubble\.append\(referralCard\)/);
+  assert.match(cssSource, /\.message-bubble\.is-referral/);
+  assert.match(cssSource, /\.message-referral-media/);
+});
+
+test('normalizes WhatsApp Business app coexistence message echoes as outbound', () => {
+  const result = normalizeWhatsApp({
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '102290129340398',
+      changes: [{
+        value: {
+          messaging_product: 'whatsapp',
+          metadata: {
+            display_phone_number: '15550783881',
+            phone_number_id: '106540352242922'
+          },
+          contacts: [{ wa_id: '919999999999', profile: { name: 'Asha' } }],
+          message_echoes: [{
+            from: '15550783881',
+            to: '919999999999',
+            id: 'wamid.echo.1',
+            timestamp: '1761360100',
+            type: 'text',
+            text: { body: 'Sent from WhatsApp Business app' }
+          }]
+        },
+        field: 'smb_message_echoes'
+      }]
+    }]
+  });
+  assert.equal(result.messages.length, 0);
+  assert.equal(result.echoes.length, 1);
+  assert.equal(result.echoes[0].channelProfileId, '919999999999');
+  assert.equal(result.echoes[0].displayName, 'Asha');
+  assert.equal(result.echoes[0].text, 'Sent from WhatsApp Business app');
+  assert.equal(result.echoes[0].providerMessageId, 'wamid.echo.1');
+  assert.deepEqual(result.phoneNumberIds, ['106540352242922']);
+});
+
+test('normalizes WhatsApp coexistence history chunks', () => {
+  const result = normalizeWhatsApp({
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '102290129340398',
+      changes: [{
+        field: 'history',
+        value: {
+          messaging_product: 'whatsapp',
+          metadata: {
+            display_phone_number: '15550783881',
+            phone_number_id: '106540352242922'
+          },
+          history: [{
+            metadata: { phase: 0, chunk_order: 1, progress: 100 },
+            threads: [{
+              id: '919999999999',
+              messages: [
+                {
+                  from: '15550783881',
+                  id: 'wamid.history.out',
+                  timestamp: '1739230955',
+                  type: 'text',
+                  text: { body: 'Past business message' },
+                  history_context: { status: 'read' }
+                },
+                {
+                  from: '919999999999',
+                  id: 'wamid.history.in',
+                  timestamp: '1739230970',
+                  type: 'text',
+                  text: { body: 'Past customer reply' },
+                  history_context: { status: 'read' }
+                }
+              ]
+            }]
+          }]
+        }
+      }]
+    }]
+  });
+  assert.equal(result.historyChunks.length, 1);
+  assert.equal(result.historyChunks[0].progress, 100);
+  assert.equal(result.historyChunks[0].threads[0].messages.length, 2);
+  assert.equal(result.historyChunks[0].threads[0].messages[0].direction, 'outbound');
+  assert.equal(result.historyChunks[0].threads[0].messages[1].direction, 'inbound');
+  assert.equal(result.historyChunks[0].threads[0].messages[1].text, 'Past customer reply');
+});
+
+test('normalizes WhatsApp coexistence smb_app_state_sync contacts', () => {
+  const result = normalizeWhatsApp({
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '102290129340398',
+      changes: [{
+        field: 'smb_app_state_sync',
+        value: {
+          messaging_product: 'whatsapp',
+          metadata: {
+            display_phone_number: '15550783881',
+            phone_number_id: '106540352242922'
+          },
+          state_sync: [{
+            type: 'contact',
+            contact: {
+              full_name: 'Pablo Morales',
+              first_name: 'Pablo',
+              phone_number: '16505551234'
+            },
+            action: 'add',
+            metadata: { timestamp: '1739321024' }
+          }, {
+            type: 'contact',
+            contact: { phone_number: '16505559876' },
+            action: 'remove',
+            metadata: { timestamp: '1739321100' }
+          }]
+        }
+      }]
+    }]
+  });
+  assert.equal(result.contactSyncs.length, 2);
+  assert.equal(result.contactSyncs[0].action, 'add');
+  assert.equal(result.contactSyncs[0].fullName, 'Pablo Morales');
+  assert.equal(result.contactSyncs[0].phoneNumber, '16505551234');
+  assert.equal(result.contactSyncs[1].action, 'remove');
+  assert.equal(isWhatsAppPlaceholderContactName('919643014144', '919643014144'), true);
+  assert.equal(isWhatsAppPlaceholderContactName('Pablo Morales', '16505551234'), false);
+});
+
+test('providerError surfaces Meta template create details beyond Invalid parameter', () => {
+  assert.equal(providerError({}, 502), 'HTTP 502');
+  assert.equal(
+    providerError({
+      error: {
+        message: '(#100) Invalid parameter',
+        code: 100,
+        error_subcode: 2388024,
+        error_user_title: 'Content in This Language Already Exists',
+        error_data: { details: 'Template already exists' }
+      }
+    }, 400),
+    '(#100) Invalid parameter — Content in This Language Already Exists — Template already exists'
+  );
+  assert.equal(
+    providerError({
+      error: {
+        message: '(#100) Invalid parameter',
+        error_data: { details: 'BODY is missing expected field (example)' }
+      }
+    }, 400),
+    '(#100) Invalid parameter — BODY is missing expected field (example)'
+  );
 });
 
 test('explains Meta unsupported inbound webhooks from Business API peers', () => {
@@ -458,22 +705,57 @@ test('builds Messenger profile names from Graph user fields', async () => {
   assert.equal(facebookMessengerProfileNameFromGraph({ first_name: 'Asha', last_name: 'Rao' }), 'Asha Rao');
   assert.equal(facebookMessengerProfileNameFromGraph({ first_name: 'Asha' }), 'Asha');
   assert.equal(facebookMessengerProfileNameFromGraph({}), '');
+  assert.equal(facebookMessengerNameFromMessageGraph({ from: { name: 'Kate ProfitOn', id: '29819418407663697' } }), 'Kate ProfitOn');
+  assert.equal(facebookMessengerNameFromMessageGraph({ from: { first_name: 'Kate' } }), 'Kate');
+  assert.equal(facebookMessengerNameFromMessageGraph({}), '');
   const name = await fetchFacebookMessengerProfileName(
     { config: { apiVersion: 'v26.0' } },
     { accessToken: 'page-token' },
     '3618960714878059',
-    async (input, init) => {
+    async (input) => {
       const url = new URL(String(input));
       assert.equal(url.origin, 'https://graph.facebook.com');
       assert.equal(url.pathname, '/v26.0/3618960714878059');
       assert.equal(url.searchParams.get('fields'), 'name,first_name,last_name');
-      assert.equal(init.headers.Authorization, 'Bearer page-token');
+      assert.equal(url.searchParams.get('access_token'), 'page-token');
       return new Response(JSON.stringify({ name: 'Nisar Khan', first_name: 'Nisar', last_name: 'Khan' }), {
         status: 200, headers: { 'Content-Type': 'application/json' }
       });
     }
   );
   assert.equal(name, 'Nisar Khan');
+});
+
+test('falls back to Messenger message from.name when User Profile API is denied', async () => {
+  const calls = [];
+  const name = await fetchFacebookMessengerNameFromMessage(
+    { config: { apiVersion: 'v26.0' } },
+    { accessToken: 'page-token' },
+    'm_mid.ABC123',
+    async (input) => {
+      const url = new URL(String(input));
+      calls.push(url.pathname + '?' + url.searchParams.get('fields'));
+      assert.equal(url.origin, 'https://graph.facebook.com');
+      assert.equal(url.pathname, '/v26.0/m_mid.ABC123');
+      assert.equal(url.searchParams.get('fields'), 'from');
+      assert.equal(url.searchParams.get('access_token'), 'page-token');
+      return new Response(JSON.stringify({
+        from: { id: '29819418407663697', name: 'Kate', first_name: 'Kate' }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+  );
+  assert.equal(name, 'Kate');
+  assert.deepEqual(calls, ['/v26.0/m_mid.ABC123?from']);
+
+  const deniedProfile = await fetchFacebookMessengerProfileName(
+    { config: { apiVersion: 'v26.0' } },
+    { accessToken: 'page-token' },
+    '29819418407663697',
+    async () => new Response(JSON.stringify({
+      error: { message: 'Unsupported get request', code: 100, type: 'GraphMethodException' }
+    }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+  );
+  assert.equal(deniedProfile, '');
 });
 
 test('builds Instagram profile names from Graph user fields', async () => {
@@ -547,6 +829,372 @@ test('validates Meta-native template variants without allowing provider envelope
   }), /public HTTPS URL/);
 });
 
+test('maps Helixcer variables into Meta components for numbered and named placeholders', () => {
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables([
+    { component: 'header', '1': 'Rahul' },
+    { component: 'body', '1': 'ORDR-1', '2': 'In Transit' },
+    { component: 'button', index: 0, '1': 'track-abc' }
+  ]), [
+    { type: 'header', parameters: [{ type: 'text', text: 'Rahul' }] },
+    { type: 'body', parameters: [{ type: 'text', text: 'ORDR-1' }, { type: 'text', text: 'In Transit' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] }
+  ]);
+
+  const named = validateHelixcerWhatsAppTemplateRequest({
+    channelId: 'wa-sales',
+    to: '919876543210',
+    template: { name: 'named_order_confirmation', language: { code: 'en_US' } },
+    variables: [{ component: 'body', customer_name: 'Asha', order_number: 'ORD-1001' }]
+  });
+  assert.equal(named.template.components.length, 0);
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables(named.variables), [{
+    type: 'body',
+    parameters: [
+      { type: 'text', parameter_name: 'customer_name', text: 'Asha' },
+      { type: 'text', parameter_name: 'order_number', text: 'ORD-1001' }
+    ]
+  }]);
+  assert.throws(() => validateHelixcerWhatsAppTemplateRequest({
+    channelId: 'wa-sales',
+    to: '919876543210',
+    template: { name: 'order_update', language: { code: 'en_US' }, components: [] }
+  }), /Unsupported template field/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'A', customer_name: 'Asha' }
+  ]), /cannot mix numbered and named/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '2': 'missing-one' }
+  ]), /consecutive starting at 1/);
+
+  const namedHeaderButton = {
+    variables: [
+      { component: 'header', key: 'order_id', kind: 'text', parameterIndex: 0 },
+      { component: 'body', key: 'name', kind: 'text', parameterIndex: 0 },
+      { component: 'body', key: 'order', kind: 'text', parameterIndex: 1 },
+      { component: 'button', buttonIndex: 0, key: 'order_id', kind: 'url', parameterIndex: 0 }
+    ]
+  };
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables([
+    { component: 'header', order_id: '1234' },
+    { component: 'body', name: 'nisar', order: '2' },
+    { component: 'button', index: 0, order_id: '123' }
+  ], namedHeaderButton), [
+    { type: 'header', parameters: [{ type: 'text', text: '1234', parameter_name: 'order_id' }] },
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: 'nisar', parameter_name: 'name' },
+        { type: 'text', text: '2', parameter_name: 'order' }
+      ]
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: '123', parameter_name: 'order_id' }]
+    }
+  ]);
+
+  // Named Helixcer keys must not attach parameter_name onto a positional {{1}} URL slot.
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', index: 0, order_id: 'track-abc' }
+  ], {
+    variables: [{ component: 'button', buttonIndex: 0, key: '1', kind: 'url', parameterIndex: 0 }]
+  }), [
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] }
+  ]);
+});
+
+test('infers Helixcer media and button parameter types from the approved template', () => {
+  const definition = {
+    variables: [
+      { component: 'header', key: 'media', kind: 'image', parameterIndex: 0 },
+      { component: 'body', key: '1', kind: 'text', parameterIndex: 0 },
+      { component: 'button', buttonIndex: 0, key: '1', kind: 'url', parameterIndex: 0 }
+    ]
+  };
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables([
+    { component: 'header', '1': 'https://cdn.example.com/item.jpg' },
+    { component: 'body', '1': 'Asha' },
+    { component: 'button', index: 0, '1': 'track-1001' }
+  ], definition), [
+    { type: 'header', parameters: [{ type: 'image', image: { link: 'https://cdn.example.com/item.jpg' } }] },
+    { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-1001' }] }
+  ]);
+
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables([
+    { component: 'header', media: 'META_MEDIA_ID', filename: 'INV-1001.pdf' }
+  ], {
+    variables: [{ component: 'header', key: 'media', kind: 'document', parameterIndex: 0 }]
+  }), [
+    { type: 'header', parameters: [{ type: 'document', document: { id: 'META_MEDIA_ID', filename: 'INV-1001.pdf' } }] }
+  ]);
+
+  assert.deepEqual(buildMetaComponentsFromHelixcerVariables([
+    {
+      component: 'header',
+      '1': 'https://cdn.example.com/invoices/INV-1001.pdf',
+      filename: 'INV-1001.pdf'
+    }
+  ], {
+    variables: [{ component: 'header', key: 'media', kind: 'document', parameterIndex: 0 }]
+  }), [
+    {
+      type: 'header',
+      parameters: [{
+        type: 'document',
+        document: {
+          link: 'https://cdn.example.com/invoices/INV-1001.pdf',
+          filename: 'INV-1001.pdf'
+        }
+      }]
+    }
+  ]);
+});
+
+test('validates WhatsApp template create requests and builds Meta payloads', () => {
+  const input = validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales',
+    name: 'order_confirmation',
+    language: 'en_US',
+    category: 'UTILITY',
+    parameterFormat: 'positional',
+    header: { format: 'TEXT', text: 'Update for {{1}}', example: { '1': 'Asha' } },
+    body: { text: 'Hi {{1}}, order {{2}} is ready.', examples: { '1': 'Asha', '2': 'ORD-1001' } },
+    footer: { text: 'Helixcer Accounts' },
+    buttons: [
+      { type: 'URL', text: 'Track', url: 'https://example.com/orders/{{1}}', example: 'ORD-1001' },
+      { type: 'PHONE_NUMBER', text: 'Call us', phoneNumber: '+919999999999' },
+      { type: 'QUICK_REPLY', text: 'Need help' }
+    ]
+  });
+  assert.equal(input.name, 'order_confirmation');
+  assert.deepEqual(input.body.keys, ['1', '2']);
+  const payload = buildMetaWhatsAppTemplateCreatePayload(input);
+  assert.equal(payload.parameter_format, 'positional');
+  assert.equal(payload.components[0].type, 'HEADER');
+  assert.deepEqual(payload.components[0].example.header_text, ['Asha']);
+  assert.deepEqual(payload.components[1].example.body_text, [['Asha', 'ORD-1001']]);
+  assert.equal(payload.components[2].type, 'FOOTER');
+  assert.equal(payload.components[3].buttons[0].example[0], 'ORD-1001');
+  assert.equal(payload.components[3].buttons[2].type, 'QUICK_REPLY');
+
+  const plain = validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales',
+    name: 'continue_chat',
+    language: 'en',
+    category: 'UTILITY',
+    parameterFormat: 'positional',
+    body: { text: 'Please click *Continue* to re-start the chat session.' },
+    buttons: [{ type: 'QUICK_REPLY', text: 'Continue' }]
+  });
+  const plainPayload = buildMetaWhatsAppTemplateCreatePayload(plain);
+  assert.equal(plainPayload.parameter_format, undefined);
+  assert.equal(plainPayload.components[0].type, 'BODY');
+  assert.equal(plainPayload.components[0].example, undefined);
+  assert.equal(plainPayload.components[1].buttons[0].type, 'QUICK_REPLY');
+
+  const named = validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales',
+    name: 'named_hello',
+    language: 'en',
+    category: 'MARKETING',
+    parameterFormat: 'named',
+    body: {
+      text: 'Hello {{customer_name}}, welcome to {{store_name}}.',
+      examples: { customer_name: 'Asha', store_name: 'Helixcer' }
+    }
+  });
+  assert.deepEqual(buildMetaWhatsAppTemplateCreatePayload(named).components[0].example.body_text_named_params, [
+    { param_name: 'customer_name', example: 'Asha' },
+    { param_name: 'store_name', example: 'Helixcer' }
+  ]);
+  assert.equal(buildMetaWhatsAppTemplateCreatePayload(named).parameter_format, 'named');
+
+  const namedHeaderButton = validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales',
+    name: 'named_order_track',
+    language: 'en',
+    category: 'UTILITY',
+    parameterFormat: 'named',
+    header: { format: 'TEXT', text: 'Order {{order_id}}', example: { order_id: '1234' } },
+    body: {
+      text: 'Hi {{name}}, your order {{order}} is ready.',
+      examples: { name: 'nisar', order: '2' }
+    },
+    // Named trailing button vars are rewritten to Meta's required {{1}}.
+    buttons: [
+      { type: 'URL', text: 'Track', url: 'https://example.com/orders/{{order_id}}', example: '123' }
+    ]
+  });
+  const namedHeaderButtonPayload = buildMetaWhatsAppTemplateCreatePayload(namedHeaderButton);
+  assert.deepEqual(namedHeaderButtonPayload.components[0].example.header_text_named_params, [
+    { param_name: 'order_id', example: '1234' }
+  ]);
+  assert.equal(namedHeaderButtonPayload.components[0].example.header_text, undefined);
+  assert.deepEqual(namedHeaderButtonPayload.components[1].example.body_text_named_params, [
+    { param_name: 'name', example: 'nisar' },
+    { param_name: 'order', example: '2' }
+  ]);
+  assert.equal(namedHeaderButtonPayload.components[2].buttons[0].url, 'https://example.com/orders/{{1}}');
+  assert.equal(namedHeaderButtonPayload.components[2].buttons[0].example[0], '123');
+  assert.equal(
+    normalizeWhatsAppTemplateButtonUrl('https://helixcer.com/order/%7B%7Border_id%7D%7D'),
+    'https://helixcer.com/order/{{1}}'
+  );
+  assert.equal(
+    normalizeWhatsAppTemplateButtonUrl('https://example.com/orders/{{1}}'),
+    'https://example.com/orders/{{1}}'
+  );
+
+  assert.throws(() => validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales', name: 'Bad Name', language: 'en_US', category: 'UTILITY',
+    body: { text: 'Hello' }
+  }), /lowercase/);
+  assert.throws(() => validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales', name: 'gap_vars', language: 'en_US', category: 'UTILITY',
+    parameterFormat: 'positional',
+    body: { text: 'Hello {{1}} and {{3}}.', examples: { '1': 'A', '3': 'B' } }
+  }), /consecutive/);
+
+  const mediaInput = validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales',
+    name: 'promo_image',
+    language: 'en_US',
+    category: 'MARKETING',
+    parameterFormat: 'positional',
+    header: { format: 'IMAGE', headerHandle: '4::aW1hZ2UvcG5n:ARZ9oTHzo9igJVD5QgwemUWSkOv3vl4dzdBovSFUy2yz5fFAg' },
+    body: { text: 'Hi {{1}}, check this offer.', examples: { '1': 'Asha' } },
+    buttons: [
+      { type: 'URL', text: 'Shop', url: 'https://example.com/shop' },
+      { type: 'URL', text: 'Track', url: 'https://example.com/orders/{{1}}', example: 'ORD-1001' }
+    ]
+  });
+  assert.equal(mediaInput.header.format, 'IMAGE');
+  assert.match(mediaInput.header.headerHandle, /^4::/);
+  const mediaPayload = buildMetaWhatsAppTemplateCreatePayload(mediaInput);
+  assert.equal(mediaPayload.components[0].format, 'IMAGE');
+  assert.deepEqual(mediaPayload.components[0].example.header_handle, [mediaInput.header.headerHandle]);
+  assert.equal(mediaPayload.components[2].buttons[0].url, 'https://example.com/shop');
+  assert.equal(mediaPayload.components[2].buttons[0].example, undefined);
+  assert.equal(mediaPayload.components[2].buttons[1].example[0], 'ORD-1001');
+
+  assert.throws(() => validateWhatsAppTemplateCreateRequest({
+    channelId: 'wa-sales', name: 'missing_handle', language: 'en_US', category: 'UTILITY',
+    header: { format: 'VIDEO' },
+    body: { text: 'Hello' }
+  }), /sample media/i);
+
+  const updateInput = validateWhatsAppTemplateUpdateRequest({
+    channelId: 'wa-sales',
+    templateId: '123456789012345',
+    name: 'promo_image',
+    language: 'en_US',
+    category: 'MARKETING',
+    parameterFormat: 'positional',
+    header: { format: 'IMAGE' },
+    body: { text: 'Hi {{1}}, check this offer.', examples: { '1': 'Asha' } }
+  });
+  assert.equal(updateInput.templateId, '123456789012345');
+  assert.equal(updateInput.header.format, 'IMAGE');
+  assert.equal(updateInput.header.headerHandle, undefined);
+  const updatePayload = buildMetaWhatsAppTemplateUpdatePayload(updateInput);
+  assert.equal(updatePayload.name, undefined);
+  assert.equal(updatePayload.language, undefined);
+  assert.equal(updatePayload.category, 'MARKETING');
+  assert.equal(updatePayload.components[0].format, 'IMAGE');
+  assert.equal(updatePayload.components[0].example, undefined);
+  const updateWithoutCategory = buildMetaWhatsAppTemplateUpdatePayload(updateInput, { includeCategory: false });
+  assert.equal(updateWithoutCategory.category, undefined);
+  assert.equal(updateWithoutCategory.components[0].format, 'IMAGE');
+
+  assert.throws(() => validateWhatsAppTemplateUpdateRequest({
+    channelId: 'wa-sales',
+    templateId: '123456789012345',
+    name: 'bad_button_order',
+    language: 'en_US',
+    category: 'UTILITY',
+    body: { text: 'Hello {{1}}', examples: { '1': 'Asha' } },
+    buttons: [
+      { type: 'QUICK_REPLY', text: 'Hi' },
+      { type: 'URL', text: 'Shop', url: 'https://example.com/shop' }
+    ]
+  }), /before Quick reply/i);
+
+  const deleteInput = validateWhatsAppTemplateDeleteRequest({
+    channelId: 'wa-sales',
+    templateId: '123456789012345',
+    name: 'promo_image',
+    language: 'en_US'
+  });
+  assert.deepEqual(deleteInput, {
+    channelId: 'wa-sales',
+    templateId: '123456789012345',
+    name: 'promo_image',
+    language: 'en_US'
+  });
+  assert.throws(() => validateWhatsAppTemplateDeleteRequest({
+    channelId: 'wa-sales', name: 'promo_image'
+  }), /Template ID/i);
+});
+
+test('Meta resumable upload keeps the upload: colon and sanitizes sample filenames', () => {
+  const token = 'MTphdHRhY2htZW50OjQ1ZmNiMDBjLTI3YjctNDAzMi05NjAwLTc5N2E3N2FiMDQ5Ng==';
+  const sessionId = `upload:${token}`;
+  // Match Meta Postman: keep base64 "=" padding literal (not %3D) in the path.
+  assert.equal(encodeMetaUploadSessionToken(token), token);
+  assert.equal(metaResumableUploadSessionPath(sessionId), `upload:${token}`);
+  assert.equal(metaResumableUploadSessionPath(token), `upload:${token}`);
+  assert.notEqual(metaResumableUploadSessionPath(sessionId), encodeURIComponent(sessionId));
+  assert.match(metaResumableUploadSessionPath(sessionId), /^upload:/);
+  assert.doesNotMatch(metaResumableUploadSessionPath(sessionId), /upload%3A/i);
+  assert.match(metaResumableUploadSessionPath(sessionId), /==$/);
+  assert.doesNotMatch(metaResumableUploadSessionPath(sessionId), /%3D/);
+  // Dotted / multi-colon opaque tokens from newer Graph responses must not be rejected.
+  // Slash still encodes so it cannot create extra path segments.
+  assert.equal(
+    metaResumableUploadSessionPath('upload:abc.def:ghi+jkl/mno='),
+    'upload:abc.def:ghi+jkl%2Fmno='
+  );
+  assert.equal(
+    metaResumableUploadSessionPath('upload%3A' + encodeURIComponent(token)),
+    `upload:${token}`
+  );
+  // Meta includes ?sig= on session ids — keep it as a query param, not a rejected character.
+  const signed = `upload:${token}?sig=ARZqkGCA_uQMxC8nHKI`;
+  assert.equal(
+    metaResumableUploadSessionPath(signed),
+    `upload:${token}?sig=ARZqkGCA_uQMxC8nHKI`
+  );
+  const signedUrl = metaResumableUploadSessionUrl('v26.0', signed);
+  assert.equal(
+    signedUrl,
+    `https://graph.facebook.com/v26.0/upload:${token}?sig=ARZqkGCA_uQMxC8nHKI`
+  );
+  assert.doesNotMatch(signedUrl, /upload%3A/i);
+  assert.doesNotMatch(signedUrl, /%3D/);
+  // Preserve pre-encoded sig values without re-encoding via URLSearchParams.
+  const preencodedSig = `upload:${token}?sig=ARZqkGCA%2BuQMxC8nHKI%3D`;
+  assert.equal(
+    metaResumableUploadSessionUrl('v26.0', preencodedSig),
+    `https://graph.facebook.com/v26.0/upload:${token}?sig=ARZqkGCA%2BuQMxC8nHKI%3D`
+  );
+  assert.equal(
+    metaResumableUploadSessionIdFromResponse({ id: sessionId }),
+    sessionId
+  );
+  assert.equal(
+    metaResumableUploadSessionIdFromResponse({ data: { upload_session_id: token } }),
+    token
+  );
+  assert.equal(
+    metaTemplateSampleFileName('DROPX5026_Invoice Slip for October - 2026.pdf', 'application/pdf'),
+    'DROPX5026_Invoice_Slip_for_October_-_2026.pdf'
+  );
+  assert.equal(metaTemplateSampleFileName('promo shot!!.PNG', 'image/png'), 'promo_shot.png');
+});
+
 test('sanitizes Meta template definitions while retaining positional, named, media, and button inputs', () => {
   const template = sanitizeWhatsAppTemplateDefinition({
     id: '123456789', name: 'order_update', language: 'en_US', status: 'APPROVED', category: 'UTILITY',
@@ -574,6 +1222,64 @@ test('sanitizes Meta template definitions while retaining positional, named, med
   assert.equal('ignored_secret' in template, false);
   assert.equal('extra' in template.components[2].buttons[0], false);
   assert.equal(sanitizeWhatsAppTemplateDefinition({ name: 'Bad Name', language: 'en_US', status: 'APPROVED' }), null);
+
+  const namedHeader = sanitizeWhatsAppTemplateDefinition({
+    id: '987654321', name: 'named_order_track', language: 'en', status: 'APPROVED', category: 'UTILITY',
+    components: [
+      {
+        type: 'HEADER', format: 'TEXT', text: 'Order {{order_id}}',
+        example: { header_text_named_params: [{ param_name: 'order_id', example: '1234', ignored: 'no' }] }
+      },
+      {
+        type: 'BODY', text: 'Hi {{name}}, order {{order}}.',
+        example: {
+          body_text_named_params: [
+            { param_name: 'name', example: 'nisar' },
+            { param_name: 'order', example: '2' }
+          ]
+        }
+      },
+      {
+        type: 'BUTTONS',
+        buttons: [{ type: 'URL', text: 'Track', url: 'https://shop.example/orders/{{order_id}}', example: ['123'] }]
+      }
+    ]
+  });
+  assert.equal(namedHeader.components[0].example.header_text_named_params[0].param_name, 'order_id');
+  assert.deepEqual(namedHeader.variables.map(item => [item.component, item.key, item.kind, item.example]), [
+    ['header', 'order_id', 'text', '1234'],
+    ['body', 'name', 'text', 'nisar'],
+    ['body', 'order', 'text', '2'],
+    ['button', 'order_id', 'url', '123']
+  ]);
+
+  assert.equal(
+    decodeWhatsAppTemplateUrlPlaceholders('https://helixcer.com/order/%7B%7Border_id%7D%7D'),
+    'https://helixcer.com/order/{{order_id}}'
+  );
+  const encodedUrlButton = sanitizeWhatsAppTemplateDefinition({
+    id: 'encoded-url-btn',
+    name: 'encoded_url_btn',
+    language: 'en',
+    status: 'APPROVED',
+    category: 'UTILITY',
+    components: [
+      { type: 'BODY', text: 'Track your order.' },
+      {
+        type: 'BUTTONS',
+        buttons: [{
+          type: 'URL',
+          text: 'Track',
+          url: 'https://helixcer.com/order/%7B%7Border_id%7D%7D',
+          example: ['ORD-1001']
+        }]
+      }
+    ]
+  });
+  assert.equal(encodedUrlButton.components[1].buttons[0].url, 'https://helixcer.com/order/{{order_id}}');
+  assert.deepEqual(encodedUrlButton.variables.map(item => [item.component, item.key, item.kind, item.example]), [
+    ['button', 'order_id', 'url', 'ORD-1001']
+  ]);
 });
 
 test('encrypts outbound template payloads with workspace and message binding', async () => {

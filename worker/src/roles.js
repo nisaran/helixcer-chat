@@ -9,14 +9,14 @@ function rolesError(status, message) {
 export const PERMISSION_CATALOG = [
   {
     key: 'chats',
-    label: 'Chats / Inbox',
+    label: 'Inbox',
     fields: [
-      { key: 'view', label: 'View chats', type: 'scope', options: [
+      { key: 'view', label: 'View conversations', type: 'scope', options: [
         { value: 'all', label: 'All conversations' },
         { value: 'assigned', label: 'Assigned to me only' },
         { value: 'none', label: 'No access' }
       ]},
-      { key: 'reply', label: 'Reply to chats', type: 'scope', options: [
+      { key: 'reply', label: 'Reply to conversations', type: 'scope', options: [
         { value: 'all', label: 'Reply to all' },
         { value: 'assigned', label: 'Reply to assigned only' },
         { value: 'none', label: 'Cannot reply' }
@@ -47,7 +47,17 @@ export const PERMISSION_CATALOG = [
     key: 'channels',
     label: 'Channels',
     fields: [
-      { key: 'manage', label: 'Manage channels, templates, and imports', type: 'boolean' }
+      { key: 'manage', label: 'Manage channels', type: 'boolean' },
+      { key: 'templates', label: 'Manage WhatsApp templates', type: 'boolean' },
+      { key: 'payments', label: 'Manage WhatsApp payments', type: 'boolean' },
+      { key: 'import', label: 'Import chat history', type: 'boolean' }
+    ]
+  },
+  {
+    key: 'integrations',
+    label: 'Integration',
+    fields: [
+      { key: 'manage', label: 'View and manage integrations', type: 'boolean' }
     ]
   },
   {
@@ -66,7 +76,7 @@ export const PERMISSION_CATALOG = [
   },
   {
     key: 'roles',
-    label: 'User roles',
+    label: 'Roles',
     fields: [
       { key: 'manage', label: 'Create and edit roles and permissions', type: 'boolean' }
     ]
@@ -75,35 +85,49 @@ export const PERMISSION_CATALOG = [
     key: 'workspace',
     label: 'Workspace',
     fields: [
+      { key: 'view', label: 'View workspace profile', type: 'boolean' },
       { key: 'edit', label: 'Edit workspace profile', type: 'boolean' }
+    ]
+  },
+  {
+    key: 'automation',
+    label: 'Automation',
+    fields: [
+      { key: 'manage', label: 'Manage greeting and out of office', type: 'boolean' }
+    ]
+  },
+  {
+    key: 'settings',
+    label: 'Settings',
+    fields: [
+      { key: 'view', label: 'Access settings', type: 'boolean' }
+    ]
+  },
+  {
+    key: 'support',
+    label: 'Support',
+    fields: [
+      { key: 'view', label: 'Access support', type: 'boolean' }
     ]
   }
 ];
 
 export function defaultPermissionsForRole(roleKey) {
   const key = String(roleKey || 'agent');
-  if (key === 'owner') {
+  if (key === 'owner' || key === 'admin') {
     return {
       chats: { view: 'all', reply: 'all', assign: true, delete: true },
       contacts: { view: true, create: true, edit: true, delete: true },
       campaigns: { view: true, manage: true },
-      channels: { manage: true },
+      channels: { manage: true, templates: true, payments: true, import: true },
+      integrations: { manage: true },
       developer: { manage: true },
       team: { manage: true },
       roles: { manage: true },
-      workspace: { edit: true }
-    };
-  }
-  if (key === 'admin') {
-    return {
-      chats: { view: 'all', reply: 'all', assign: true, delete: true },
-      contacts: { view: true, create: true, edit: true, delete: true },
-      campaigns: { view: true, manage: true },
-      channels: { manage: true },
-      developer: { manage: true },
-      team: { manage: true },
-      roles: { manage: true },
-      workspace: { edit: true }
+      workspace: { view: true, edit: true },
+      automation: { manage: true },
+      settings: { view: true },
+      support: { view: true }
     };
   }
   // agent and custom roles default to agent-level access
@@ -111,11 +135,15 @@ export function defaultPermissionsForRole(roleKey) {
     chats: { view: 'all', reply: 'all', assign: true, delete: false },
     contacts: { view: true, create: true, edit: true, delete: false },
     campaigns: { view: true, manage: true },
-    channels: { manage: false },
+    channels: { manage: false, templates: false, payments: false, import: false },
+    integrations: { manage: false },
     developer: { manage: false },
     team: { manage: false },
     roles: { manage: false },
-    workspace: { edit: false }
+    workspace: { view: true, edit: false },
+    automation: { manage: false },
+    settings: { view: true },
+    support: { view: true }
   };
 }
 
@@ -126,15 +154,25 @@ export function normalizePermissions(raw, roleKey = 'agent') {
   const contactsSource = source.contacts && typeof source.contacts === 'object' ? source.contacts : {};
   const campaignsSource = source.campaigns && typeof source.campaigns === 'object' ? source.campaigns : {};
   const channelsSource = source.channels && typeof source.channels === 'object' ? source.channels : {};
+  const integrationsSource = source.integrations && typeof source.integrations === 'object' ? source.integrations : null;
   const developerSource = source.developer && typeof source.developer === 'object' ? source.developer : {};
   const teamSource = source.team && typeof source.team === 'object' ? source.team : {};
   const rolesSource = source.roles && typeof source.roles === 'object' ? source.roles : {};
   const workspaceSource = source.workspace && typeof source.workspace === 'object' ? source.workspace : {};
+  const automationSource = source.automation && typeof source.automation === 'object' ? source.automation : null;
+  const settingsSource = source.settings && typeof source.settings === 'object' ? source.settings : null;
+  const supportSource = source.support && typeof source.support === 'object' ? source.support : null;
 
   const view = CHAT_SCOPES.has(chatsSource.view) ? chatsSource.view : defaults.chats.view;
   let reply = CHAT_SCOPES.has(chatsSource.reply) ? chatsSource.reply : defaults.chats.reply;
   if (view === 'none') reply = 'none';
   else if (view === 'assigned' && reply === 'all') reply = 'assigned';
+
+  const channelManage = bool(channelsSource.manage, defaults.channels.manage);
+  const workspaceEdit = bool(workspaceSource.edit, defaults.workspace.edit);
+  const workspaceView = Object.prototype.hasOwnProperty.call(workspaceSource, 'view')
+    ? bool(workspaceSource.view, defaults.workspace.view)
+    : true;
 
   return {
     chats: {
@@ -154,7 +192,22 @@ export function normalizePermissions(raw, roleKey = 'agent') {
       manage: bool(campaignsSource.manage, defaults.campaigns.manage)
     },
     channels: {
-      manage: bool(channelsSource.manage, defaults.channels.manage)
+      manage: channelManage,
+      // Older role JSON only stored channels.manage; inherit that for new channel actions.
+      templates: Object.prototype.hasOwnProperty.call(channelsSource, 'templates')
+        ? bool(channelsSource.templates, defaults.channels.templates)
+        : channelManage,
+      payments: Object.prototype.hasOwnProperty.call(channelsSource, 'payments')
+        ? bool(channelsSource.payments, defaults.channels.payments)
+        : channelManage,
+      import: Object.prototype.hasOwnProperty.call(channelsSource, 'import')
+        ? bool(channelsSource.import, defaults.channels.import)
+        : channelManage
+    },
+    integrations: {
+      manage: integrationsSource
+        ? bool(integrationsSource.manage, defaults.integrations.manage)
+        : defaults.integrations.manage
     },
     developer: {
       manage: bool(developerSource.manage, defaults.developer.manage)
@@ -166,7 +219,20 @@ export function normalizePermissions(raw, roleKey = 'agent') {
       manage: bool(rolesSource.manage, defaults.roles.manage)
     },
     workspace: {
-      edit: bool(workspaceSource.edit, defaults.workspace.edit)
+      view: workspaceView || workspaceEdit,
+      edit: workspaceEdit
+    },
+    automation: {
+      // Older role JSON gated Automation through workspace.edit.
+      manage: automationSource
+        ? bool(automationSource.manage, defaults.automation.manage)
+        : workspaceEdit
+    },
+    settings: {
+      view: settingsSource ? bool(settingsSource.view, defaults.settings.view) : defaults.settings.view
+    },
+    support: {
+      view: supportSource ? bool(supportSource.view, defaults.support.view) : defaults.support.view
     }
   };
 }
@@ -191,7 +257,8 @@ export function hasPermission(principal, path) {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'string') return value !== 'none';
   // Fall back to legacy admin/agent ranks when permissions were not attached.
-  if (['channels.manage', 'developer.manage', 'team.manage', 'roles.manage', 'workspace.edit',
+  if (['channels.manage', 'channels.templates', 'channels.payments', 'channels.import', 'integrations.manage',
+    'developer.manage', 'team.manage', 'roles.manage', 'workspace.edit', 'automation.manage',
     'contacts.delete', 'chats.delete'].includes(path)) {
     return ['owner', 'admin'].includes(principal.membership?.role);
   }
@@ -203,6 +270,19 @@ export function requirePermission(principal, path) {
     throw rolesError(403, 'Insufficient workspace permission.');
   }
   return principal;
+}
+
+export function requireAnyPermission(principal, paths) {
+  const list = Array.isArray(paths) ? paths : [paths];
+  if (!list.some((path) => hasPermission(principal, path))) {
+    throw rolesError(403, 'Insufficient workspace permission.');
+  }
+  return principal;
+}
+
+export function hasAnyChannelPermission(principal) {
+  return ['channels.manage', 'channels.templates', 'channels.payments', 'channels.import']
+    .some((path) => hasPermission(principal, path));
 }
 
 export function chatScope(principal, action = 'view') {
@@ -369,6 +449,35 @@ export async function createWorkspaceRole(env, principal, payload = {}) {
   return { ok: true, item: roleView(row) };
 }
 
+export async function revokeSessionsForWorkspaceRole(env, workspaceId, roleKey, revokedAt = new Date().toISOString()) {
+  const workspace = String(workspaceId || '').trim();
+  const key = String(roleKey || '').trim();
+  if (!workspace || !key) {
+    return { signedOutCount: 0, membershipIds: [] };
+  }
+  const members = await env.DB.prepare(`SELECT membership_id, user_id FROM memberships
+    WHERE workspace_id=?1 AND role=?2 AND status='active'`)
+    .bind(workspace, key).all();
+  const membershipIds = (members.results || []).map((row) => String(row.membership_id || '')).filter(Boolean);
+  if (!membershipIds.length) {
+    return { signedOutCount: 0, membershipIds: [] };
+  }
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM mobile_push_devices WHERE session_id IN (
+      SELECT s.session_id FROM sessions s
+      INNER JOIN memberships m ON m.user_id=s.user_id AND m.workspace_id=s.workspace_id
+      WHERE s.workspace_id=?1 AND s.revoked_at IS NULL AND m.role=?2 AND m.status='active'
+    )`).bind(workspace, key),
+    env.DB.prepare(`UPDATE sessions SET revoked_at=?3
+      WHERE workspace_id=?1 AND revoked_at IS NULL
+        AND user_id IN (
+          SELECT user_id FROM memberships
+          WHERE workspace_id=?1 AND role=?2 AND status='active'
+        )`).bind(workspace, key, revokedAt)
+  ]);
+  return { signedOutCount: membershipIds.length, membershipIds };
+}
+
 export async function updateWorkspaceRole(env, principal, roleKey, payload = {}) {
   requirePermission(principal, 'roles.manage');
   const workspaceId = principal.workspace.workspaceId;
@@ -382,17 +491,25 @@ export async function updateWorkspaceRole(env, principal, roleKey, payload = {})
   }
   const name = payload.name === undefined ? row.name : cleanRoleName(payload.name);
   const description = payload.description === undefined ? (row.description || '') : cleanRoleDescription(payload.description);
+  const previousPermissions = normalizePermissions(JSON.parse(row.permissions_json || '{}'), key);
   const permissions = payload.permissions === undefined
-    ? normalizePermissions(JSON.parse(row.permissions_json || '{}'), key)
+    ? previousPermissions
     : normalizePermissions(payload.permissions, key);
+  const permissionsChanged = JSON.stringify(previousPermissions) !== JSON.stringify(permissions);
   const now = new Date().toISOString();
   await env.DB.prepare(`UPDATE workspace_roles SET name=?3,description=?4,permissions_json=?5,updated_at=?6
     WHERE workspace_id=?1 AND role_key=?2`)
     .bind(workspaceId, key, name, description, JSON.stringify(permissions), now).run();
+  const signedOut = permissionsChanged
+    ? await revokeSessionsForWorkspaceRole(env, workspaceId, key, now)
+    : { signedOutCount: 0, membershipIds: [] };
   const memberCount = await env.DB.prepare(`SELECT COUNT(*) AS count FROM memberships
     WHERE workspace_id=?1 AND role=?2`).bind(workspaceId, key).first();
   return {
     ok: true,
+    permissionsChanged,
+    signedOutCount: signedOut.signedOutCount,
+    membershipIds: signedOut.membershipIds,
     item: roleView({
       ...row,
       name,
@@ -449,6 +566,8 @@ export async function assertAssignableRole(env, workspaceId, roleKey, { allowOwn
     || permissions.team.manage
     || permissions.roles.manage
     || permissions.channels.manage
+    || permissions.channels.payments
+    || permissions.integrations.manage
     || permissions.developer.manage
     || permissions.workspace.edit;
   return { roleKey: key, permissions, isElevated };

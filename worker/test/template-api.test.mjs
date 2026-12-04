@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { encryptChannelCredential, handleRequest, renderWhatsAppTemplatePreview } from '../src/index.js';
+import { buildMetaComponentsFromHelixcerVariables, encryptChannelCredential, handleRequest, renderWhatsAppTemplatePreview } from '../src/index.js';
 
 class TestD1Statement {
   constructor(statement, values = []) {
@@ -107,15 +107,28 @@ async function metaSignature(raw, secret) {
   return `sha256=${Buffer.from(signature).toString('hex')}`;
 }
 
-async function insertKey(database, token, apiKeyId, prefix) {
+async function insertKey(database, token, apiKeyId, prefix, scopes = ['whatsapp:template:send', 'messages:read', 'contacts:write']) {
   const now = new Date().toISOString();
   database.prepare(`INSERT INTO api_keys
       (api_key_id,workspace_id,name,key_prefix,secret_hash,scopes_json,allowed_channel_ids_json,status,created_at,updated_at)
-    VALUES (?, 'ws_default', 'Integration key', ?, ?, '["whatsapp:template:send","messages:read"]', '[]', 'active', ?, ?)`)
-    .run(apiKeyId, prefix, await sha256(token), now, now);
+    VALUES (?, 'ws_default', 'Integration key', ?, ?, ?, '[]', 'active', ?, ?)`)
+    .run(apiKeyId, prefix, await sha256(token), JSON.stringify(scopes), now, now);
 }
 
-function postTemplate(token, idempotencyKey, body, headers = {}) {
+function postContact(token, body, headers = {}) {
+  return new Request('https://api.chat.helixcer.com/api/v1/contacts', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Workspace-Id': 'ws_default',
+      'Content-Type': 'application/json',
+      ...headers
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+function postTemplate(token, idempotencyKey, body, headers = {}, pathname = '/api/v1/whatsapp/template-messages') {
   const requestHeaders = {
     Authorization: `Bearer ${token}`,
     'X-Workspace-Id': 'ws_default',
@@ -123,9 +136,22 @@ function postTemplate(token, idempotencyKey, body, headers = {}) {
     ...headers
   };
   if (idempotencyKey) requestHeaders['Idempotency-Key'] = idempotencyKey;
-  return new Request('https://api.chat.helixcer.com/api/v1/whatsapp/template-messages', {
+  return new Request(`https://api.chat.helixcer.com${pathname}`, {
     method: 'POST',
     headers: requestHeaders,
+    body: JSON.stringify(body)
+  });
+}
+
+function postMessageStatus(token, body, headers = {}) {
+  return new Request('https://api.chat.helixcer.com/api/v1/messages/status', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Workspace-Id': 'ws_default',
+      'Content-Type': 'application/json',
+      ...headers
+    },
     body: JSON.stringify(body)
   });
 }
@@ -153,6 +179,40 @@ test('template inbox preview renders approved copy, runtime values, footer, and 
     'Invoice INV-1001 costs ₹1,499.00 and is due 31 October 2026.',
     'Thank you',
     'Actions: View invoice, Need help'
+  ].join('\n'));
+
+  const namedRendered = renderWhatsAppTemplatePreview({
+    components: [
+      { type: 'header', format: 'text', text: 'Order {{order_id}}' },
+      { type: 'body', text: 'Hi {{name}}, your order {{order}} is ready.' },
+      {
+        type: 'buttons',
+        // Meta URL buttons use {{1}} even when header/body are named.
+        buttons: [{ type: 'url', text: 'Track', url: 'https://example.com/orders/{{1}}' }]
+      }
+    ]
+  }, {
+    components: [
+      { type: 'header', parameters: [{ type: 'text', parameter_name: 'order_id', text: '1234' }] },
+      {
+        type: 'body',
+        parameters: [
+          { type: 'text', parameter_name: 'name', text: 'nisar' },
+          { type: 'text', parameter_name: 'order', text: '2' }
+        ]
+      },
+      {
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: '123' }]
+      }
+    ]
+  });
+  assert.equal(namedRendered, [
+    'Order 1234',
+    'Hi nisar, your order 2 is ready.',
+    'Actions: Track'
   ].join('\n'));
 });
 
@@ -220,6 +280,233 @@ test('Developer API requires the API key workspace header and rejects mismatches
   }
 });
 
+test('Helixcer format endpoint expands variables and leaves the Meta endpoint unchanged', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_helixcer1.${'h'.repeat(43)}`;
+  await insertKey(database, token, 'key-helixcer', 'hxc_live_helixcer1');
+  const waits = [];
+  const originalFetch = globalThis.fetch;
+  let providerBody = null;
+  globalThis.fetch = async (_url, init = {}) => {
+    providerBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.helixcer-format' }] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    const helixcer = await handleRequest(postTemplate(token, 'helixcer-format-1', {
+      channelId: 'wa-sales', to: '919876543210',
+      template: { name: 'order_update', language: { code: 'en_US' } },
+      variables: [
+        { component: 'header', '1': 'Rahul' },
+        { component: 'body', '1': 'ORDR-1', '2': 'In Transit' },
+        { component: 'button', index: 0, '1': 'track-abc' }
+      ]
+    }, {}, '/api/v1/whatsapp/helixcer/template-messages'), env, {
+      waitUntil(promise) { waits.push(promise); }
+    });
+    assert.equal(helixcer.status, 202);
+    await Promise.all(waits);
+    assert.equal(providerBody?.template?.name, 'order_update');
+    assert.deepEqual(providerBody?.template?.components, [
+      { type: 'header', parameters: [{ type: 'text', text: 'Rahul' }] },
+      { type: 'body', parameters: [{ type: 'text', text: 'ORDR-1' }, { type: 'text', text: 'In Transit' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] }
+    ]);
+
+    const metaRejectsVariables = await handleRequest(postTemplate(token, 'meta-rejects-variables', {
+      channelId: 'wa-sales', to: '919876543210',
+      template: { name: 'order_update', language: { code: 'en_US' } },
+      variables: [{ component: 'body', '1': 'ORD-1' }]
+    }), env, { waitUntil() {} });
+    assert.equal(metaRejectsVariables.status, 400);
+    const rejected = await metaRejectsVariables.json();
+    assert.equal(rejected.status, false);
+    assert.match(rejected.error.message, /Unsupported request field/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('Helixcer format expands a nested buttons list into one button component per item', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_helixbuttons.${'b'.repeat(43)}`;
+  await insertKey(database, token, 'key-helix-buttons', 'hxc_live_helixbuttons');
+  const waits = [];
+  const originalFetch = globalThis.fetch;
+  let providerBody = null;
+  globalThis.fetch = async (_url, init = {}) => {
+    providerBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.helixcer-buttons' }] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    const response = await handleRequest(postTemplate(token, 'helixcer-buttons-1', {
+      channelId: 'wa-sales', to: '919876543210',
+      template: { name: 'order_update', language: { code: 'en_US' } },
+      variables: [
+        { component: 'body', '1': 'ORDR-1', '2': 'In Transit' },
+        {
+          component: 'button',
+          buttons: [
+            { index: 0, '1': 'track-abc' },
+            { index: 1, '1': 'ORD-1001' }
+          ]
+        }
+      ]
+    }, {}, '/api/v1/whatsapp/helixcer/template-messages'), env, {
+      waitUntil(promise) { waits.push(promise); }
+    });
+    assert.equal(response.status, 202);
+    await Promise.all(waits);
+    assert.deepEqual(providerBody?.template?.components, [
+      { type: 'body', parameters: [{ type: 'text', text: 'ORDR-1' }, { type: 'text', text: 'In Transit' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] },
+      { type: 'button', sub_type: 'url', index: '1', parameters: [{ type: 'text', text: 'ORD-1001' }] }
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('buildMetaComponentsFromHelixcerVariables supports nested buttons with default indexes and subTypes', () => {
+  const components = buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'Asha' },
+    {
+      component: 'button',
+      buttons: [
+        { '1': 'track-abc' },
+        { subType: 'quick_reply', '1': 'CONFIRM_ORDER_1001' }
+      ]
+    }
+  ], {
+    variables: [
+      { component: 'body', key: '1', kind: 'text', parameterIndex: 0 },
+      { component: 'button', key: '1', kind: 'url', buttonIndex: 0, parameterIndex: 0 },
+      { component: 'button', key: '1', kind: 'quick_reply', buttonIndex: 1, parameterIndex: 0 }
+    ]
+  });
+  assert.deepEqual(components, [
+    { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] },
+    { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: 'CONFIRM_ORDER_1001' }] }
+  ]);
+});
+
+test('inline single-button entry produces the same components as a one-item buttons list', () => {
+  const definition = {
+    variables: [
+      { component: 'body', key: '1', kind: 'text', parameterIndex: 0 },
+      { component: 'button', key: '1', kind: 'url', buttonIndex: 0, parameterIndex: 0 }
+    ]
+  };
+  const inline = buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'Asha' },
+    { component: 'button', index: 0, '1': 'track-abc' }
+  ], definition);
+  const nested = buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'Asha' },
+    { component: 'button', buttons: [{ index: 0, '1': 'track-abc' }] }
+  ], definition);
+  assert.deepEqual(inline, nested);
+  assert.deepEqual(nested, [
+    { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] }
+  ]);
+});
+
+test('buildMetaComponentsFromHelixcerVariables rejects malformed nested buttons', () => {  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', buttons: [{ '1': 'x' }] }
+  ]), /only allowed on button entries/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', index: 0, buttons: [{ '1': 'x' }] }
+  ]), /cannot specify both an index and a buttons list/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', '1': 'x', buttons: [{ '1': 'y' }] }
+  ]), /cannot mix direct variable values with a buttons list/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [] }
+  ]), /buttons must be an array of 1 to 10 button objects/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: 'x' }
+  ]), /buttons must be an array of 1 to 10 button objects/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 0, '1': 'a' }, { index: 0, '1': 'b' }] }
+  ]), /duplicate button index/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 10, '1': 'a' }] }
+  ]), /button index must be an integer from 0 to 9/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 0 }] }
+  ]), /must include at least one variable value/);
+  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+    { component: 'button', buttons: [{ index: 0, '1': 'a', order_id: 'ORD-1' }] }
+  ]), /cannot mix numbered and named variables/);
+});
+
+test('Helixcer format infers image header type from the approved template catalogue', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_helixmedia.${'m'.repeat(43)}`;
+  await insertKey(database, token, 'key-helix-media', 'hxc_live_helixmedia');
+  const now = new Date().toISOString();
+  const config = JSON.parse(database.prepare('SELECT config_json FROM channels WHERE channel_id=?').get('wa-sales').config_json);
+  config.wabaId = '2053926168641345';
+  database.prepare('UPDATE channels SET config_json=?, updated_at=? WHERE channel_id=?')
+    .run(JSON.stringify(config), now, 'wa-sales');
+  const waits = [];
+  const originalFetch = globalThis.fetch;
+  let providerBody = null;
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes('/message_templates')) {
+      return new Response(JSON.stringify({
+        data: [{
+          id: 'tmpl-media',
+          name: 'product_ready_image',
+          language: 'en_US',
+          status: 'APPROVED',
+          category: 'MARKETING',
+          components: [
+            { type: 'HEADER', format: 'IMAGE' },
+            { type: 'BODY', text: 'Hello {{1}}' },
+            { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'View', url: 'https://shop.example/p/{{1}}' }] }
+          ]
+        }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    providerBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.helixcer-media' }] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    const response = await handleRequest(postTemplate(token, 'helixcer-media-1', {
+      channelId: 'wa-sales', to: '919876543210',
+      template: { name: 'product_ready_image', language: { code: 'en_US' } },
+      variables: [
+        { component: 'header', '1': 'https://cdn.example.com/products/item.jpg' },
+        { component: 'body', '1': 'Asha' },
+        { component: 'button', index: 0, '1': 'item-1001' }
+      ]
+    }, {}, '/api/v1/whatsapp/helixcer/template-messages'), env, {
+      waitUntil(promise) { waits.push(promise); }
+    });
+    assert.equal(response.status, 202);
+    await Promise.all(waits);
+    assert.deepEqual(providerBody?.template?.components, [
+      { type: 'header', parameters: [{ type: 'image', image: { link: 'https://cdn.example.com/products/item.jpg' } }] },
+      { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'item-1001' }] }
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
 test('external template API accepts requests without an Idempotency-Key', async () => {
   const { database, env } = await fixture();
   const token = `hxc_live_noidem123.${'n'.repeat(43)}`;
@@ -262,7 +549,7 @@ test('external template API accepts requests without an Idempotency-Key', async 
   }
 });
 
-test('external template API preserves existing conversation status on send', async () => {
+test('external template API creates a closed chat and preserves existing conversation status on send', async () => {
   const { database, env } = await fixture();
   const token = `hxc_live_statuskeep.${'s'.repeat(43)}`;
   await insertKey(database, token, 'key-status-keep', 'hxc_live_statuskeep');
@@ -287,7 +574,7 @@ test('external template API preserves existing conversation status on send', asy
 
     await send();
     const conversation = database.prepare('SELECT conversation_id,status FROM conversations').get();
-    assert.equal(conversation.status, 'open');
+    assert.equal(conversation.status, 'closed');
 
     for (const status of ['closed', 'pending', 'open']) {
       database.prepare('UPDATE conversations SET status=? WHERE conversation_id=?')
@@ -307,7 +594,7 @@ test('external template API preserves existing conversation status on send', asy
 });
 
 test('external template API updates contact fields only when supplied and keeps omitted values', async () => {
-  const { database, env } = await fixture();
+  const { database, env, broadcasts } = await fixture();
   const token = `hxc_live_contact1.${'c'.repeat(43)}`;
   await insertKey(database, token, 'key-contact-name', 'hxc_live_contact1');
   const originalFetch = globalThis.fetch;
@@ -335,6 +622,10 @@ test('external template API updates contact fields only when supplied and keeps 
     assert.equal(contact.company, 'Acme');
     assert.deepEqual(JSON.parse(contact.tags_json), ['VIP']);
     assert.equal(database.prepare('SELECT display_name FROM channel_identities WHERE contact_id=?').get(contactId).display_name, 'Original name');
+    let conversation = database.prepare('SELECT subject,tags_json,channel_id FROM conversations WHERE contact_id=?').get(contactId);
+    assert.equal(conversation.subject, 'Original name');
+    assert.deepEqual(JSON.parse(conversation.tags_json), ['VIP']);
+    assert.ok(broadcasts.some(event => event.type === 'contact.updated' && event.contactId === contactId));
 
     await send({ ...baseBody, contact: { displayName: 'Updated contact name' } });
     contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?').get(contactId);
@@ -342,18 +633,168 @@ test('external template API updates contact fields only when supplied and keeps 
     assert.equal(contact.company, 'Acme');
     assert.deepEqual(JSON.parse(contact.tags_json), ['VIP']);
     assert.equal(database.prepare('SELECT display_name FROM channel_identities WHERE contact_id=?').get(contactId).display_name, 'Updated contact name');
+    conversation = database.prepare('SELECT subject,tags_json FROM conversations WHERE contact_id=?').get(contactId);
+    assert.equal(conversation.subject, 'Updated contact name');
+    assert.deepEqual(JSON.parse(conversation.tags_json), ['VIP']);
 
     await send({ ...baseBody, contact: { company: 'Helixcer', tags: ['Retail', 'Orders'] } });
     contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?').get(contactId);
     assert.equal(contact.display_name, 'Updated contact name');
     assert.equal(contact.company, 'Helixcer');
     assert.deepEqual(JSON.parse(contact.tags_json), ['Retail', 'Orders']);
+    conversation = database.prepare('SELECT subject,tags_json FROM conversations WHERE contact_id=?').get(contactId);
+    assert.equal(conversation.subject, 'Updated contact name');
+    assert.deepEqual(JSON.parse(conversation.tags_json), ['Retail', 'Orders']);
 
     await send(baseBody);
     contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?').get(contactId);
     assert.equal(contact.display_name, 'Updated contact name');
     assert.equal(contact.company, 'Helixcer');
     assert.deepEqual(JSON.parse(contact.tags_json), ['Retail', 'Orders']);
+    assert.equal(
+      broadcasts.filter(event => event.type === 'contact.updated' && event.contactId === contactId).length,
+      3,
+      'contact.updated only when contact fields are supplied'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('external template API accepts empty or null contact fields to clear stored values', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_contact_empty.${'e'.repeat(43)}`;
+  await insertKey(database, token, 'key-contact-empty', 'hxc_live_contact_empty');
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ messages: [{ id: crypto.randomUUID() }] }), {
+    status: 200, headers: { 'Content-Type': 'application/json' }
+  });
+  const baseBody = {
+    channelId: 'wa-sales', to: '+91 98765 43210',
+    template: { name: 'order_update', language: { code: 'en_US' } }
+  };
+  try {
+    const send = async (body) => {
+      const waits = [];
+      const response = await handleRequest(postTemplate(token, null, body), env, {
+        waitUntil(promise) { waits.push(promise); }
+      });
+      assert.equal(response.status, 202, await response.text());
+      await Promise.all(waits);
+      return response;
+    };
+
+    // New contact: empty/null fields store as empty (not rejected).
+    await send({
+      ...baseBody,
+      to: '+91 91111 11111',
+      contact: { name: '', company: null, tags: null }
+    });
+    const emptyContactId = database.prepare(
+      `SELECT c.contact_id FROM contacts c
+        JOIN contact_identities ci ON ci.contact_id=c.contact_id
+        WHERE ci.profile_id=? LIMIT 1`
+    ).get('91111111111')?.contact_id
+      || database.prepare('SELECT contact_id FROM contacts ORDER BY created_at DESC LIMIT 1').get().contact_id;
+    let contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?')
+      .get(emptyContactId);
+    assert.ok(contact, 'new contact should be created');
+    assert.equal(contact.display_name, '');
+    assert.equal(contact.company, '');
+    assert.deepEqual(JSON.parse(contact.tags_json), []);
+
+    // Existing contact: explicit empty/null clears previously set values.
+    await send({ ...baseBody, contact: { name: 'Nisar', company: 'DropX', tags: ['logistics'] } });
+    const contactId = database.prepare(
+      `SELECT c.contact_id FROM contacts c
+        JOIN contact_identities ci ON ci.contact_id=c.contact_id
+        WHERE ci.profile_id=? AND c.contact_id!=? LIMIT 1`
+    ).get('919876543210', emptyContactId)?.contact_id
+      || database.prepare('SELECT contact_id FROM contacts WHERE contact_id!=? ORDER BY created_at DESC LIMIT 1')
+        .get(emptyContactId).contact_id;
+    contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?')
+      .get(contactId);
+    assert.equal(contact.display_name, 'Nisar');
+    assert.equal(contact.company, 'DropX');
+    assert.deepEqual(JSON.parse(contact.tags_json), ['logistics']);
+
+    await send({ ...baseBody, contact: { company: '', tags: [] } });
+    contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?')
+      .get(contactId);
+    assert.equal(contact.display_name, 'Nisar');
+    assert.equal(contact.company, '');
+    assert.deepEqual(JSON.parse(contact.tags_json), []);
+    assert.deepEqual(
+      JSON.parse(database.prepare('SELECT tags_json FROM conversations WHERE contact_id=?').get(contactId).tags_json),
+      []
+    );
+
+    await send({ ...baseBody, contact: { name: null, company: null, tags: null } });
+    contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?')
+      .get(contactId);
+    assert.equal(contact.display_name, '');
+    assert.equal(contact.company, '');
+    assert.deepEqual(JSON.parse(contact.tags_json), []);
+    assert.equal(
+      database.prepare('SELECT subject FROM conversations WHERE contact_id=?').get(contactId).subject,
+      ''
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('external template API updates inbox subject even when conversation channel_id differs', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_contact2.${'c'.repeat(43)}`;
+  await insertKey(database, token, 'key-contact-channel', 'hxc_live_contact2');
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ messages: [{ id: crypto.randomUUID() }] }), {
+    status: 200, headers: { 'Content-Type': 'application/json' }
+  });
+  const baseBody = {
+    channelId: 'wa-sales', to: '+91 98765 43210',
+    template: { name: 'order_update', language: { code: 'en_US' } }
+  };
+  try {
+    const send = async (body) => {
+      const waits = [];
+      const response = await handleRequest(postTemplate(token, null, body), env, {
+        waitUntil(promise) { waits.push(promise); }
+      });
+      assert.equal(response.status, 202);
+      await Promise.all(waits);
+    };
+
+    await send({ ...baseBody, contact: { name: 'Stale route', company: 'DropX', tags: ['logistics'] } });
+    const contactId = database.prepare('SELECT contact_id FROM contacts').get().contact_id;
+    const now = new Date().toISOString();
+    database.prepare(`INSERT INTO channels
+        (channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+      VALUES ('wa-other','WhatsApp Other','whatsapp_cloud','whatsapp_cloud',1,'["text","template"]','{}','WA_OTHER',?,?, 'ws_default')`)
+      .run(now, now);
+    // Simulate a unified conversation whose last route no longer matches this send channel.
+    database.prepare(`UPDATE conversations SET channel_id='wa-other' WHERE contact_id=?`).run(contactId);
+    assert.equal(
+      database.prepare('SELECT channel_id FROM conversations WHERE contact_id=?').get(contactId).channel_id,
+      'wa-other'
+    );
+
+    await send({
+      ...baseBody,
+      contact: { name: 'Nisar', company: 'DropX Updated', tags: ['logistics', 'priority'] }
+    });
+    const contact = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?')
+      .get(contactId);
+    assert.equal(contact.display_name, 'Nisar');
+    assert.equal(contact.company, 'DropX Updated');
+    assert.deepEqual(JSON.parse(contact.tags_json), ['logistics', 'priority']);
+    const conversation = database.prepare('SELECT subject,tags_json FROM conversations WHERE contact_id=?')
+      .get(contactId);
+    assert.equal(conversation.subject, 'Nisar');
+    assert.deepEqual(JSON.parse(conversation.tags_json), ['logistics', 'priority']);
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
@@ -431,7 +872,8 @@ test('external template API stores and broadcasts the rendered template and medi
     assert.deepEqual(created.message.template, stored.template);
     assert.deepEqual(created.message.attachment, {
       type: 'document', filename: 'invoice-1001.pdf', mimeType: '', size: 0, caption: '',
-      available: true, external: true, url: 'https://cdn.example.com/invoice-1001.pdf'
+      available: true, external: false,
+      url: `/api/messages/${encodeURIComponent(accepted.messageId)}/attachment`
     });
     assert.equal(created.conversation.lastMessage, expectedText);
     const history = await handleRequest(new Request(
@@ -605,6 +1047,26 @@ test('external template API persists once, dispatches, replays safely, and scope
     assert.equal(statusBody.messageStatus, 'delivered');
     assert.equal(Object.hasOwn(statusBody, 'ok'), false);
 
+    const missingId = '00000000-0000-4000-8000-000000000099';
+    const bulk = await handleRequest(postMessageStatus(token, {
+      messageIds: [accepted.messageId, missingId, accepted.messageId]
+    }), env);
+    assert.equal(bulk.status, 200);
+    const bulkBody = await bulk.json();
+    assert.equal(bulkBody.status, true);
+    assert.equal(Object.hasOwn(bulkBody, 'ok'), false);
+    assert.equal(bulkBody.items.length, 1);
+    assert.equal(bulkBody.items[0].messageId, accepted.messageId);
+    assert.equal(bulkBody.items[0].messageStatus, 'delivered');
+    assert.equal(bulkBody.items[0].channelMessageId, 'wamid.template-1');
+    assert.equal(bulkBody.items[0].statusUrl, statusUrl);
+    assert.deepEqual(bulkBody.missingMessageIds, [missingId]);
+    assert.match(String(bulkBody.requestId || ''), /^[a-f0-9-]{36}$/i);
+
+    const emptyBulk = await handleRequest(postMessageStatus(token, { messageIds: [] }), env);
+    assert.equal(emptyBulk.status, 400);
+    assert.equal((await emptyBulk.json()).error.code, 'invalid_request');
+
     const otherToken = `hxc_live_otherkey1.${'t'.repeat(43)}`;
     await insertKey(database, otherToken, 'key-two', 'hxc_live_otherkey1');
     const hidden = await handleRequest(new Request(statusUrl, {
@@ -614,6 +1076,15 @@ test('external template API persists once, dispatches, replays safely, and scope
     const hiddenBody = await hidden.json();
     assert.equal(hiddenBody.status, false);
     assert.equal(Object.hasOwn(hiddenBody, 'ok'), false);
+
+    const hiddenBulk = await handleRequest(postMessageStatus(otherToken, {
+      messageIds: [accepted.messageId]
+    }), env);
+    assert.equal(hiddenBulk.status, 200);
+    const hiddenBulkBody = await hiddenBulk.json();
+    assert.equal(hiddenBulkBody.status, true);
+    assert.deepEqual(hiddenBulkBody.items, []);
+    assert.deepEqual(hiddenBulkBody.missingMessageIds, [accepted.messageId]);
 
     const browser = await handleRequest(postTemplate(token, 'order-1002-send', body, {
       Origin: 'https://chat.helixcer.com'
@@ -625,6 +1096,34 @@ test('external template API persists once, dispatches, replays safely, and scope
     assert.equal(browserBody.error.code, 'server_to_server_only');
   } finally {
     globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('bulk message status rejects oversized or invalid ID lists', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_bulkstat1.${'b'.repeat(43)}`;
+  await insertKey(database, token, 'key-bulk-status', 'hxc_live_bulkstat1');
+  try {
+    const tooMany = await handleRequest(postMessageStatus(token, {
+      messageIds: Array.from({ length: 101 }, (_, index) => `msg-${String(index).padStart(3, '0')}`)
+    }), env);
+    assert.equal(tooMany.status, 400);
+    assert.equal((await tooMany.json()).error.code, 'invalid_request');
+
+    const invalid = await handleRequest(postMessageStatus(token, {
+      messageIds: ['not valid id!']
+    }), env);
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.code, 'invalid_message_id');
+
+    const literalStatusPath = await handleRequest(new Request(
+      'https://api.chat.helixcer.com/api/v1/messages/status', {
+        headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Id': 'ws_default' }
+      }), env);
+    assert.equal(literalStatusPath.status, 404);
+    assert.equal((await literalStatusPath.json()).error.code, 'message_not_found');
+  } finally {
     database.close();
   }
 });
@@ -672,6 +1171,7 @@ test('API key management reveals a secret once, stores only its hash, lists meta
     const created = await createdResponse.json();
     assert.match(created.apiKey, /^hxc_live_[A-Za-z0-9_-]{8,32}\.[A-Za-z0-9_-]{32,128}$/);
     assert.equal(created.item.name, 'Order system');
+    assert.deepEqual(created.item.scopes, ['whatsapp:template:send', 'messages:read', 'contacts:write']);
     assert.equal(Object.hasOwn(created.item, 'allowedChannelIds'), false);
     const stored = database.prepare('SELECT key_prefix,secret_hash,allowed_channel_ids_json FROM api_keys WHERE api_key_id=?').get(created.item.apiKeyId);
     assert.equal(stored.key_prefix, created.item.keyPrefix);
@@ -810,6 +1310,145 @@ test('external WhatsApp API lists and fetches templates by channel', async () =>
     assert.equal(providerPaths.some(path => path.includes('name=order_confirmation')), true);
   } finally {
     globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('external contacts API creates a contact and requires contacts:write', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_contacts1.${'c'.repeat(43)}`;
+  await insertKey(database, token, 'key-contacts', 'hxc_live_contacts1');
+  const limitedToken = `hxc_live_contacts0.${'d'.repeat(43)}`;
+  await insertKey(database, limitedToken, 'key-contacts-limited', 'hxc_live_contacts0',
+    ['whatsapp:template:send', 'messages:read']);
+
+  try {
+    const createdResponse = await handleRequest(postContact(token, {
+      name: 'Asha Sharma',
+      company: 'Acme Retail',
+      tags: ['lead', 'invoice'],
+      platformIds: {
+        whatsapp: '+91 99999 99999',
+        email: 'Asha@Example.com'
+      }
+    }), env);
+    assert.equal(createdResponse.status, 201);
+    assert.equal(createdResponse.headers.get('X-Request-Id')?.length > 0, true);
+    const created = await createdResponse.json();
+    assert.equal(created.status, true);
+    assert.equal(typeof created.requestId, 'string');
+    assert.equal(typeof created.contactId, 'string');
+    assert.equal(created.item.displayName, 'Asha Sharma');
+    assert.equal(created.item.company, 'Acme Retail');
+    assert.deepEqual(created.item.tags, ['lead', 'invoice']);
+    assert.equal(created.item.platformIds.whatsapp, '919999999999');
+    assert.equal(created.item.platformIds.email, 'asha@example.com');
+    assert.equal(created.item.platformIds.telegram, '');
+    assert.equal(Object.hasOwn(created.item, 'identities'), false);
+
+    const row = database.prepare('SELECT display_name,company,tags_json FROM contacts WHERE contact_id=?')
+      .get(created.contactId);
+    assert.equal(row.display_name, 'Asha Sharma');
+    assert.equal(row.company, 'Acme Retail');
+    assert.deepEqual(JSON.parse(row.tags_json), ['lead', 'invoice']);
+    const platforms = database.prepare(
+      'SELECT platform,profile_id FROM contact_platform_ids WHERE contact_id=? ORDER BY platform'
+    ).all(created.contactId).map(row => ({ platform: row.platform, profile_id: row.profile_id }));
+    assert.deepEqual(platforms, [
+      { platform: 'email', profile_id: 'asha@example.com' },
+      { platform: 'whatsapp', profile_id: '919999999999' }
+    ]);
+
+    const missingIds = await handleRequest(postContact(token, {
+      name: 'No Platforms'
+    }), env);
+    assert.equal(missingIds.status, 400);
+    assert.equal((await missingIds.json()).error.code, 'invalid_request');
+
+    const emptyIds = await handleRequest(postContact(token, {
+      name: 'Empty Platforms',
+      platformIds: { whatsapp: '', email: '' }
+    }), env);
+    assert.equal(emptyIds.status, 400);
+    assert.equal((await emptyIds.json()).error.code, 'invalid_request');
+
+    const denied = await handleRequest(postContact(limitedToken, {
+      name: 'Blocked',
+      platformIds: { whatsapp: '918888888888' }
+    }), env);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).error.code, 'insufficient_scope');
+  } finally {
+    database.close();
+  }
+});
+
+test('Developer API connection endpoint returns workspace and channel names', async () => {
+  const { database, env } = await fixture();
+  const token = `hxc_live_connect01.${'k'.repeat(43)}`;
+  await insertKey(database, token, 'key-connection', 'hxc_live_connect01');
+  database.prepare(`UPDATE workspaces SET name=? WHERE workspace_id=?`)
+    .run('Helixcer Demo Workspace', 'ws_default');
+  try {
+    const ok = await handleRequest(new Request(
+      'https://api.chat.helixcer.com/api/v1/connection?channelId=wa-sales',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Workspace-Id': 'ws_default'
+        }
+      }
+    ), env);
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.equal(body.status, true);
+    assert.equal(body.workspaceId, 'ws_default');
+    assert.equal(body.workspaceName, 'Helixcer Demo Workspace');
+    assert.equal(body.channelId, 'wa-sales');
+    assert.equal(body.channelName, 'WhatsApp Sales');
+    assert.equal(body.connectorType, 'whatsapp_cloud');
+    assert.equal(body.platformLabel, 'WhatsApp');
+    assert.equal(body.enabled, true);
+
+    const missing = await handleRequest(new Request(
+      'https://api.chat.helixcer.com/api/v1/connection',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Workspace-Id': 'ws_default'
+        }
+      }
+    ), env);
+    assert.equal(missing.status, 400);
+
+    const unknown = await handleRequest(new Request(
+      'https://api.chat.helixcer.com/api/v1/connection?channelId=missing-channel',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Workspace-Id': 'ws_default'
+        }
+      }
+    ), env);
+    assert.equal(unknown.status, 404);
+    assert.equal((await unknown.json()).error.code, 'channel_not_found');
+
+    const messyAuth = await handleRequest(new Request(
+      'https://api.chat.helixcer.com/api/v1/connection?channelId=wa-sales',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer  ${token} \n`,
+          'X-Workspace-Id': 'ws_default'
+        }
+      }
+    ), env);
+    assert.equal(messyAuth.status, 200);
+    assert.equal((await messyAuth.json()).workspaceName, 'Helixcer Demo Workspace');
+  } finally {
     database.close();
   }
 });

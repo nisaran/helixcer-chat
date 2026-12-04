@@ -1,5 +1,27 @@
+import {
+  amazonInboundEventFromEmail,
+  amazonInSellerEmailDomain,
+  amazonInSellerMailbox,
+  classifyAmazonSellerEcho,
+  extractAmazonEmailMetadata,
+  extractEmailLocalPart,
+  extractMimeHeader,
+  extractPlainTextFromMime,
+  findAmazonInSellerRecipient,
+  isAmazonIncomingSenderAllowed,
+  normalizeAmazonInboundEmail,
+  parseAmazonInSellerRecipient,
+  verifyAmazonInboundSecret
+} from './amazon-email.js';
+import { sendChannelEmail } from './mail.js';
+import {
+  downloadVoucherMedia,
+  loadVoucherMediaForWorkspace,
+  uploadVoucherMedia,
+  voucherMediaPath
+} from './voucher-media.js';
 import { applyCampaignActions, campaignDispatchState } from './campaign-controls.js';
-﻿import {
+import {
   acceptInvitationWithPassword,
   authenticateRequest,
   changePassword,
@@ -31,20 +53,98 @@ import {
   exchangeGoogleBusinessCode,
   fetchGoogleBusinessEmail,
   googleBusinessOAuthCookieHeader,
+  decodePubSubPushMessage,
+  getGoogleBusinessReview,
+  googleReviewIdFromChannelProfile,
   listGoogleBusinessLocations,
+  listGoogleBusinessReviews,
+  normalizeGoogleReviewToInbound,
   parseGoogleBusinessLocationSelection,
+  parseGoogleReviewNotification,
   readGoogleBusinessOAuthCookie,
   refreshGoogleBusinessToken,
+  updateGoogleBusinessNotificationSetting,
+  updateGoogleBusinessReviewReply,
   verifyGoogleBusinessLocation
 } from './google-business.js';
+import {
+  exchangeMetaEmbeddedSignupCode,
+  generateWhatsAppTwoStepPin,
+  generateWhatsAppVerifyToken,
+  metaEmbeddedSignupPublicConfig,
+  metaGraphApiVersion,
+  metaWhatsAppAppCallbackUri,
+  metaWhatsAppAppVerifyToken,
+  parseWhatsAppEmbeddedSignupSession,
+  registerWhatsAppEmbeddedSignupPhone,
+  requireMetaEmbeddedSignupConfig,
+  isWhatsAppCoexistenceSignup,
+  requestWhatsAppSmbAppData,
+  shouldRegisterWhatsAppPhone,
+  subscribeWhatsAppEmbeddedSignupWebhooks
+} from './meta-embedded-signup.js';
+import {
+  buildInstagramAuthorizeUrl,
+  clearInstagramOAuthCookieHeader,
+  exchangeInstagramAuthorizationCode,
+  fetchInstagramLoginProfile,
+  instagramGraphApiHost,
+  instagramLoginPublicConfig,
+  instagramMetaAppId,
+  instagramMetaAppSecret,
+  instagramOAuthCookieHeader,
+  metaInstagramAppCallbackUri,
+  metaInstagramAppVerifyToken,
+  metaInstagramAppWebhookPath,
+  readInstagramOAuthCookie,
+  requireInstagramLoginConfig,
+  subscribeInstagramAccountWebhooks,
+  usesSharedInstagramAppWebhook
+} from './instagram-login.js';
+import {
+  buildMessengerAuthorizeUrl,
+  clearMessengerOAuthCookieHeader,
+  exchangeMessengerAuthorizationCode,
+  fetchMessengerLoginProfile,
+  messengerLoginPublicConfig,
+  messengerMetaAppId,
+  messengerMetaAppSecret,
+  messengerOAuthCookieHeader,
+  metaMessengerAppCallbackUri,
+  metaMessengerAppVerifyToken,
+  metaMessengerAppWebhookPath,
+  readMessengerOAuthCookie,
+  requireMessengerLoginConfig,
+  subscribeMessengerPageWebhooks,
+  usesSharedMessengerAppWebhook
+} from './messenger-login.js';
+import {
+  activePaymentConfigurations,
+  buildWhatsAppPaymentInteractive,
+  buildWhatsAppPaymentMessagePayload,
+  fetchWhatsAppPaymentConfigurations,
+  findActivePaymentConfiguration,
+  formatCurrencyPreview,
+  formatInrPreview,
+  parsePaymentAmountRupees,
+  validatePaymentRequestInput
+} from './whatsapp-payments.js';
+import {
+  WHATSAPP_BUSINESS_VERTICALS,
+  WHATSAPP_PROFILE_PICTURE_LIMITS,
+  fetchWhatsAppBusinessProfile,
+  updateWhatsAppBusinessProfileOnMeta
+} from './whatsapp-business-profile.js';
 import {
   assertChatAccess,
   attachPrincipalPermissions,
   chatScope,
   createWorkspaceRole,
   deleteWorkspaceRole,
+  hasAnyChannelPermission,
   hasPermission,
   listWorkspaceRoles,
+  requireAnyPermission,
   requirePermission,
   updateWorkspaceRole
 } from './roles.js';
@@ -77,6 +177,15 @@ import {
   updateWorkspaceMember
 } from './platform.js';
 import {
+  createPlatformNotification,
+  deletePlatformNotification,
+  listMyNotifications,
+  listPlatformNotifications,
+  markAllMyNotificationsRead,
+  markMyNotificationRead,
+  sendPlatformNotification
+} from './platform-notifications.js';
+import {
   INTERAKT_SOURCE,
   extractInteraktCustomer,
   mapInteraktMessage,
@@ -97,7 +206,26 @@ import {
   serializeCampaignRecipient
 } from './campaigns.js';
 
-const API_VERSION = '2026-11-05-continuous-campaigns';
+import {
+  AUTOMATION_TIMEZONES,
+  automationAppliesToChannel,
+  defaultAutomationSettings,
+  localDayKey,
+  parseAutomationChannelIds,
+  parseTimeToMinutes,
+  renderAutomationMessage,
+  serializeAutomationSettings,
+  shouldSendGreeting,
+  shouldSendOutOfOffice
+} from './automation.js';
+import {
+  TEMPLATE_MAPPING_SOURCES,
+  serializeWhatsAppTemplateMappingRow,
+  templateMappingKey,
+  validateWhatsAppTemplateMappingsUpsert
+} from './template-mappings.js';
+
+const API_VERSION = '2026-11-29-conversation-company';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -118,11 +246,17 @@ const WHATSAPP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const TELEGRAM_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const EXTERNAL_API_OPERATION = 'whatsapp.template.send';
 const EXTERNAL_API_IDEMPOTENCY_DAYS = 7;
+const EXTERNAL_API_MAX_MESSAGE_STATUS_IDS = 100;
+const EXTERNAL_API_DEFAULT_SCOPES = Object.freeze([
+  'whatsapp:template:send',
+  'messages:read',
+  'contacts:write'
+]);
 const LEGACY_WORKSPACE_ID = 'ws_default';
 const WHATSAPP_TEMPLATE_CACHE_SECONDS = 5 * 60;
 const WHATSAPP_TEMPLATE_CACHE_ORIGIN = 'https://template-cache.helixcer.internal';
-const MANAGED_CONNECTORS = new Set(['whatsapp_cloud', 'telegram', 'instagram', 'facebook_messenger', 'google_reviews']);
-const CONTACT_ID_PLATFORMS = Object.freeze(['whatsapp', 'telegram', 'instagram', 'facebook', 'email']);
+const MANAGED_CONNECTORS = new Set(['whatsapp_cloud', 'telegram', 'instagram', 'facebook_messenger', 'google_reviews', 'amazon_in_seller']);
+const CONTACT_ID_PLATFORMS = Object.freeze(['whatsapp', 'telegram', 'instagram', 'facebook', 'email', 'google', 'amazon_in_seller']);
 const CONTACT_ID_PLATFORM_SET = new Set(CONTACT_ID_PLATFORMS);
 // Only these providers expose an address that is portable between connected
 // accounts. Instagram/Facebook profile ids are account/app scoped, so an
@@ -132,7 +266,7 @@ const TEMPLATE_BUTTON_TYPES = new Set(['quick_reply', 'url', 'phone_number', 'co
 const CONNECTOR_DEFINITIONS = {
   whatsapp_cloud: {
     label: 'WhatsApp Cloud API', webhookPath: 'whatsapp',
-    configFields: ['wabaId', 'phoneNumberId', 'apiVersion'],
+    configFields: ['wabaId', 'phoneNumberId', 'apiVersion', 'authMode', 'businessId', 'coexistence'],
     requiredConfig: ['wabaId', 'phoneNumberId'], requiredCredentials: ['accessToken', 'verifyToken', 'appSecret'],
     capabilities: ['text', 'attachments']
   },
@@ -150,7 +284,7 @@ const CONNECTOR_DEFINITIONS = {
   },
   facebook_messenger: {
     label: 'Facebook Messenger', webhookPath: 'facebook-messenger',
-    configFields: ['pageId', 'pageName', 'appId', 'apiVersion'],
+    configFields: ['pageId', 'pageName', 'appId', 'apiVersion', 'authMode'],
     requiredConfig: ['pageId'], requiredCredentials: ['accessToken', 'verifyToken', 'appSecret'],
     capabilities: ['text', 'attachments']
   },
@@ -158,7 +292,13 @@ const CONNECTOR_DEFINITIONS = {
     label: 'Google Reviews', webhookPath: 'google-reviews',
     configFields: ['accountId', 'locationId', 'accountName', 'locationName'],
     requiredConfig: ['accountId', 'locationId'], requiredCredentials: ['accessToken', 'refreshToken'],
-    capabilities: ['reviews']
+    capabilities: ['reviews', 'text']
+  },
+  amazon_in_seller: {
+    label: 'Amazon India Seller', webhookPath: 'amazon-in-seller',
+    configFields: [],
+    requiredConfig: [], requiredCredentials: [],
+    capabilities: ['text']
   }
 };
 
@@ -166,8 +306,17 @@ export default {
   fetch(request, env, ctx) {
     return handleRequest(request, env, ctx);
   },
+  async email(message, env, ctx) {
+    await handleAmazonInSellerInboundEmail(message, env, ctx);
+  },
   scheduled(_event, env, ctx) {
-    ctx.waitUntil(Promise.all([wakeCampaignRunners(env), retryDueMessages(env, {nonCampaignOnly:true}), cleanupExpiredAuth(env), cleanupExpiredExternalRequests(env)]));
+    ctx.waitUntil(Promise.all([
+      wakeCampaignRunners(env),
+      retryDueMessages(env, { nonCampaignOnly: true }),
+      cleanupExpiredAuth(env),
+      cleanupExpiredExternalRequests(env),
+      syncDueGoogleReviewsChannels(env)
+    ]));
   }
 };
 
@@ -337,6 +486,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     return new Response(null, { status: 204, headers: cors });
   }
   try {
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname.startsWith('/downloads/')) {
+      return await servePublicDownload(request, env, url.pathname.slice('/downloads/'.length));
+    }
     if (request.method === 'GET' && url.pathname === '/health') {
       return withCors(json({ ok: true, service: 'helixcer-chat-api', version: API_VERSION }), cors);
     }
@@ -348,6 +500,11 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (request.method === 'GET' && url.pathname === '/auth/google/callback') return await finishGoogleOAuthResponse(request, env);
     if (request.method === 'GET' && url.pathname === '/auth/google-business/callback') {
       return await finishGoogleBusinessOAuthResponse(request, env);
+    }
+    if (request.method === 'GET' && (url.pathname === '/auth/instagram/callback'
+      || url.pathname === '/auth/meta/callback'
+      || url.pathname === '/auth/messenger/callback')) {
+      return await finishMetaChannelOAuthResponse(request, env);
     }
     if (request.method === 'GET' && url.pathname === '/auth/mobile/config') {
       return json(mobileAuthConfiguration(env));
@@ -414,20 +571,35 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       const result = await acceptInvitationWithPassword(env, await readJson(request));
       return withCors(passwordSessionResponse(result), cors);
     }
+    if (url.pathname === '/webhooks/whatsapp-app') {
+      return await handleWhatsAppAppWebhook(request, env, ctx);
+    }
     const whatsappMatch = url.pathname.match(/^\/webhooks\/whatsapp\/([^/]+)$/);
     if (whatsappMatch) return await handleWhatsAppWebhook(request, env, decodeURIComponent(whatsappMatch[1]), ctx);
     const telegramMatch = url.pathname.match(/^\/webhooks\/telegram\/([^/]+)$/);
     if (telegramMatch && request.method === 'POST') return await handleTelegramWebhook(request, env, decodeURIComponent(telegramMatch[1]), ctx);
+    if (url.pathname === metaInstagramAppWebhookPath()) {
+      return await handleInstagramSharedAppWebhook(request, env, ctx);
+    }
     const instagramAppMatch = url.pathname.match(/^\/webhooks\/instagram-app\/([^/]+)$/);
     if (instagramAppMatch) return await handleInstagramAppWebhook(request, env, decodeURIComponent(instagramAppMatch[1]), ctx);
     const instagramMatch = url.pathname.match(/^\/webhooks\/instagram\/([^/]+)$/);
     if (instagramMatch) return await handleInstagramWebhook(request, env, decodeURIComponent(instagramMatch[1]), ctx);
+    if (url.pathname === metaMessengerAppWebhookPath()) {
+      return await handleFacebookMessengerSharedAppWebhook(request, env, ctx);
+    }
     const messengerAppMatch = url.pathname.match(/^\/webhooks\/facebook-messenger-app\/([^/]+)$/);
     if (messengerAppMatch) return await handleFacebookMessengerAppWebhook(request, env, decodeURIComponent(messengerAppMatch[1]), ctx);
     const messengerMatch = url.pathname.match(/^\/webhooks\/facebook-messenger\/([^/]+)$/);
     if (messengerMatch) return await handleFacebookMessengerWebhook(request, env, decodeURIComponent(messengerMatch[1]), ctx);
     const genericMatch = url.pathname.match(/^\/webhooks\/generic\/([^/]+)$/);
     if (genericMatch && request.method === 'POST') return await handleGenericWebhook(request, env, decodeURIComponent(genericMatch[1]), ctx);
+    if (url.pathname === '/webhooks/google-reviews-pubsub' && request.method === 'POST') {
+      return await handleGoogleReviewsPubSubWebhook(request, env, ctx);
+    }
+    if (url.pathname === '/webhooks/amazon-in-seller/inbound' && request.method === 'POST') {
+      return await handleAmazonInSellerInboundHttp(request, env, ctx);
+    }
 
     if (url.pathname.startsWith('/api/v1/')) return await handleExternalApi(request, env, ctx, url);
 
@@ -510,7 +682,36 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       if (adminMatch && request.method === 'DELETE') {
         return withCors(json(await removePlatformAdmin(env, principal, decodeURIComponent(adminMatch[1]))), cors);
       }
+      if (url.pathname === '/api/platform/notifications') {
+        if (request.method === 'GET') return withCors(json(await listPlatformNotifications(env)), cors);
+        if (request.method === 'POST') {
+          const payload = await readJson(request);
+          return withCors(json(await createPlatformNotification(env, principal, payload, {
+            send: Boolean(payload?.send),
+            broadcast
+          }), 201), cors);
+        }
+      }
+      const notificationSendMatch = url.pathname.match(/^\/api\/platform\/notifications\/([^/]+)\/send$/);
+      if (notificationSendMatch && request.method === 'POST') {
+        const notificationId = decodeURIComponent(notificationSendMatch[1]);
+        return withCors(json(await sendPlatformNotification(env, notificationId, { broadcast })), cors);
+      }
+      const notificationMatch = url.pathname.match(/^\/api\/platform\/notifications\/([^/]+)$/);
+      if (notificationMatch && request.method === 'DELETE') {
+        return withCors(json(await deletePlatformNotification(env, decodeURIComponent(notificationMatch[1]))), cors);
+      }
       return withCors(json({ ok: false, error: 'API route not found.' }, 404), cors);
+    }
+    if (url.pathname === '/api/notifications' && request.method === 'GET') {
+      return withCors(json(await listMyNotifications(env, principal, url)), cors);
+    }
+    if (url.pathname === '/api/notifications/read-all' && request.method === 'POST') {
+      return withCors(json(await markAllMyNotificationsRead(env, principal)), cors);
+    }
+    const myNotificationMatch = url.pathname.match(/^\/api\/notifications\/([^/]+)\/read$/);
+    if (myNotificationMatch && request.method === 'POST') {
+      return withCors(json(await markMyNotificationRead(env, principal, decodeURIComponent(myNotificationMatch[1]))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'GET') {
       return withCors(json(principalView(principal)), cors);
@@ -570,7 +771,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         page: url.searchParams.get('page') || '1'
       });
       const [channelsRaw, conversationPage, contactPage, tags, workspace] = await Promise.all([
-        listChannels(env, workspaceId, hasPermission(principal, 'channels.manage')),
+        listChannels(env, workspaceId, hasAnyChannelPermission(principal)),
         chatScope(principal, 'view') === 'none'
           ? Promise.resolve({ items: [], nextCursor: '' })
           : listConversations(env, workspaceId, bootstrapUrl, {
@@ -599,12 +800,16 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         tags,
         workspace,
         me: principalView(principal),
+        whatsappEmbeddedSignup: metaEmbeddedSignupPublicConfig(env),
+        instagramLogin: instagramLoginPublicConfig(env),
+        messengerLogin: messengerLoginPublicConfig(env),
         connectorTypes: [
           { value: 'whatsapp_cloud', label: 'WhatsApp Cloud API', capabilities: CONNECTOR_DEFINITIONS.whatsapp_cloud.capabilities },
           { value: 'telegram', label: 'Telegram Bot', capabilities: CONNECTOR_DEFINITIONS.telegram.capabilities },
           { value: 'instagram', label: 'Instagram Messaging', capabilities: CONNECTOR_DEFINITIONS.instagram.capabilities },
           { value: 'facebook_messenger', label: 'Facebook Messenger', capabilities: CONNECTOR_DEFINITIONS.facebook_messenger.capabilities },
-          { value: 'google_reviews', label: 'Google Reviews', capabilities: CONNECTOR_DEFINITIONS.google_reviews.capabilities }
+          { value: 'google_reviews', label: 'Google Reviews', capabilities: CONNECTOR_DEFINITIONS.google_reviews.capabilities },
+          { value: 'amazon_in_seller', label: 'Amazon India Seller', capabilities: CONNECTOR_DEFINITIONS.amazon_in_seller.capabilities }
         ]
       }), cors);
     }
@@ -615,6 +820,16 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       requirePermission(principal, 'workspace.edit');
       const item = await updateWorkspaceProfile(env, workspaceId, await readJson(request), principal);
       await broadcast(env, workspaceId, { type: 'workspace.updated', workspace: item });
+      return withCors(json({ ok: true, item }), cors);
+    }
+    if (url.pathname === '/api/automation' && request.method === 'GET') {
+      requirePermission(principal, 'automation.manage');
+      return withCors(json({ item: await getAutomationSettings(env, workspaceId) }), cors);
+    }
+    if (url.pathname === '/api/automation' && request.method === 'PATCH') {
+      requirePermission(principal, 'automation.manage');
+      const item = await updateAutomationSettings(env, workspaceId, await readJson(request), principal);
+      await broadcast(env, workspaceId, { type: 'automation.updated', automation: item });
       return withCors(json({ ok: true, item }), cors);
     }
     if (url.pathname === '/api/roles' && request.method === 'GET') {
@@ -629,6 +844,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (roleMatch && request.method === 'PATCH') {
       const result = await updateWorkspaceRole(env, principal, decodeURIComponent(roleMatch[1]), await readJson(request));
       await broadcast(env, workspaceId, { type: 'roles.updated' });
+      for (const membershipId of result.membershipIds || []) {
+        await disconnectRealtime(env, workspaceId, { membershipId });
+      }
       return withCors(json(result), cors);
     }
     if (roleMatch && request.method === 'DELETE') {
@@ -637,17 +855,125 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channels' && request.method === 'GET') {
-      requirePermission(principal, 'channels.manage');
+      requireAnyPermission(principal, ['channels.manage', 'channels.templates', 'channels.payments', 'channels.import']);
       return withCors(json({ items: await listChannels(env, workspaceId, true) }), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'GET') {
-      requirePermission(principal, 'channels.manage');
+      requirePermission(principal, 'channels.templates');
       return withCors(json(await listWorkspaceWhatsAppTemplates(env, workspaceId, {
         forceRefresh: url.searchParams.get('refresh') === '1'
       })), cors);
     }
-    if (url.pathname === '/api/channel-data/import-chat' && request.method === 'POST') {
+    if (url.pathname === '/api/channel-data/whatsapp-templates/sample-media' && request.method === 'POST') {
+      requirePermission(principal, 'channels.templates');
+      const result = await uploadWorkspaceWhatsAppTemplateSampleMedia(env, workspaceId, request, principal);
+      return withCors(json(result, 201), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'POST') {
+      requirePermission(principal, 'channels.templates');
+      const result = await createWorkspaceWhatsAppTemplate(env, workspaceId, await readJson(request), principal);
+      await audit(env, principal, 'create', 'whatsapp_template', result.item?.templateId || result.item?.name || '', {
+        channelId: result.channelId, name: result.item?.name, language: result.item?.language?.code
+      });
+      return withCors(json(result, 201), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'PATCH') {
+      requirePermission(principal, 'channels.templates');
+      const result = await updateWorkspaceWhatsAppTemplate(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_template', result.item?.templateId || result.item?.name || '', {
+          channelId: result.channelId, name: result.item?.name, language: result.item?.language?.code
+        });
+      } catch (error) {
+        console.error('whatsapp_template_update_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'DELETE') {
+      requirePermission(principal, 'channels.templates');
+      const result = await deleteWorkspaceWhatsAppTemplate(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'delete', 'whatsapp_template', result.templateId || result.name || '', {
+          channelId: result.channelId, name: result.name, language: result.language
+        });
+      } catch (error) {
+        console.error('whatsapp_template_delete_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-template-mappings' && request.method === 'GET') {
+      requireAnyPermission(principal, ['channels.templates', 'campaigns.manage', 'campaigns.view', 'chats.reply']);
+      return withCors(json(await listWorkspaceWhatsAppTemplateMappings(env, workspaceId)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-template-mappings' && request.method === 'PUT') {
+      requirePermission(principal, 'channels.templates');
+      const result = await upsertWorkspaceWhatsAppTemplateMappings(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_template_mapping', `${result.item.templateName}:${result.item.templateLanguage}`, {
+          channelId: result.item.channelId,
+          mappingCount: result.item.mappings?.length || 0
+        });
+      } catch (error) {
+        console.error('whatsapp_template_mapping_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-payments' && request.method === 'GET') {
+      requirePermission(principal, 'channels.payments');
+      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+      return withCors(json(await getWorkspaceWhatsAppPaymentSettings(env, workspaceId, channelId)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-payments' && request.method === 'PUT') {
+      requirePermission(principal, 'channels.payments');
+      const result = await updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_payment_settings', result.channelId, {
+          defaultConfigurationName: result.item.defaultConfigurationName,
+          defaultProductId: result.item.defaultProductId,
+          productCount: result.item.products.length
+        });
+      } catch (error) {
+        console.error('whatsapp_payment_settings_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-payments/configurations' && request.method === 'GET') {
+      requirePermission(principal, 'channels.payments');
+      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+      return withCors(json(await listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-business-profile' && request.method === 'GET') {
       requirePermission(principal, 'channels.manage');
+      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+      return withCors(json(await getWorkspaceWhatsAppBusinessProfile(env, workspaceId, channelId, principal)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-business-profile' && request.method === 'PUT') {
+      requirePermission(principal, 'channels.manage');
+      const result = await updateWorkspaceWhatsAppBusinessProfile(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_business_profile', result.channelId, {
+          fields: result.updatedFields
+        });
+      } catch (error) {
+        console.error('whatsapp_business_profile_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-business-profile/picture' && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const result = await uploadWorkspaceWhatsAppBusinessProfilePicture(env, workspaceId, request, principal);
+      try {
+        await audit(env, principal, 'update', 'whatsapp_business_profile_picture', result.channelId, {
+          mimeType: result.mimeType,
+          size: result.size
+        });
+      } catch (error) {
+        console.error('whatsapp_business_profile_picture_audit_failed', { error: cleanError(error) });
+      }
+      return withCors(json(result), cors);
+    }
+    if (url.pathname === '/api/channel-data/import-chat' && request.method === 'POST') {
+      requirePermission(principal, 'channels.import');
       const result = await importChatHistory(env, workspaceId, principal, await readImportJson(request));
       await broadcast(env, workspaceId, { type: 'bootstrap.changed' });
       return withCors(json(result, 201), cors);
@@ -673,7 +999,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       requirePermission(principal, 'campaigns.manage');
       const result = await createCampaign(env, workspaceId, await readCampaignJson(request), principal);
       await broadcast(env, workspaceId, { type: 'campaign.updated', campaignId: result.campaignId, campaign: result.item });
-      if (!result.uploading) ctx.waitUntil(wakeCampaignRunner(env, result.campaignId));
+      if (!result.uploading && !result.scheduled) ctx.waitUntil(wakeCampaignRunner(env, result.campaignId));
       return withCors(json(result, 202), cors);
     }
     const campaignRecipientsMatch = url.pathname.match(/^\/api\/campaigns\/([^/]+)\/recipients$/);
@@ -681,7 +1007,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       requirePermission(principal,'campaigns.manage');
       const id = cleanId(decodeURIComponent(campaignRecipientsMatch[1]),'Campaign ID');
       const result = await appendCampaignRecipients(env,workspaceId,id,await readCampaignJson(request),principal);
-      if (!result.uploading) ctx.waitUntil(wakeCampaignRunner(env,id));
+      if (!result.uploading && !result.scheduled) ctx.waitUntil(wakeCampaignRunner(env,id));
       return withCors(json(result),cors);
     }
     const campaignMediaMatch = url.pathname.match(/^\/api\/campaigns\/template-media$/);
@@ -701,6 +1027,26 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       if (limited) return withCors(limited, cors);
       return await startGoogleBusinessChannelOAuth(request, env, principal);
     }
+    if (url.pathname === '/api/channels/oauth/instagram/config' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      return withCors(json(instagramLoginPublicConfig(env)), cors);
+    }
+    if (url.pathname === '/api/channels/oauth/instagram/start' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      const limited = await enforceOAuthRateLimit(request, env);
+      if (limited) return withCors(limited, cors);
+      return await startInstagramLoginChannelOAuth(request, env, principal);
+    }
+    if (url.pathname === '/api/channels/oauth/messenger/config' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      return withCors(json(messengerLoginPublicConfig(env)), cors);
+    }
+    if (url.pathname === '/api/channels/oauth/messenger/start' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      const limited = await enforceOAuthRateLimit(request, env);
+      if (limited) return withCors(limited, cors);
+      return await startMessengerLoginChannelOAuth(request, env, principal);
+    }
     if (url.pathname === '/api/channels/oauth/google-reviews/pending' && request.method === 'GET') {
       requirePermission(principal, 'channels.manage');
       return withCors(json(await getGoogleBusinessPending(env, principal, url.searchParams.get('token') || '')), cors);
@@ -708,6 +1054,19 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (url.pathname === '/api/channels/oauth/google-reviews/confirm' && request.method === 'POST') {
       requirePermission(principal, 'channels.manage');
       const result = await confirmGoogleBusinessChannel(env, principal, await readJson(request));
+      await broadcast(env, workspaceId, { type: 'channel.updated', channelId: result.channelId });
+      ctx.waitUntil(bootstrapGoogleReviewsChannel(env, workspaceId, result.channelId).catch(() => {}));
+      return withCors(json(result, result.created ? 201 : 200), cors);
+    }
+    if (url.pathname === '/api/channels/meta/embedded-signup/config' && request.method === 'GET') {
+      requirePermission(principal, 'channels.manage');
+      return withCors(json(metaEmbeddedSignupPublicConfig(env)), cors);
+    }
+    if (url.pathname === '/api/channels/oauth/whatsapp-embedded/complete' && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const limited = await enforceOAuthRateLimit(request, env);
+      if (limited) return withCors(limited, cors);
+      const result = await completeWhatsAppEmbeddedSignup(env, principal, await readJson(request), request);
       await broadcast(env, workspaceId, { type: 'channel.updated', channelId: result.channelId });
       return withCors(json(result, result.created ? 201 : 200), cors);
     }
@@ -737,6 +1096,38 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       requirePermission(principal, 'channels.manage');
       const channelId = decodeURIComponent(channelVerifyMatch[1]);
       const result = await verifyChannel(env, workspaceId, channelId, request);
+      await broadcast(env, workspaceId, { type: 'channel.updated', channelId });
+      return withCors(json(result), cors);
+    }
+    const channelRegisterWebhookMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/register-webhook$/);
+    if (channelRegisterWebhookMatch && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = decodeURIComponent(channelRegisterWebhookMatch[1]);
+      const result = await registerWhatsAppEmbeddedWebhook(env, workspaceId, channelId, request);
+      await broadcast(env, workspaceId, { type: 'channel.updated', channelId });
+      return withCors(json(result), cors);
+    }
+    const channelSyncHistoryMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/sync-coexistence-history$/);
+    if (channelSyncHistoryMatch && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = decodeURIComponent(channelSyncHistoryMatch[1]);
+      const result = await startWhatsAppCoexistenceHistorySync(env, workspaceId, channelId);
+      await broadcast(env, workspaceId, { type: 'channel.updated', channelId });
+      return withCors(json(result), cors);
+    }
+    const channelCancelSyncMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/cancel-coexistence-sync$/);
+    if (channelCancelSyncMatch && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = decodeURIComponent(channelCancelSyncMatch[1]);
+      const result = await cancelWhatsAppCoexistenceHistorySync(env, workspaceId, channelId);
+      await broadcast(env, workspaceId, { type: 'channel.updated', channelId });
+      return withCors(json(result), cors);
+    }
+    const channelSyncReviewsMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/sync-reviews$/);
+    if (channelSyncReviewsMatch && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const channelId = decodeURIComponent(channelSyncReviewsMatch[1]);
+      const result = await syncGoogleReviewsChannel(env, workspaceId, channelId, { mode: 'manual' });
       await broadcast(env, workspaceId, { type: 'channel.updated', channelId });
       return withCors(json(result), cors);
     }
@@ -850,6 +1241,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       ctx.waitUntil(sendOrQueue(env, result.message.messageId));
       return withCors(json(outboundSendResponse(result), 202), cors);
     }
+    const noteMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/notes$/);
+    if (noteMatch && request.method === 'POST') {
+      const id = decodeURIComponent(noteMatch[1]);
+      const existing = await getConversation(env, workspaceId, id);
+      assertChatAccess(principal, existing, 'reply');
+      const result = await createConversationNote(env, workspaceId, id, await readJson(request), principal);
+      await broadcast(env, workspaceId, {
+        type: 'message.created', conversationId: id, messageId: result.message.messageId, message: result.message
+      });
+      return withCors(json(result, 201), cors);
+    }
     const messageAttachmentMatch = url.pathname.match(/^\/api\/messages\/([^/]+)\/attachment$/);
     if (messageAttachmentMatch && request.method === 'GET') {
       const messageId = decodeURIComponent(messageAttachmentMatch[1]);
@@ -878,6 +1280,28 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       ctx.waitUntil(sendOrQueue(env, result.message.messageId));
       return withCors(json(outboundSendResponse(result), 202), cors);
     }
+    const paymentConfigsMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/payment-configurations$/);
+    if (paymentConfigsMatch && request.method === 'GET') {
+      const id = decodeURIComponent(paymentConfigsMatch[1]);
+      await assertConversationChannelAccess(env, workspaceId, id, principal);
+      return withCors(json(await listConversationPaymentConfigurations(env, workspaceId, id, {
+        channelId: url.searchParams.get('channelId') || '',
+        identityId: url.searchParams.get('identityId') || ''
+      })), cors);
+    }
+    const paymentRequestMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/payment-request$/);
+    if (paymentRequestMatch && request.method === 'POST') {
+      const id = decodeURIComponent(paymentRequestMatch[1]);
+      const existing = await getConversation(env, workspaceId, id);
+      assertChatAccess(principal, existing, 'reply');
+      const result = await createConversationPaymentRequest(env, workspaceId, id, await readJson(request), principal);
+      await broadcast(env, workspaceId, {
+        type: 'message.created', conversationId: id, messageId: result.message.messageId, message: result.message
+      });
+      await broadcastAssignmentSideEffects(env, workspaceId, id, result.assignment);
+      ctx.waitUntil(sendOrQueue(env, result.message.messageId));
+      return withCors(json(outboundSendResponse(result), 202), cors);
+    }
     const templateMediaMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/template-media$/);
     if (templateMediaMatch && request.method === 'POST') {
       const id = decodeURIComponent(templateMediaMatch[1]);
@@ -899,6 +1323,33 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     if (['/api/contacts/export', '/api/contacts/export.csv'].includes(url.pathname) && request.method === 'GET') {
       return withCors(await exportContactsCsv(env, workspaceId), cors);
+    }
+    if (url.pathname === '/api/contacts/merge' && request.method === 'POST') {
+      requirePermission(principal, 'contacts.edit');
+      const result = await mergeContacts(env, workspaceId, await readJson(request), principal);
+      for (const contactId of result.mergedContactIds) {
+        await broadcast(env, workspaceId, {
+          type: 'contact.deleted',
+          contactId,
+          conversationIds: result.removedConversationIdsByContact[contactId] || []
+        });
+      }
+      await broadcast(env, workspaceId, {
+        type: 'contact.updated',
+        contactId: result.contactId,
+        conversationId: result.conversationId || undefined
+      });
+      if (result.conversationId) {
+        await broadcast(env, workspaceId, {
+          type: 'conversation.updated',
+          conversationId: result.conversationId,
+          conversation: result.conversation || undefined
+        });
+      }
+      for (const conversationId of result.removedConversationIds) {
+        await broadcast(env, workspaceId, { type: 'conversation.deleted', conversationId });
+      }
+      return withCors(json(result), cors);
     }
     if (url.pathname === '/api/contacts' && request.method === 'POST') {
       requirePermission(principal, 'contacts.create');
@@ -1021,7 +1472,16 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
   } catch (error) {
     const status = Number(error.status) || 500;
     if (status >= 500) console.error('request_failed', { path: url.pathname, status, message: error.message });
-    return withCors(json({ ok: false, error: status >= 500 ? 'The service could not complete the request.' : error.message }, status), cors);
+    // Keep intentional 502/504 provider messages visible; only hide unexpected 500s.
+    const message = status === 500
+      ? 'The service could not complete the request.'
+      : (error.message || 'The service could not complete the request.');
+    return withCors(json({
+      ok: false,
+      error: message,
+      ...(error.code ? { code: String(error.code).slice(0, 80) } : {}),
+      ...(error.replyWindowExpiresAt ? { replyWindowExpiresAt: error.replyWindowExpiresAt } : {})
+    }, status), cors);
   }
 }
 
@@ -1051,7 +1511,7 @@ async function createApiKey(env, workspaceId, principal, payload) {
        expires_at,created_by_user_id,created_at,updated_at)
     VALUES (?1,?2,?3,?4,?5,?6,?7,'active',?8,?9,?10,?10)`)
     .bind(apiKeyId, workspaceId, name, keyPrefix, await hashText(apiKey),
-      JSON.stringify(['whatsapp:template:send', 'messages:read']), '[]',
+      JSON.stringify([...EXTERNAL_API_DEFAULT_SCOPES]), '[]',
       expiresAt, principal.user.userId || '', now).run();
   await audit(env, principal, 'create', 'api_key', apiKeyId, { keyPrefix });
   return {
@@ -1059,7 +1519,7 @@ async function createApiKey(env, workspaceId, principal, payload) {
     apiKey,
     item: publicApiKeyView({
       api_key_id: apiKeyId, name, key_prefix: keyPrefix,
-      scopes_json: JSON.stringify(['whatsapp:template:send', 'messages:read']),
+      scopes_json: JSON.stringify([...EXTERNAL_API_DEFAULT_SCOPES]),
       status: 'active', expires_at: expiresAt,
       last_used_at: null, created_at: now, updated_at: now, revoked_at: null
     })
@@ -1151,13 +1611,30 @@ async function handleExternalApi(request, env, ctx, url) {
     if (request.headers.get('Origin')) {
       throw apiError(403, 'server_to_server_only', 'This API is for server-to-server requests and does not accept browser Origin headers.');
     }
+    if (request.method === 'GET' && url.pathname === voucherMediaPath + '/download') {
+      return await downloadVoucherMedia(env, url);
+    }
     const apiPrincipal = await authenticateApiKey(request, env);
     const rateLimited = await enforceExternalApiRateLimit(env, apiPrincipal, requestId);
     if (rateLimited) return rateLimited;
 
+    if (request.method === 'POST' && url.pathname === voucherMediaPath) {
+      requireApiScope(apiPrincipal, 'whatsapp:template:send');
+      const result = await uploadVoucherMedia(request, env, url, apiPrincipal.workspaceId, apiError);
+      const response = json({ status: true, ...result, requestId }, 201);
+      response.headers.set('X-Request-Id', requestId);
+      return response;
+    }
+
     if (url.pathname === '/api/v1/whatsapp/template-messages' && request.method === 'POST') {
       requireApiScope(apiPrincipal, 'whatsapp:template:send');
-      const response = await createExternalTemplateMessage(request, env, ctx, url, apiPrincipal, requestId);
+      const response = await createExternalTemplateMessage(request, env, ctx, url, apiPrincipal, requestId, 'meta');
+      response.headers.set('X-Request-Id', requestId);
+      return response;
+    }
+    if (url.pathname === '/api/v1/whatsapp/helixcer/template-messages' && request.method === 'POST') {
+      requireApiScope(apiPrincipal, 'whatsapp:template:send');
+      const response = await createExternalTemplateMessage(request, env, ctx, url, apiPrincipal, requestId, 'helixcer');
       response.headers.set('X-Request-Id', requestId);
       return response;
     }
@@ -1175,11 +1652,29 @@ async function handleExternalApi(request, env, ctx, url) {
       response.headers.set('X-Request-Id', requestId);
       return response;
     }
+    if (url.pathname === '/api/v1/messages/status' && request.method === 'POST') {
+      requireApiScope(apiPrincipal, 'messages:read');
+      const response = await getExternalMessageStatuses(request, env, apiPrincipal, requestId, url);
+      response.headers.set('X-Request-Id', requestId);
+      return response;
+    }
     const statusMatch = url.pathname.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (statusMatch && request.method === 'GET') {
       requireApiScope(apiPrincipal, 'messages:read');
       const item = await getExternalMessageStatus(env, apiPrincipal, decodeURIComponent(statusMatch[1]), url);
       const response = json({ status: true, ...item, requestId });
+      response.headers.set('X-Request-Id', requestId);
+      return response;
+    }
+    if (url.pathname === '/api/v1/contacts' && request.method === 'POST') {
+      requireApiScope(apiPrincipal, 'contacts:write');
+      const response = await createExternalContact(request, env, apiPrincipal, requestId);
+      response.headers.set('X-Request-Id', requestId);
+      return response;
+    }
+    if (url.pathname === '/api/v1/connection' && request.method === 'GET') {
+      // Any valid workspace API key can resolve its own workspace/channel labels.
+      const response = await getExternalConnection(env, url, apiPrincipal, requestId);
       response.headers.set('X-Request-Id', requestId);
       return response;
     }
@@ -1202,8 +1697,12 @@ async function handleExternalApi(request, env, ctx, url) {
 }
 
 async function authenticateApiKey(request, env) {
-  const authorization = request.headers.get('Authorization') || '';
-  const match = authorization.match(/^Bearer (hxc_live_([A-Za-z0-9_-]{8,32})\.([A-Za-z0-9_-]{32,128}))$/);
+  // Tally and other clients sometimes add spaces/newlines around long pasted keys.
+  const authorization = String(request.headers.get('Authorization') || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const match = authorization.match(/^Bearer\s+(hxc_live_([A-Za-z0-9_-]{8,32})\.([A-Za-z0-9_-]{32,128}))$/i);
   if (!match) throw apiError(401, 'invalid_api_key', 'A valid Bearer API key is required.');
   const token = match[1];
   const keyPrefix = `hxc_live_${match[2]}`;
@@ -1237,6 +1736,94 @@ function requireApiScope(principal, scope) {
   if (!principal.scopes.has(scope)) throw apiError(403, 'insufficient_scope', `The API key requires the ${scope} scope.`);
 }
 
+async function getExternalConnection(env, url, principal, requestId) {
+  const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
+  const keyRow = await env.DB.prepare(`SELECT allowed_channel_ids_json FROM api_keys
+    WHERE api_key_id=?1 AND workspace_id=?2 LIMIT 1`)
+    .bind(principal.apiKeyId, principal.workspaceId).first();
+  const allowedChannelIds = safeJsonParse(keyRow?.allowed_channel_ids_json, []);
+  if (Array.isArray(allowedChannelIds) && allowedChannelIds.length && !allowedChannelIds.includes(channelId)) {
+    throw apiError(403, 'channel_not_allowed', 'This API key cannot access the selected channel.');
+  }
+  const workspace = await env.DB.prepare(`SELECT workspace_id,name,status FROM workspaces
+    WHERE workspace_id=?1 LIMIT 1`).bind(principal.workspaceId).first();
+  if (!workspace) throw apiError(404, 'workspace_not_found', 'Workspace not found.');
+  if (workspace.status && workspace.status !== 'active') {
+    throw apiError(403, 'workspace_inactive', 'This workspace is not active.');
+  }
+  const channel = await env.DB.prepare(`SELECT channel_id,name,connector_type,provider_type,enabled
+    FROM channels WHERE workspace_id=?1 AND channel_id=?2 LIMIT 1`)
+    .bind(principal.workspaceId, channelId).first();
+  if (!channel) throw apiError(404, 'channel_not_found', 'Channel not found in this workspace.');
+  const connectorType = logicalConnectorType(channel);
+  return json({
+    status: true,
+    workspaceId: workspace.workspace_id,
+    workspaceName: String(workspace.name || ''),
+    channelId: channel.channel_id,
+    channelName: String(channel.name || ''),
+    connectorType,
+    platformLabel: externalPlatformLabel(connectorType),
+    enabled: Boolean(channel.enabled),
+    requestId
+  });
+}
+
+function externalPlatformLabel(connectorType) {
+  switch (String(connectorType || '')) {
+    case 'whatsapp_cloud': return 'WhatsApp';
+    case 'telegram': return 'Telegram';
+    case 'instagram': return 'Instagram';
+    case 'facebook_messenger': return 'Messenger';
+    case 'google_reviews': return 'Google Reviews';
+    default: return connectorType ? String(connectorType) : 'Channel';
+  }
+}
+
+function externalContactView(item) {
+  return {
+    contactId: item.contactId,
+    displayName: item.displayName || item.name || '',
+    company: item.company || '',
+    tags: Array.isArray(item.tags) ? item.tags : [],
+    platformIds: {
+      whatsapp: item.platformIds?.whatsapp || '',
+      telegram: item.platformIds?.telegram || '',
+      instagram: item.platformIds?.instagram || '',
+      facebook: item.platformIds?.facebook || '',
+      email: item.platformIds?.email || '',
+      google: item.platformIds?.google || ''
+    }
+  };
+}
+
+async function createExternalContact(request, env, principal, requestId) {
+  const payload = await readExternalJson(request);
+  if (!isPlainObject(payload)) throw apiError(400, 'invalid_request', 'Request body must be a JSON object.');
+  try {
+    rejectUnknownKeys(payload, new Set(['name', 'displayName', 'company', 'tags', 'platformIds']), 'request');
+  } catch (error) {
+    throw apiError(400, 'invalid_request', cleanError(error));
+  }
+  if (payload.platformIds === undefined) {
+    throw apiError(400, 'invalid_request', 'platformIds is required and must include at least one ID.');
+  }
+  let result;
+  try {
+    result = await createContact(env, principal.workspaceId, payload, principal);
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    if (status >= 500) throw error;
+    throw apiError(status, error?.code || (status === 409 ? 'conflict' : 'invalid_request'), cleanError(error));
+  }
+  return json({
+    status: true,
+    requestId,
+    contactId: result.contactId,
+    item: externalContactView(result.item)
+  }, 201);
+}
+
 async function enforceExternalApiRateLimit(env, principal, requestId) {
   if (!env.INBOX_HUB) throw apiError(503, 'rate_limiter_unavailable', 'The API rate limiter is temporarily unavailable.');
   let response;
@@ -1262,14 +1849,16 @@ async function enforceExternalApiRateLimit(env, principal, requestId) {
   throw apiError(503, 'rate_limiter_unavailable', 'The API rate limiter is temporarily unavailable.');
 }
 
-async function createExternalTemplateMessage(request, env, ctx, url, principal, requestId) {
+async function createExternalTemplateMessage(request, env, ctx, url, principal, requestId, format = 'meta') {
   const suppliedIdempotencyKey = request.headers.get('Idempotency-Key');
   if (suppliedIdempotencyKey !== null && !/^[A-Za-z0-9._:-]{8,128}$/.test(suppliedIdempotencyKey)) {
     throw apiError(400, 'invalid_idempotency_key', 'When provided, Idempotency-Key must contain 8 to 128 safe ASCII characters.');
   }
   const idempotencyKey = suppliedIdempotencyKey || `automatic-${crypto.randomUUID()}`;
   const raw = await readExternalJson(request);
-  const input = validateWhatsAppTemplateRequest(raw);
+  const input = format === 'helixcer'
+    ? validateHelixcerWhatsAppTemplateRequest(raw)
+    : validateWhatsAppTemplateRequest(raw);
   const requestHash = await hashText(stableStringify(input));
   const idempotencyHash = await hashText(idempotencyKey);
   const existing = await findExternalRequest(env, principal.apiKeyId, idempotencyHash);
@@ -1290,15 +1879,33 @@ async function createExternalTemplateMessage(request, env, ctx, url, principal, 
     WHERE workspace_id=?1 AND channel_id=?2 AND credential_key='accessToken'`).bind(principal.workspaceId, channel.channelId).first();
   if (!accessToken) throw apiError(409, 'channel_not_ready', 'The WhatsApp channel is missing its access token.');
 
+  let template = input.template;
+  let mediaPreview = null;
+  if (format === 'helixcer') {
+    let definition = null;
+    try {
+      definition = await findWhatsAppChannelTemplate(env, channel, input.template.name, input.template.language?.code);
+    } catch {
+      // Catalogue lookup improves type inference; text-only templates can still send.
+    }
+    const components = buildMetaComponentsFromHelixcerVariables(input.variables, definition);
+    template = validateWhatsAppTemplate({
+      name: input.template.name,
+      language: input.template.language,
+      ...(components.length ? { components } : {})
+    });
+    mediaPreview = helixcerMediaPreviewFromVariables(input.variables);
+  }
+
   const now = new Date().toISOString();
   const messageId = crypto.randomUUID();
   const externalRequestId = crypto.randomUUID();
-  const presentation = await externalTemplateInboxPresentation(env, channel, input.template, input.previewText);
+  const presentation = await externalTemplateInboxPresentation(env, channel, template, input.previewText, mediaPreview);
   const sender = outboundSenderAttribution(principal);
   const senderName = sender.name;
   const preview = presentation.text;
   const storedPayload = { ...presentation.storedPayload, senderName };
-  const encryptedPayload = await encryptOutboundPayload({ template: input.template }, env.CHANNEL_CREDENTIALS_KEY,
+  const encryptedPayload = await encryptOutboundPayload({ template }, env.CHANNEL_CREDENTIALS_KEY,
     principal.workspaceId, messageId);
   // Prepare everything that can fail without writing application state before
   // creating the recipient identity, binding, or conversation. In particular,
@@ -1307,7 +1914,7 @@ async function createExternalTemplateMessage(request, env, ctx, url, principal, 
     input.contact?.displayName || '', now);
   const expiresAt = new Date(Date.now() + EXTERNAL_API_IDEMPOTENCY_DAYS * 86400000).toISOString();
   const firstRetryAt = new Date(Date.now() + 30000).toISOString();
-  const contactUpdates = await externalContactUpdateStatements(env, principal.workspaceId, channel,
+  const contactUpdates = await externalContactUpdateStatements(env, principal.workspaceId,
     identity, input.contact, now);
   const statements = [
     ...contactUpdates,
@@ -1359,6 +1966,11 @@ async function createExternalTemplateMessage(request, env, ctx, url, principal, 
     type: 'message.created', conversationId: identity.conversationId, messageId, message: realtimeMessage,
     conversation: realtimeConversation
   });
+  if (input.contact) {
+    await broadcast(env, principal.workspaceId, {
+      type: 'contact.updated', contactId: identity.contactId
+    });
+  }
   ctx.waitUntil(sendOrQueue(env, messageId));
   return externalMessageResponse({
     messageId, conversationId: identity.conversationId, contactId: identity.contactId,
@@ -1374,14 +1986,7 @@ async function findExternalRequest(env, apiKeyId, idempotencyHash) {
     .bind(apiKeyId, EXTERNAL_API_OPERATION, idempotencyHash, new Date().toISOString()).first();
 }
 
-async function getExternalMessageStatus(env, principal, messageId, url) {
-  const id = cleanId(messageId, 'Message ID');
-  const row = await env.DB.prepare(`SELECT m.message_id,m.conversation_id,m.contact_id,m.channel_id,m.status,
-      m.provider_message_id,m.error,m.timestamp,r.client_reference
-    FROM external_api_requests r JOIN messages m ON m.message_id=r.message_id AND m.workspace_id=r.workspace_id
-    WHERE r.api_key_id=?1 AND r.workspace_id=?2 AND r.message_id=?3 LIMIT 1`)
-    .bind(principal.apiKeyId, principal.workspaceId, id).first();
-  if (!row) throw apiError(404, 'message_not_found', 'Message not found.');
+function externalMessageStatusView(row, url) {
   return {
     messageId: row.message_id,
     conversationId: row.conversation_id,
@@ -1396,6 +2001,68 @@ async function getExternalMessageStatus(env, principal, messageId, url) {
   };
 }
 
+function cleanExternalMessageId(value) {
+  try {
+    return cleanId(value, 'Message ID');
+  } catch (error) {
+    throw apiError(400, 'invalid_message_id', cleanError(error));
+  }
+}
+
+async function getExternalMessageStatus(env, principal, messageId, url) {
+  const id = cleanExternalMessageId(messageId);
+  const row = await env.DB.prepare(`SELECT m.message_id,m.conversation_id,m.contact_id,m.channel_id,m.status,
+      m.provider_message_id,m.error,m.timestamp,r.client_reference
+    FROM external_api_requests r JOIN messages m ON m.message_id=r.message_id AND m.workspace_id=r.workspace_id
+    WHERE r.api_key_id=?1 AND r.workspace_id=?2 AND r.message_id=?3 LIMIT 1`)
+    .bind(principal.apiKeyId, principal.workspaceId, id).first();
+  if (!row) throw apiError(404, 'message_not_found', 'Message not found.');
+  return externalMessageStatusView(row, url);
+}
+
+async function getExternalMessageStatuses(request, env, principal, requestId, url) {
+  const payload = await readExternalJson(request);
+  if (!isPlainObject(payload)) throw apiError(400, 'invalid_request', 'Request body must be a JSON object.');
+  try {
+    rejectUnknownKeys(payload, new Set(['messageIds']), 'request');
+  } catch (error) {
+    throw apiError(400, 'invalid_request', cleanError(error));
+  }
+  if (!Array.isArray(payload.messageIds)) {
+    throw apiError(400, 'invalid_request', 'messageIds must be an array of message IDs.');
+  }
+  if (!payload.messageIds.length) {
+    throw apiError(400, 'invalid_request', 'messageIds must include at least one message ID.');
+  }
+  if (payload.messageIds.length > EXTERNAL_API_MAX_MESSAGE_STATUS_IDS) {
+    throw apiError(400, 'invalid_request',
+      `messageIds may include at most ${EXTERNAL_API_MAX_MESSAGE_STATUS_IDS} IDs per request.`);
+  }
+  const orderedIds = [];
+  const seen = new Set();
+  for (const value of payload.messageIds) {
+    const id = cleanExternalMessageId(value);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    orderedIds.push(id);
+  }
+  const placeholders = orderedIds.map((_, index) => `?${index + 3}`).join(',');
+  const result = await env.DB.prepare(`SELECT m.message_id,m.conversation_id,m.contact_id,m.channel_id,m.status,
+      m.provider_message_id,m.error,m.timestamp,r.client_reference
+    FROM external_api_requests r JOIN messages m ON m.message_id=r.message_id AND m.workspace_id=r.workspace_id
+    WHERE r.api_key_id=?1 AND r.workspace_id=?2 AND r.message_id IN (${placeholders})`)
+    .bind(principal.apiKeyId, principal.workspaceId, ...orderedIds).all();
+  const byId = new Map((result.results || []).map(row => [row.message_id, externalMessageStatusView(row, url)]));
+  const items = [];
+  const missingMessageIds = [];
+  for (const id of orderedIds) {
+    const item = byId.get(id);
+    if (item) items.push(item);
+    else missingMessageIds.push(id);
+  }
+  return json({ status: true, items, missingMessageIds, requestId });
+}
+
 function externalMessageResponse(item, requestId, replayed, includeReplayHeader) {
   const response = json({ status: true, ...item, requestId }, 202);
   if (includeReplayHeader) response.headers.set('Idempotent-Replayed', replayed ? 'true' : 'false');
@@ -1403,10 +2070,24 @@ function externalMessageResponse(item, requestId, replayed, includeReplayHeader)
 }
 
 async function ensureWhatsAppConversation(env, workspaceId, channel, recipient, displayName, now) {
-  let identity = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id
-    FROM channel_identity_bindings b JOIN contact_identities ci ON ci.identity_id=b.identity_id
-    WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
-    .bind(workspaceId, channel.channelId, recipient).first();
+  let identity = await resolveWhatsAppIdentity(env, workspaceId, channel.channelId, recipient);
+  if (identity?.matchedBy === 'alias') {
+    identity = await canonicalizeWhatsAppIdentityProfile(env, workspaceId, channel.channelId,
+      identity, recipient, now);
+  }
+  if (identity?.matchedBy === 'alias') {
+    try {
+      await ensureIdentityBinding(env, workspaceId, identity.contact_id, identity.identity_id, {
+        platform: 'whatsapp', profileId: recipient, phoneNumber: recipient,
+        displayName: String(displayName || identity.contact_display_name || recipient).slice(0, 120),
+        metadata: {}, channelId: channel.channelId, scopedProfileId: recipient
+      }, now);
+    } catch (error) {
+      const winner = await resolveWhatsAppIdentity(env, workspaceId, channel.channelId, recipient);
+      if (!winner) throw error;
+      identity = winner;
+    }
+  }
   if (!identity) {
     const candidates = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id
       FROM contact_identities ci
@@ -1421,10 +2102,7 @@ async function ensureWhatsAppConversation(env, workspaceId, channel, recipient, 
           channelId: channel.channelId, scopedProfileId: recipient
         }, now);
       } catch (error) {
-        const winner = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id
-          FROM channel_identity_bindings b JOIN contact_identities ci ON ci.identity_id=b.identity_id
-          WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
-          .bind(workspaceId, channel.channelId, recipient).first();
+        const winner = await resolveWhatsAppIdentity(env, workspaceId, channel.channelId, recipient);
         if (!winner) throw error;
         identity = winner;
       }
@@ -1460,8 +2138,9 @@ async function ensureWhatsAppConversation(env, workspaceId, channel, recipient, 
         WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, identity.identity_id, String(displayName).slice(0, 120), now)
     ]);
   }
+  // A template send must not open the chat. New chats start closed; existing chats keep their status.
   const conversationId = await ensureIdentityConversation(env, workspaceId, identity.contact_id,
-    identity.identity_id, channel.channelId, '');
+    identity.identity_id, channel.channelId, '', 'closed');
   return { contactId: identity.contact_id, identityId: identity.identity_id, conversationId };
 }
 
@@ -1477,31 +2156,313 @@ export function validateWhatsAppTemplateRequest(payload) {
   return { channelId, to, contact, template, clientReference, previewText };
 }
 
+export function validateHelixcerWhatsAppTemplateRequest(payload) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Request body must be a JSON object.');
+  rejectUnknownKeys(payload, new Set(['channelId', 'to', 'contact', 'template', 'variables', 'clientReference', 'previewText']), 'request');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const to = normalizeWhatsAppRecipient(payload.to);
+  const contact = validateExternalTemplateContact(payload.contact);
+  const clientReference = payload.clientReference === undefined ? '' : cleanOptionalText(payload.clientReference, 'Client reference', 200);
+  const previewText = payload.previewText === undefined ? '' : cleanOptionalText(payload.previewText, 'Preview text', MAX_TEXT_LENGTH);
+  if (!isPlainObject(payload.template)) throw httpError(400, 'Template must be an object.');
+  rejectUnknownKeys(payload.template, new Set(['name', 'language']), 'template');
+  const template = validateWhatsAppTemplate({
+    name: payload.template.name,
+    language: payload.template.language
+  });
+  const variables = normalizeHelixcerVariableEntries(payload.variables);
+  return { channelId, to, contact, template, variables, clientReference, previewText };
+}
+
+const HELIXCER_VARIABLE_RESERVED_KEYS = new Set(['component', 'index', 'buttonIndex', 'subType', 'sub_type', 'filename', 'buttons']);
+const HELIXCER_BUTTON_SUB_TYPES = new Set(['url', 'quick_reply', 'copy_code']);
+const HELIXCER_MEDIA_KINDS = new Set(['image', 'video', 'document']);
+
+function parseHelixcerVariableValues(source, label) {
+  const valueKeys = Object.keys(source).filter(key => !HELIXCER_VARIABLE_RESERVED_KEYS.has(key));
+  if (!valueKeys.length) throw httpError(400, `${label} must include at least one variable value.`);
+  const values = [];
+  let hasPositional = false;
+  let hasNamed = false;
+  for (const key of valueKeys) {
+    const rawValue = source[key];
+    if (typeof rawValue !== 'string') {
+      throw httpError(400, `${label}.${key} must be text.`);
+    }
+    if (rawValue.length > 2048) throw httpError(400, `${label}.${key} is longer than 2048 characters.`);
+    if (/^\d+$/.test(key)) {
+      const position = Number(key);
+      if (position < 1 || position > 50) throw httpError(400, `${label} has an invalid variable number.`);
+      hasPositional = true;
+      values.push({ key, position, value: rawValue });
+    } else {
+      const parameterName = providerIdentifier(key, 100);
+      if (!parameterName || !/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(parameterName)) {
+        throw httpError(400, `${label} has an invalid variable name.`);
+      }
+      hasNamed = true;
+      values.push({ key: parameterName, position: null, value: rawValue });
+    }
+  }
+  if (hasPositional && hasNamed) {
+    throw httpError(400, `${label} cannot mix numbered and named variables.`);
+  }
+  if (hasPositional) {
+    values.sort((left, right) => left.position - right.position);
+    for (let index = 0; index < values.length; index++) {
+      if (values[index].position !== index + 1) {
+        throw httpError(400, `${label} numbered keys must be consecutive starting at 1.`);
+      }
+    }
+  }
+  return values;
+}
+
+function normalizeHelixcerNestedButton(rawButton, label, fallbackSubType, defaultIndex) {
+  const buttonIndex = rawButton.index === undefined && rawButton.buttonIndex === undefined
+    ? defaultIndex
+    : Number(rawButton.index ?? rawButton.buttonIndex);
+  if (!Number.isInteger(buttonIndex) || buttonIndex < 0 || buttonIndex > 9) {
+    throw httpError(400, `${label} button index must be an integer from 0 to 9.`);
+  }
+  const subType = String(rawButton.subType || rawButton.sub_type || fallbackSubType || '').trim().toLowerCase();
+  if (subType && !HELIXCER_BUTTON_SUB_TYPES.has(subType)) {
+    throw httpError(400, `${label} button subType must be url, quick_reply, or copy_code.`);
+  }
+  return {
+    component: 'button',
+    buttonIndex,
+    subType,
+    filename: '',
+    values: parseHelixcerVariableValues(rawButton, label)
+  };
+}
+
+function normalizeHelixcerVariableEntries(variables) {
+  if (variables === undefined || variables === null) return [];
+  if (!Array.isArray(variables) || variables.length > 20) {
+    throw httpError(400, 'Variables must be an array with no more than 20 items.');
+  }
+  return variables.flatMap((entry, entryIndex) => {
+    if (!isPlainObject(entry)) throw httpError(400, `variables[${entryIndex}] must be an object.`);
+    const component = String(entry.component || '').trim().toLowerCase();
+    if (!['header', 'body', 'button'].includes(component)) {
+      throw httpError(400, `variables[${entryIndex}].component must be header, body, or button.`);
+    }
+    if (component !== 'button' && entry.buttons !== undefined) {
+      throw httpError(400, `variables[${entryIndex}].buttons is only allowed on button entries.`);
+    }
+    if (component === 'button' && entry.buttons !== undefined) {
+      const outerLabel = `variables[${entryIndex}]`;
+      const fallbackSubType = String(entry.subType || entry.sub_type || '').trim().toLowerCase();
+      if (fallbackSubType && !HELIXCER_BUTTON_SUB_TYPES.has(fallbackSubType)) {
+        throw httpError(400, `${outerLabel} button subType must be url, quick_reply, or copy_code.`);
+      }
+      if (entry.index !== undefined || entry.buttonIndex !== undefined) {
+        throw httpError(400, `${outerLabel} cannot specify both an index and a buttons list.`);
+      }
+      const directKeys = Object.keys(entry).filter(key => !HELIXCER_VARIABLE_RESERVED_KEYS.has(key));
+      if (directKeys.length) {
+        throw httpError(400, `${outerLabel} cannot mix direct variable values with a buttons list.`);
+      }
+      const rawButtons = entry.buttons;
+      if (!Array.isArray(rawButtons) || !rawButtons.length || rawButtons.length > 10) {
+        throw httpError(400, `${outerLabel}.buttons must be an array of 1 to 10 button objects.`);
+      }
+      const seenIndexes = new Set();
+      return rawButtons.map((rawButton, buttonPosition) => {
+        const label = `${outerLabel}.buttons[${buttonPosition}]`;
+        if (!isPlainObject(rawButton)) throw httpError(400, `${label} must be an object.`);
+        const normalized = normalizeHelixcerNestedButton(rawButton, label, fallbackSubType, buttonPosition);
+        if (seenIndexes.has(normalized.buttonIndex)) {
+          throw httpError(400, `${outerLabel}.buttons has a duplicate button index.`);
+        }
+        seenIndexes.add(normalized.buttonIndex);
+        return normalized;
+      });
+    }
+    const filename = entry.filename === undefined
+      ? ''
+      : cleanOptionalText(entry.filename, `variables[${entryIndex}].filename`, 240);
+    const buttonIndex = component === 'button'
+      ? (entry.index === undefined && entry.buttonIndex === undefined
+        ? 0
+        : Number(entry.index ?? entry.buttonIndex))
+      : null;
+    if (component === 'button' && (!Number.isInteger(buttonIndex) || buttonIndex < 0 || buttonIndex > 9)) {
+      throw httpError(400, `variables[${entryIndex}] button index must be an integer from 0 to 9.`);
+    }
+    const subType = String(entry.subType || entry.sub_type || '').trim().toLowerCase();
+    if (subType && !HELIXCER_BUTTON_SUB_TYPES.has(subType)) {
+      throw httpError(400, `variables[${entryIndex}] button subType must be url, quick_reply, or copy_code.`);
+    }
+    return [{
+      component,
+      buttonIndex,
+      subType,
+      filename,
+      values: parseHelixcerVariableValues(entry, `variables[${entryIndex}]`)
+    }];
+  });
+}
+
+export function buildMetaComponentsFromHelixcerVariables(variables, definition = null) {
+  const entries = Array.isArray(variables) && variables.length && isPlainObject(variables[0]) && Array.isArray(variables[0]?.values)
+    ? variables
+    : normalizeHelixcerVariableEntries(variables);
+  if (!entries.length) return [];
+  const slots = Array.isArray(definition?.variables) ? definition.variables : [];
+  const components = [];
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
+    const entry = entries[entryIndex];
+    const parameters = entry.values.map((item, valueIndex) => helixcerParameterFromTemplateSlot(
+      entry, item, valueIndex, slots, entryIndex
+    ));
+    if (entry.component === 'button') {
+      const inferred = helixcerButtonSubType(entry, slots);
+      components.push({
+        type: 'button',
+        sub_type: inferred,
+        index: String(entry.buttonIndex ?? 0),
+        parameters
+      });
+      continue;
+    }
+    components.push({ type: entry.component, parameters });
+  }
+  return components;
+}
+
+function helixcerButtonSubType(entry, slots) {
+  if (entry.subType) return entry.subType;
+  const match = slots.find(slot => String(slot?.component || '').toLowerCase() === 'button'
+    && Number(slot?.buttonIndex ?? 0) === Number(entry.buttonIndex ?? 0));
+  const kind = String(match?.kind || 'url').toLowerCase();
+  if (kind === 'quick_reply' || kind === 'copy_code' || kind === 'url') return kind;
+  return 'url';
+}
+
+function helixcerFindTemplateSlot(slots, entry, key, valueIndex) {
+  const component = entry.component;
+  const buttonIndex = Number(entry.buttonIndex ?? 0);
+  const matches = slots.filter(slot => {
+    if (String(slot?.component || '').toLowerCase() !== component) return false;
+    if (component === 'button' && Number(slot?.buttonIndex ?? 0) !== buttonIndex) return false;
+    return true;
+  });
+  let slot = matches.find(item => String(item?.key || '') === key);
+  if (!slot && component === 'header' && (key === '1' || key === 'media')) {
+    slot = matches.find(item => item?.key === 'media' || HELIXCER_MEDIA_KINDS.has(String(item?.kind || '').toLowerCase()));
+  }
+  if (!slot && /^\d+$/.test(key)) {
+    slot = matches.find(item => Number(item?.parameterIndex) === Number(key) - 1)
+      || matches[valueIndex];
+  }
+  // Named caller keys can still fill a single positional {{1}} URL/text slot by position.
+  if (!slot && !/^\d+$/.test(key) && matches.length === 1 && /^\d+$/.test(String(matches[0]?.key || ''))) {
+    slot = matches[0];
+  }
+  if (!slot && !/^\d+$/.test(key) && matches.length) {
+    slot = matches[valueIndex] || null;
+  }
+  return slot || null;
+}
+
+function helixcerNamedParameterName(slot, itemKey) {
+  const slotKey = slot?.key === undefined || slot?.key === null ? '' : String(slot.key);
+  // Never attach parameter_name onto a positional {{1}} slot — Meta counts that as missing (#132000).
+  if (slotKey && /^\d+$/.test(slotKey)) return null;
+  if (slotKey && slotKey !== 'media' && !/^\d+$/.test(slotKey)) return slotKey;
+  if (!/^\d+$/.test(itemKey) && itemKey !== 'media') return itemKey;
+  return null;
+}
+
+function helixcerParameterFromTemplateSlot(entry, item, valueIndex, slots, entryIndex) {
+  const slot = helixcerFindTemplateSlot(slots, entry, item.key, valueIndex);
+  const kind = String(slot?.kind || 'text').toLowerCase();
+  const path = `variables[${entryIndex}].${item.key}`;
+  if (HELIXCER_MEDIA_KINDS.has(kind)) {
+    return helixcerMediaParameter(kind, item.value, entry.filename, path);
+  }
+  if (kind === 'url' || kind === 'text' || !slot) {
+    const parameter = { type: 'text', text: item.value.slice(0, 1024) };
+    const parameterName = helixcerNamedParameterName(slot, item.key);
+    if (parameterName) parameter.parameter_name = parameterName;
+    return parameter;
+  }
+  if (kind === 'quick_reply' || entry.subType === 'quick_reply') {
+    return { type: 'payload', payload: item.value.slice(0, 1024) };
+  }
+  if (kind === 'copy_code' || entry.subType === 'copy_code') {
+    return { type: 'coupon_code', coupon_code: item.value.slice(0, 256) };
+  }
+  throw httpError(400, `${path} maps to template kind "${kind}", which needs the Meta template endpoint.`);
+}
+
+function helixcerMediaParameter(kind, value, filename, path) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) throw httpError(400, `${path} must not be empty for a ${kind} header.`);
+  const media = {};
+  if (/^https:\/\//i.test(trimmed)) {
+    validatePublicHttpsMediaUrl(trimmed, path);
+    media.link = new URL(trimmed).toString();
+  } else {
+    const id = providerIdentifier(trimmed, 256);
+    if (!id) throw httpError(400, `${path} must be a public HTTPS URL or Meta media id.`);
+    media.id = id;
+  }
+  // Meta accepts filename on document headers. Image/video use filename for inbox preview only.
+  if (kind === 'document' && filename) media.filename = filename;
+  return { type: kind, [kind]: media };
+}
+
+function helixcerMediaPreviewFromVariables(variables) {
+  for (const entry of Array.isArray(variables) ? variables : []) {
+    if (String(entry?.component || '').toLowerCase() !== 'header') continue;
+    const filename = String(entry?.filename || '').trim();
+    if (!filename) continue;
+    return { filename: filename.slice(0, 240), mimeType: '', size: 0 };
+  }
+  return null;
+}
+
+function normalizeExternalContactClearableText(value, label, maximum) {
+  // Explicit null or "" clears the field. Omitted keys are handled by the caller.
+  if (value === null) return '';
+  if (typeof value !== 'string') throw httpError(400, `${label} must be text.`);
+  const text = value.trim();
+  if (text.length > maximum) throw httpError(400, `${label} is too long.`);
+  if (/[\u0000-\u001f\u007f]/.test(text)) throw httpError(400, `${label} contains invalid characters.`);
+  return text;
+}
+
 export function validateExternalTemplateContact(value) {
   if (value === undefined || value === null) return null;
   if (!isPlainObject(value)) throw httpError(400, 'Contact must be an object.');
   rejectUnknownKeys(value, new Set(['displayName', 'name', 'company', 'tags']), 'contact');
   if (!Object.keys(value).length) throw httpError(400, 'Provide at least one contact field.');
-  if (value.displayName !== undefined && value.name !== undefined &&
-      String(value.displayName).trim() !== String(value.name).trim()) {
-    throw httpError(400, 'Display name and name must match when both are supplied.');
+  if (value.displayName !== undefined && value.name !== undefined) {
+    const left = normalizeExternalContactClearableText(value.displayName, 'Contact name', 120);
+    const right = normalizeExternalContactClearableText(value.name, 'Contact name', 120);
+    if (left !== right) throw httpError(400, 'Display name and name must match when both are supplied.');
   }
   const contact = {};
   const suppliedName = value.displayName === undefined ? value.name : value.displayName;
   if (suppliedName !== undefined) {
-    if (typeof suppliedName !== 'string') throw httpError(400, 'Contact name must be text.');
-    contact.displayName = cleanRequired(suppliedName, 'Contact name', 120);
+    // Empty string or null clears the stored display name on create/update.
+    contact.displayName = normalizeExternalContactClearableText(suppliedName, 'Contact name', 120);
   }
   if (value.company !== undefined) {
-    contact.company = cleanOptionalText(value.company, 'Company', 160);
+    contact.company = normalizeExternalContactClearableText(value.company, 'Company', 160);
   }
   if (value.tags !== undefined) {
-    contact.tags = validateContactTags(value.tags);
+    // null or [] clears tags; omitted tags keep the existing list.
+    contact.tags = value.tags === null ? [] : validateContactTags(value.tags);
   }
   return contact;
 }
 
-async function externalContactUpdateStatements(env, workspaceId, channel, identity, contact, now) {
+async function externalContactUpdateStatements(env, workspaceId, identity, contact, now) {
   if (!contact) return [];
   const existing = await env.DB.prepare(`SELECT display_name,company,tags_json FROM contacts
     WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, identity.contactId).first();
@@ -1516,22 +2477,27 @@ async function externalContactUpdateStatements(env, workspaceId, channel, identi
   ];
   if (contact.displayName !== undefined) {
     statements.push(
-      env.DB.prepare(`UPDATE channel_identities SET display_name=?4
-        WHERE contact_id=?1 AND workspace_id=?2 AND channel_id=?3`)
-        .bind(identity.contactId, workspaceId, channel.channelId, displayName),
+      // Match admin contact PATCH: one conversation per contact, so identity
+      // labels stay in sync across every channel route for this person.
+      env.DB.prepare(`UPDATE channel_identities SET display_name=?3
+        WHERE contact_id=?1 AND workspace_id=?2`)
+        .bind(identity.contactId, workspaceId, displayName),
       env.DB.prepare(`UPDATE contact_identities SET display_name=?4,updated_at=?5
         WHERE contact_id=?1 AND workspace_id=?2 AND identity_id=?3`)
         .bind(identity.contactId, workspaceId, identity.identityId, displayName, now)
     );
   }
   if (contact.displayName !== undefined || contact.tags !== undefined) {
+    // Conversations are unique per contact (not per channel). Filtering by
+    // channel_id left inbox subject/tags stale when the thread's last route
+    // differed from the template send channelId.
     statements.push(
       env.DB.prepare(`UPDATE conversations SET
-          subject=CASE WHEN ?4=1 THEN ?5 ELSE subject END,
-          tags_json=CASE WHEN ?6=1 THEN ?7 ELSE tags_json END,
-          updated_at=?8
-        WHERE workspace_id=?1 AND contact_id=?2 AND channel_id=?3`)
-        .bind(workspaceId, identity.contactId, channel.channelId,
+          subject=CASE WHEN ?3=1 THEN ?4 ELSE subject END,
+          tags_json=CASE WHEN ?5=1 THEN ?6 ELSE tags_json END,
+          updated_at=?7
+        WHERE workspace_id=?1 AND contact_id=?2`)
+        .bind(workspaceId, identity.contactId,
           contact.displayName !== undefined ? 1 : 0, displayName,
           contact.tags !== undefined ? 1 : 0, JSON.stringify(tags), now)
     );
@@ -1769,6 +2735,10 @@ function importSourceSenderAttribution(source) {
   return { login: '', name: '' };
 }
 
+function whatsappBusinessAppSenderAttribution() {
+  return { login: 'whatsapp_business', name: 'WhatsApp Business' };
+}
+
 function cleanPreviewText(value, maximum) {
   if (typeof value !== 'string') throw httpError(400, 'Preview text must be text.');
   const text = value.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').trim();
@@ -1805,6 +2775,76 @@ function apiError(status, code, message) {
   return error;
 }
 
+async function handleWhatsAppAppWebhook(request, env, ctx) {
+  const expected = metaWhatsAppAppVerifyToken(env);
+  if (request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.searchParams.get('hub.mode') === 'subscribe' && expected
+      && timingSafeEqual(url.searchParams.get('hub.verify_token') || '', expected)) {
+      return new Response(url.searchParams.get('hub.challenge') || '', { status: 200 });
+    }
+    return new Response('Forbidden', { status: 403 });
+  }
+  if (request.method !== 'POST') return json({ ok: false, error: 'Method not allowed.' }, 405);
+  const raw = await readBoundedText(request, MAX_RAW_PAYLOAD);
+  const appSecret = String(env.META_APP_SECRET || '').trim();
+  if (!appSecret) return json({ ok: false, error: 'Webhook secret is not configured.' }, 503);
+  if (!await verifyMetaSignature(raw, request.headers.get('X-Hub-Signature-256') || '', appSecret)) {
+    return json({ ok: false, error: 'Invalid signature.' }, 401);
+  }
+  const payload = safeJsonParse(raw, null);
+  if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
+  const normalized = normalizeWhatsApp(payload);
+  if (!normalized.phoneNumberIds.length) return json({ ok: true, received: 0, routed: 0 });
+  let received = 0;
+  let routed = 0;
+  for (const phoneNumberId of normalized.phoneNumberIds) {
+    const channel = await findWhatsAppChannelByPhoneNumberId(env, phoneNumberId);
+    if (!channel) continue;
+    routed++;
+    const channelResponse = await handleWhatsAppWebhook(
+      new Request(`https://api.chat.helixcer.com/webhooks/whatsapp/${encodeURIComponent(channel.channelId)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Hub-Signature-256': request.headers.get('X-Hub-Signature-256') || ''
+        },
+        body: raw
+      }),
+      env,
+      channel.channelId,
+      ctx
+    );
+    if (channelResponse.ok) {
+      const body = await channelResponse.json().catch(() => ({}));
+      received += Number(body.received || 0);
+    }
+  }
+  return json({ ok: true, received, routed });
+}
+
+async function findWhatsAppChannelByPhoneNumberId(env, phoneNumberId) {
+  const id = String(phoneNumberId || '').trim();
+  if (!/^\d{5,40}$/.test(id)) return null;
+  const row = await env.DB.prepare(`SELECT channel_id,name,connector_type,provider_type,enabled,
+      capabilities_json,config_json,secret_key,workspace_id
+    FROM channels
+    WHERE enabled=1 AND provider_type='whatsapp_cloud'
+      AND json_extract(config_json,'$.phoneNumberId')=?1
+    ORDER BY updated_at DESC
+    LIMIT 1`).bind(id).first();
+  if (!row) return null;
+  return {
+    channelId: row.channel_id,
+    name: row.name,
+    connectorType: logicalConnectorType(row),
+    capabilities: safeJsonParse(row.capabilities_json, []),
+    config: safeJsonParse(row.config_json, {}),
+    secretKey: row.secret_key,
+    workspaceId: row.workspace_id
+  };
+}
+
 async function handleWhatsAppWebhook(request, env, channelId, ctx) {
   const channel = await getChannel(env, channelId, 'whatsapp_cloud');
   if (!channel) return json({ ok: false, error: 'Unknown or disabled channel.' }, 404);
@@ -1830,14 +2870,23 @@ async function handleWhatsAppWebhook(request, env, channelId, ctx) {
   if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
   const normalized = normalizeWhatsApp(payload);
   const expectedPhoneNumberId = String(channel.config?.phoneNumberId || '');
-  const hasEvents = normalized.messages.length > 0 || normalized.statuses.length > 0;
+  const hasEvents = normalized.messages.length > 0 || normalized.statuses.length > 0
+    || normalized.echoes.length > 0 || normalized.historyChunks.length > 0
+    || normalized.contactSyncs.length > 0;
   if (hasEvents && (!expectedPhoneNumberId || normalized.phoneNumberIds.length === 0 ||
       normalized.phoneNumberIds.some(id => id !== expectedPhoneNumberId))) {
     return json({ ok: false, error: 'Webhook phone number does not match this channel.' }, 403);
   }
   let received = 0;
+  let echoes = 0;
+  let historyImported = 0;
+  let contactsSynced = 0;
   let latestInbound = null;
   const statusChanges = [];
+  // Apply WhatsApp Business address-book names before history/message ingest.
+  if (normalized.contactSyncs.length) {
+    contactsSynced = await ingestWhatsAppCoexistenceContacts(env, channel, normalized.contactSyncs);
+  }
   for (const event of normalized.messages) {
     const stored = await storeInbound(env, channel, event, payload);
     if (stored) {
@@ -1845,6 +2894,16 @@ async function handleWhatsAppWebhook(request, env, channelId, ctx) {
       latestInbound = stored;
       await broadcastStoredInbound(env, channel, stored);
     }
+  }
+  for (const event of normalized.echoes) {
+    const stored = await storeWhatsAppBusinessAppEcho(env, channel, event, payload);
+    if (stored) {
+      echoes++;
+      await broadcastStoredInbound(env, channel, stored);
+    }
+  }
+  if (normalized.historyChunks.length) {
+    historyImported = await ingestWhatsAppCoexistenceHistory(env, channel, normalized.historyChunks, payload);
   }
   for (const status of normalized.statuses) {
     statusChanges.push(...await applyProviderStatus(env, channel.workspaceId, channel.channelId, status, payload));
@@ -1855,11 +2914,16 @@ async function handleWhatsAppWebhook(request, env, channelId, ctx) {
     webhookVerifiedAt: channel.config?.webhookVerifiedAt || receivedAt
   });
   await broadcastMessageStatusChanges(env, channel.workspaceId, statusChanges);
-  if (received || normalized.statuses.length) await broadcast(env, channel.workspaceId, {
-    type: 'webhook.received', channelId, received, statuses: normalized.statuses.length, granular: true
+  if (received || echoes || historyImported || contactsSynced || normalized.statuses.length) {
+    await broadcast(env, channel.workspaceId, {
+      type: 'webhook.received', channelId, received, echoes, historyImported, contactsSynced,
+      statuses: normalized.statuses.length, granular: true
+    });
+  }
+  if (latestInbound) afterInboundStored(ctx, env, channel, latestInbound);
+  return json({
+    ok: true, received, echoes, historyImported, contactsSynced, statuses: normalized.statuses.length
   });
-  if (latestInbound) scheduleInboundPush(ctx, env, channel, latestInbound);
-  return json({ ok: true, received, statuses: normalized.statuses.length });
 }
 
 async function handleGenericWebhook(request, env, channelId, ctx) {
@@ -1895,7 +2959,7 @@ async function handleGenericWebhook(request, env, channelId, ctx) {
       type: 'webhook.received', channelId, received, statuses: updatedStatuses, granular: true
     });
   }
-  if (latestInbound) scheduleInboundPush(ctx, env, channel, latestInbound);
+  if (latestInbound) afterInboundStored(ctx, env, channel, latestInbound);
   return json({ ok: true, received });
 }
 
@@ -1917,7 +2981,7 @@ async function handleTelegramWebhook(request, env, channelId, ctx) {
   if (received) await broadcast(env, channel.workspaceId, {
     type: 'webhook.received', channelId, received, statuses: 0, granular: true
   });
-  if (storedInbound) scheduleInboundPush(ctx, env, channel, storedInbound);
+  if (storedInbound) afterInboundStored(ctx, env, channel, storedInbound);
   return json({ ok: true, received });
 }
 
@@ -1983,8 +3047,44 @@ async function handleInstagramWebhook(request, env, channelId, ctx) {
       type: 'webhook.received', channelId, received, statuses: updatedStatuses, granular: true
     });
   }
-  if (latestInbound) scheduleInboundPush(ctx, env, channel, latestInbound);
+  if (latestInbound) afterInboundStored(ctx, env, channel, latestInbound);
   return json({ ok: true, received });
+}
+
+async function handleInstagramSharedAppWebhook(request, env, ctx) {
+  const appId = instagramMetaAppId(env);
+  const expected = metaInstagramAppVerifyToken(env);
+  if (!appId || !expected) {
+    return json({ ok: false, error: 'Instagram app webhook is not configured.' }, 503);
+  }
+
+  if (request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.searchParams.get('hub.mode') === 'subscribe'
+      && timingSafeEqual(url.searchParams.get('hub.verify_token') || '', expected)) {
+      const channels = await findInstagramAppChannels(env, appId);
+      const verifiedAt = new Date().toISOString();
+      for (const channel of channels) {
+        await updateChannelRuntimeConfig(env, channel, { webhookVerifiedAt: verifiedAt });
+        await broadcast(env, channel.workspaceId, { type: 'channel.updated', channelId: channel.channelId });
+      }
+      return new Response(url.searchParams.get('hub.challenge') || '', { status: 200 });
+    }
+    return new Response('Forbidden', { status: 403 });
+  }
+
+  if (request.method !== 'POST') return json({ ok: false, error: 'Method not allowed.' }, 405);
+  const raw = await readBoundedText(request, MAX_RAW_PAYLOAD);
+  const appSecret = instagramMetaAppSecret(env);
+  if (!appSecret) return json({ ok: false, error: 'Webhook secret is not configured.' }, 503);
+  if (!await verifyMetaSignature(raw, request.headers.get('X-Hub-Signature-256') || '', appSecret)) {
+    return json({ ok: false, error: 'Invalid signature.' }, 401);
+  }
+  const payload = safeJsonParse(raw, null);
+  if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
+  return await deliverInstagramAppWebhookPayload(env, ctx, appId, raw, payload, {
+    signatureAlreadyVerified: true
+  });
 }
 
 async function handleInstagramAppWebhook(request, env, requestedAppId, ctx) {
@@ -1996,10 +3096,17 @@ async function handleInstagramAppWebhook(request, env, requestedAppId, ctx) {
     const url = new URL(request.url);
     if (url.searchParams.get('hub.mode') !== 'subscribe') return new Response('Forbidden', { status: 403 });
     const supplied = url.searchParams.get('hub.verify_token') || '';
+    const sharedToken = usesSharedInstagramAppWebhook(env, { appId })
+      ? metaInstagramAppVerifyToken(env)
+      : '';
     const matches = [];
     for (const channel of channels) {
       const credentials = await readChannelCredentials(env, channel);
-      if (credentials.verifyToken && timingSafeEqual(supplied, credentials.verifyToken)) matches.push(channel);
+      const channelToken = credentials.verifyToken || '';
+      if ((channelToken && timingSafeEqual(supplied, channelToken))
+        || (sharedToken && timingSafeEqual(supplied, sharedToken))) {
+        matches.push(channel);
+      }
     }
     if (!matches.length) return new Response('Forbidden', { status: 403 });
     const verifiedAt = new Date().toISOString();
@@ -2014,6 +3121,14 @@ async function handleInstagramAppWebhook(request, env, requestedAppId, ctx) {
   const raw = await readBoundedText(request, MAX_RAW_PAYLOAD);
   const payload = safeJsonParse(raw, null);
   if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
+  return await deliverInstagramAppWebhookPayload(env, ctx, appId, raw, payload, {
+    signatureHeader: request.headers.get('X-Hub-Signature-256') || ''
+  });
+}
+
+async function deliverInstagramAppWebhookPayload(env, ctx, appId, raw, payload, options = {}) {
+  const channels = await findInstagramAppChannels(env, appId);
+  if (!channels.length) return json({ ok: false, error: 'Unknown Instagram app webhook.' }, 404);
   const groups = partitionInstagramAppPayload(payload);
   const channelsByAccount = new Map();
   for (const channel of channels) {
@@ -2029,11 +3144,13 @@ async function handleInstagramAppWebhook(request, env, requestedAppId, ctx) {
     routes.push({ accountId, payload: groupedPayload, channel: matches[0] });
   }
 
-  const suppliedSignature = request.headers.get('X-Hub-Signature-256') || '';
-  for (const route of routes) {
-    const credentials = await readChannelCredentials(env, route.channel);
-    if (!credentials.appSecret || !await verifyMetaSignature(raw, suppliedSignature, credentials.appSecret)) {
-      return json({ ok: false, error: 'Invalid signature.' }, 401);
+  if (!options.signatureAlreadyVerified) {
+    const suppliedSignature = options.signatureHeader || '';
+    for (const route of routes) {
+      const credentials = await readChannelCredentials(env, route.channel);
+      if (!credentials.appSecret || !await verifyMetaSignature(raw, suppliedSignature, credentials.appSecret)) {
+        return json({ ok: false, error: 'Invalid signature.' }, 401);
+      }
     }
   }
 
@@ -2071,7 +3188,10 @@ async function handleInstagramAppWebhook(request, env, requestedAppId, ctx) {
     }
     await refreshInstagramPlaceholderProfiles(env, route.channel, credentials,
       instagramCustomerIds(route.payload, route.accountId)).catch(() => {});
-    await updateChannelRuntimeConfig(env, route.channel, { lastWebhookAt: now });
+    await updateChannelRuntimeConfig(env, route.channel, {
+      lastWebhookAt: now,
+      webhookVerifiedAt: route.channel.config?.webhookVerifiedAt || now
+    });
     await broadcastMessageStatusChanges(env, route.channel.workspaceId, statusChanges);
     if (channelReceived || channelStatuses) {
       await broadcast(env, route.channel.workspaceId, {
@@ -2079,7 +3199,7 @@ async function handleInstagramAppWebhook(request, env, requestedAppId, ctx) {
         statuses: channelStatuses, granular: true
       });
     }
-    if (latestInbound) scheduleInboundPush(ctx, env, route.channel, latestInbound);
+    if (latestInbound) afterInboundStored(ctx, env, route.channel, latestInbound);
   }
   return json({ ok: true, received, channels: routes.length });
 }
@@ -2146,14 +3266,52 @@ async function handleFacebookMessengerWebhook(request, env, channelId, ctx) {
       type: 'webhook.received', channelId, received, statuses: updatedStatuses, granular: true
     });
   }
-  if (latestInbound) scheduleInboundPush(ctx, env, channel, latestInbound);
+  if (latestInbound) afterInboundStored(ctx, env, channel, latestInbound);
   return json({ ok: true, received });
+}
+
+async function handleFacebookMessengerSharedAppWebhook(request, env, ctx) {
+  const appId = messengerMetaAppId(env);
+  const expected = metaMessengerAppVerifyToken(env);
+  if (!appId || !expected) {
+    return json({ ok: false, error: 'Messenger app webhook is not configured.' }, 503);
+  }
+
+  if (request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.searchParams.get('hub.mode') === 'subscribe'
+      && timingSafeEqual(url.searchParams.get('hub.verify_token') || '', expected)) {
+      const channels = await findFacebookMessengerAppChannels(env, appId);
+      const verifiedAt = new Date().toISOString();
+      for (const channel of channels) {
+        await updateChannelRuntimeConfig(env, channel, { webhookVerifiedAt: verifiedAt });
+        await broadcast(env, channel.workspaceId, { type: 'channel.updated', channelId: channel.channelId });
+      }
+      return new Response(url.searchParams.get('hub.challenge') || '', { status: 200 });
+    }
+    return new Response('Forbidden', { status: 403 });
+  }
+
+  if (request.method !== 'POST') return json({ ok: false, error: 'Method not allowed.' }, 405);
+  const raw = await readBoundedText(request, MAX_RAW_PAYLOAD);
+  const appSecret = messengerMetaAppSecret(env);
+  if (!appSecret) return json({ ok: false, error: 'Webhook secret is not configured.' }, 503);
+  if (!await verifyMetaSignature(raw, request.headers.get('X-Hub-Signature-256') || '', appSecret)) {
+    return json({ ok: false, error: 'Invalid signature.' }, 401);
+  }
+  const payload = safeJsonParse(raw, null);
+  if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
+  return await deliverFacebookMessengerAppWebhookPayload(env, ctx, appId, raw, payload, {
+    signatureAlreadyVerified: true
+  });
 }
 
 async function handleFacebookMessengerAppWebhook(request, env, requestedAppId, ctx) {
   const appId = cleanMetaIdentifier(requestedAppId, 'Meta App ID');
   const channels = await findFacebookMessengerAppChannels(env, appId);
-  if (!channels.length) return json({ ok: false, error: 'Unknown Messenger app webhook.' }, 404);
+  const sharedToken = usesSharedMessengerAppWebhook(env, { appId })
+    ? metaMessengerAppVerifyToken(env)
+    : '';
 
   if (request.method === 'GET') {
     const url = new URL(request.url);
@@ -2162,9 +3320,16 @@ async function handleFacebookMessengerAppWebhook(request, env, requestedAppId, c
     const matches = [];
     for (const channel of channels) {
       const credentials = await readChannelCredentials(env, channel);
-      if (credentials.verifyToken && timingSafeEqual(supplied, credentials.verifyToken)) matches.push(channel);
+      const channelToken = credentials.verifyToken || '';
+      if ((channelToken && timingSafeEqual(supplied, channelToken))
+        || (sharedToken && timingSafeEqual(supplied, sharedToken))) {
+        matches.push(channel);
+      }
     }
-    if (!matches.length) return new Response('Forbidden', { status: 403 });
+    // Helixcer Meta app can verify the shared callback before any Page is linked.
+    if (!matches.length && !(sharedToken && timingSafeEqual(supplied, sharedToken))) {
+      return new Response('Forbidden', { status: 403 });
+    }
     const verifiedAt = new Date().toISOString();
     for (const channel of matches) {
       await updateChannelRuntimeConfig(env, channel, { webhookVerifiedAt: verifiedAt });
@@ -2173,10 +3338,20 @@ async function handleFacebookMessengerAppWebhook(request, env, requestedAppId, c
     return new Response(url.searchParams.get('hub.challenge') || '', { status: 200 });
   }
 
+  if (!channels.length) return json({ ok: false, error: 'Unknown Messenger app webhook.' }, 404);
+
   if (request.method !== 'POST') return json({ ok: false, error: 'Method not allowed.' }, 405);
   const raw = await readBoundedText(request, MAX_RAW_PAYLOAD);
   const payload = safeJsonParse(raw, null);
   if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
+  return await deliverFacebookMessengerAppWebhookPayload(env, ctx, appId, raw, payload, {
+    signatureHeader: request.headers.get('X-Hub-Signature-256') || ''
+  });
+}
+
+async function deliverFacebookMessengerAppWebhookPayload(env, ctx, appId, raw, payload, options = {}) {
+  const channels = await findFacebookMessengerAppChannels(env, appId);
+  if (!channels.length) return json({ ok: false, error: 'Unknown Messenger app webhook.' }, 404);
   const groups = partitionFacebookMessengerAppPayload(payload);
   const channelsByPage = new Map();
   for (const channel of channels) {
@@ -2192,11 +3367,13 @@ async function handleFacebookMessengerAppWebhook(request, env, requestedAppId, c
     routes.push({ pageId, payload: groupedPayload, channel: matches[0] });
   }
 
-  const suppliedSignature = request.headers.get('X-Hub-Signature-256') || '';
-  for (const route of routes) {
-    const credentials = await readChannelCredentials(env, route.channel);
-    if (!credentials.appSecret || !await verifyMetaSignature(raw, suppliedSignature, credentials.appSecret)) {
-      return json({ ok: false, error: 'Invalid signature.' }, 401);
+  if (!options.signatureAlreadyVerified) {
+    const suppliedSignature = options.signatureHeader || '';
+    for (const route of routes) {
+      const credentials = await readChannelCredentials(env, route.channel);
+      if (!credentials.appSecret || !await verifyMetaSignature(raw, suppliedSignature, credentials.appSecret)) {
+        return json({ ok: false, error: 'Invalid signature.' }, 401);
+      }
     }
   }
 
@@ -2242,7 +3419,7 @@ async function handleFacebookMessengerAppWebhook(request, env, requestedAppId, c
         statuses: channelStatuses, granular: true
       });
     }
-    if (latestInbound) scheduleInboundPush(ctx, env, route.channel, latestInbound);
+    if (latestInbound) afterInboundStored(ctx, env, route.channel, latestInbound);
   }
   return json({ ok: true, received, channels: routes.length });
 }
@@ -2261,6 +3438,24 @@ function scheduleInboundPush(ctx, env, channel, inbound) {
   }));
   if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(delivery);
 }
+
+function afterInboundStored(ctx, env, channel, inbound) {
+  scheduleInboundPush(ctx, env, channel, inbound);
+  scheduleAutomationReplies(ctx, env, channel, inbound);
+}
+
+function scheduleAutomationReplies(ctx, env, channel, inbound) {
+  const work = maybeRunAutomationReplies(env, channel, inbound).catch((error) => {
+    console.error('automation_reply_failed', {
+      workspaceId: channel.workspaceId,
+      channelId: channel.channelId,
+      conversationId: inbound?.conversationId || '',
+      message: cleanError(error)
+    });
+  });
+  if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(work);
+}
+
 
 function scheduleAssignmentPush(ctx, env, workspaceId, conversation, notify) {
   const membershipId = String(notify?.membershipId || '').trim();
@@ -2530,6 +3725,217 @@ async function getWorkspaceProfile(env, workspaceId) {
   return workspaceProfileView(row);
 }
 
+async function getAutomationSettings(env, workspaceId) {
+  try {
+    const row = await env.DB.prepare(`SELECT * FROM workspace_automation_settings WHERE workspace_id=?1`)
+      .bind(workspaceId).first();
+    return serializeAutomationSettings(row, workspaceId);
+  } catch (error) {
+    if (/no such table/i.test(String(error?.message || error))) return defaultAutomationSettings(workspaceId);
+    throw error;
+  }
+}
+
+async function resolveAutomationChannelIds(env, workspaceId, raw, label) {
+  const channelIds = parseAutomationChannelIds(raw);
+  if (!channelIds.length) return [];
+  if (channelIds.length > 200) throw httpError(400, `${label} can include at most 200 channels.`);
+  const placeholders = channelIds.map((_, index) => `?${index + 2}`).join(',');
+  const rows = await env.DB.prepare(
+    `SELECT channel_id FROM channels WHERE workspace_id=?1 AND channel_id IN (${placeholders})`
+  ).bind(workspaceId, ...channelIds).all();
+  const found = new Set((rows?.results || []).map((row) => String(row.channel_id || '')));
+  const missing = channelIds.filter((id) => !found.has(id));
+  if (missing.length) {
+    throw httpError(400, `${label} includes unknown channels: ${missing.slice(0, 5).join(', ')}.`);
+  }
+  return channelIds;
+}
+
+async function updateAutomationSettings(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Automation settings must be an object.');
+  rejectUnknownKeys(payload, new Set([
+    'greetingEnabled', 'greetingMessage', 'greetingIntervalHours', 'greetingChannelIds',
+    'oooEnabled', 'oooMessage', 'oooTimezone', 'oooStartTime', 'oooEndTime', 'oooChannelIds'
+  ]), 'automation settings');
+  const current = await getAutomationSettings(env, workspaceId);
+  const next = { ...current };
+  if (payload.greetingEnabled !== undefined) next.greetingEnabled = Boolean(payload.greetingEnabled);
+  if (payload.oooEnabled !== undefined) next.oooEnabled = Boolean(payload.oooEnabled);
+  if (payload.greetingMessage !== undefined) {
+    next.greetingMessage = cleanWorkspaceMultiline(payload.greetingMessage, 'Greeting message', MAX_TEXT_LENGTH);
+  }
+  if (payload.oooMessage !== undefined) {
+    next.oooMessage = cleanWorkspaceMultiline(payload.oooMessage, 'Out of office message', MAX_TEXT_LENGTH);
+  }
+  if (payload.greetingIntervalHours !== undefined) {
+    const hours = Number(payload.greetingIntervalHours);
+    if (!Number.isFinite(hours) || hours < 0 || hours > 8760) {
+      throw httpError(400, 'Greeting interval must be between 0 and 8760 hours.');
+    }
+    next.greetingIntervalHours = Math.round(hours * 100) / 100;
+  }
+  if (payload.oooTimezone !== undefined) {
+    const timezone = String(payload.oooTimezone || '').trim();
+    if (!AUTOMATION_TIMEZONES.includes(timezone)) {
+      throw httpError(400, 'Choose a supported out-of-office timezone.');
+    }
+    next.oooTimezone = timezone;
+  }
+  if (payload.oooStartTime !== undefined) {
+    if (parseTimeToMinutes(payload.oooStartTime) == null) throw httpError(400, 'Out of office start time is invalid.');
+    next.oooStartTime = String(payload.oooStartTime).trim();
+  }
+  if (payload.oooEndTime !== undefined) {
+    if (parseTimeToMinutes(payload.oooEndTime) == null) throw httpError(400, 'Out of office end time is invalid.');
+    next.oooEndTime = String(payload.oooEndTime).trim();
+  }
+  if (payload.greetingChannelIds !== undefined) {
+    next.greetingChannelIds = await resolveAutomationChannelIds(
+      env, workspaceId, payload.greetingChannelIds, 'Greeting channels'
+    );
+  }
+  if (payload.oooChannelIds !== undefined) {
+    next.oooChannelIds = await resolveAutomationChannelIds(
+      env, workspaceId, payload.oooChannelIds, 'Out of office channels'
+    );
+  }
+  if (next.greetingEnabled && !next.greetingMessage) {
+    throw httpError(400, 'Enter a greeting message before enabling greeting automation.');
+  }
+  if (next.oooEnabled && !next.oooMessage) {
+    throw httpError(400, 'Enter an out of office message before enabling it.');
+  }
+  if (next.greetingEnabled && !next.greetingChannelIds.length) {
+    throw httpError(400, 'Select at least one channel for greeting automation.');
+  }
+  if (next.oooEnabled && !next.oooChannelIds.length) {
+    throw httpError(400, 'Select at least one channel for out of office automation.');
+  }
+  const now = new Date().toISOString();
+  const updatedBy = String(principal?.user?.email || principal?.user?.displayName || '').slice(0, 254);
+  await env.DB.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,greeting_channel_ids_json,
+       ooo_enabled,ooo_message,ooo_timezone,ooo_start_time,ooo_end_time,ooo_channel_ids_json,
+       updated_at,updated_by)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+    ON CONFLICT(workspace_id) DO UPDATE SET
+      greeting_enabled=excluded.greeting_enabled,
+      greeting_message=excluded.greeting_message,
+      greeting_interval_hours=excluded.greeting_interval_hours,
+      greeting_channel_ids_json=excluded.greeting_channel_ids_json,
+      ooo_enabled=excluded.ooo_enabled,
+      ooo_message=excluded.ooo_message,
+      ooo_timezone=excluded.ooo_timezone,
+      ooo_start_time=excluded.ooo_start_time,
+      ooo_end_time=excluded.ooo_end_time,
+      ooo_channel_ids_json=excluded.ooo_channel_ids_json,
+      updated_at=excluded.updated_at,
+      updated_by=excluded.updated_by`)
+    .bind(
+      workspaceId,
+      next.greetingEnabled ? 1 : 0,
+      next.greetingMessage,
+      next.greetingIntervalHours,
+      JSON.stringify(next.greetingChannelIds || []),
+      next.oooEnabled ? 1 : 0,
+      next.oooMessage,
+      next.oooTimezone,
+      next.oooStartTime,
+      next.oooEndTime,
+      JSON.stringify(next.oooChannelIds || []),
+      now,
+      updatedBy
+    ).run();
+  await audit(env, principal, 'update', 'automation', workspaceId, {
+    greetingEnabled: next.greetingEnabled,
+    oooEnabled: next.oooEnabled,
+    greetingChannelCount: (next.greetingChannelIds || []).length,
+    oooChannelCount: (next.oooChannelIds || []).length
+  });
+  return getAutomationSettings(env, workspaceId);
+}
+
+async function maybeRunAutomationReplies(env, channel, inbound) {
+  const workspaceId = channel?.workspaceId;
+  const conversationId = inbound?.conversationId;
+  const inboundMessageId = inbound?.messageId || inbound?.message?.messageId || '';
+  if (!workspaceId || !conversationId) return;
+  const settings = await getAutomationSettings(env, workspaceId);
+  if (!settings.greetingEnabled && !settings.oooEnabled) return;
+
+  const previous = await env.DB.prepare(`SELECT MAX(timestamp) AS previous_at FROM messages
+    WHERE workspace_id=?1 AND conversation_id=?2 AND direction='inbound'
+      AND (?3='' OR message_id<>?3)`).bind(workspaceId, conversationId, inboundMessageId).first();
+  const previousInboundAt = previous?.previous_at || '';
+
+  const contact = await env.DB.prepare(`SELECT c.display_name,c.company FROM conversations conv
+    JOIN contacts c ON c.contact_id=conv.contact_id AND c.workspace_id=conv.workspace_id
+    WHERE conv.workspace_id=?1 AND conv.conversation_id=?2`)
+    .bind(workspaceId, conversationId).first();
+  const context = {
+    contactName: contact?.display_name || inbound?.senderName || '',
+    company: contact?.company || '',
+    channelName: channel?.name || ''
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  const sendAutomation = async (ruleType, template) => {
+    const text = renderAutomationMessage(template, context);
+    if (!text) return null;
+    const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, principal, crypto.randomUUID());
+    await broadcast(env, workspaceId, {
+      type: 'message.created',
+      conversationId,
+      messageId: created.message.messageId,
+      message: created.message
+    });
+    await sendOrQueue(env, created.message.messageId);
+    const now = new Date().toISOString();
+    let dayKey = '';
+    try { dayKey = localDayKey(new Date(), settings.oooTimezone); } catch { dayKey = now.slice(0, 10); }
+    await env.DB.prepare(`INSERT INTO automation_send_log
+      (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+      VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+      .bind(crypto.randomUUID(), workspaceId, conversationId, ruleType, created.message.messageId, now, dayKey).run();
+    return created.message;
+  };
+
+  const greetingOnChannel = automationAppliesToChannel(settings.greetingChannelIds, channel?.channelId);
+  const oooOnChannel = automationAppliesToChannel(settings.oooChannelIds, channel?.channelId);
+
+  if (greetingOnChannel && shouldSendGreeting({
+    enabled: settings.greetingEnabled,
+    intervalHours: settings.greetingIntervalHours,
+    previousInboundAt
+  })) {
+    const recentGreeting = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type='greeting'
+        AND sent_at>=?3 LIMIT 1`)
+      .bind(workspaceId, conversationId, new Date(Date.now() - (settings.greetingIntervalHours * 60 * 60 * 1000)).toISOString())
+      .first();
+    if (!recentGreeting) await sendAutomation('greeting', settings.greetingMessage);
+  }
+
+  if (oooOnChannel && shouldSendOutOfOffice({
+    enabled: settings.oooEnabled,
+    timezone: settings.oooTimezone,
+    startTime: settings.oooStartTime,
+    endTime: settings.oooEndTime
+  })) {
+    let dayKey = '';
+    try { dayKey = localDayKey(new Date(), settings.oooTimezone); } catch { dayKey = new Date().toISOString().slice(0, 10); }
+    const alreadyToday = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type='ooo' AND day_key=?3 LIMIT 1`)
+      .bind(workspaceId, conversationId, dayKey).first();
+    if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
+  }
+}
+
 function workspaceProfileView(row) {
   return {
     workspaceId: String(row.workspace_id || ''),
@@ -2640,7 +4046,7 @@ async function listChannels(env, workspaceId, includeConfiguration = false) {
       channelId: row.channel_id, name: row.name, connectorType,
       enabled: Boolean(row.enabled), capabilities: safeJsonParse(row.capabilities_json, []),
       health: channelHealth(row, config, credentialFields),
-      ...(includeConfiguration ? { config: publicChannelConfig(connectorType, config), setup: channelSetupView(row, config, credentialFields) } : {})
+      ...(includeConfiguration ? { config: publicChannelConfig(connectorType, config), setup: channelSetupView(env, row, config, credentialFields) } : {})
     };
   });
 }
@@ -2654,28 +4060,60 @@ function channelHealth(row, config = safeJsonParse(row.config_json, {}), credent
     definition.requiredCredentials.every(key => credentialFields.has(key));
   if (!configured) return 'setup_required';
   if (!config.credentialsVerifiedAt) return config.webhookVerifiedAt ? 'receiving' : 'configured';
-  // Google Reviews is OAuth/pull based and does not use provider webhooks.
+  // Google Reviews uses OAuth + Pub/Sub / scheduled pull (no Meta-style channel webhook).
   if (connectorType === 'google_reviews') return 'connected';
+  // Amazon India Seller uses Cloudflare Email Routing to the channel mailbox (no webhook).
+  if (connectorType === 'amazon_in_seller') return 'connected';
   if (!config.webhookVerifiedAt) return 'webhook_required';
   return 'connected';
 }
 
-function channelSetupView(row, config = safeJsonParse(row.config_json, {}), credentialFields = new Set()) {
+function publicGoogleReviewsSync(sync = {}) {
+  if (!sync || typeof sync !== 'object' || Array.isArray(sync)) return null;
+  return {
+    status: String(sync.status || ''),
+    imported: Number(sync.imported) || 0,
+    updated: Number(sync.updated) || 0,
+    lastSyncAt: String(sync.lastSyncAt || ''),
+    lastWebhookAt: String(sync.lastWebhookAt || ''),
+    notificationsRegisteredAt: String(sync.notificationsRegisteredAt || ''),
+    error: String(sync.error || '').slice(0, 240)
+  };
+}
+
+function channelSetupView(env, row, config = safeJsonParse(row.config_json, {}), credentialFields = new Set()) {
   const connectorType = logicalConnectorType(row);
   const definition = CONNECTOR_DEFINITIONS[connectorType];
   if (!definition) return {};
   const presence = Object.fromEntries(definition.requiredCredentials.map(key => [key, credentialFields.has(key)]));
   const callbackPath = connectorType === 'google_reviews'
-    ? ''
-    : connectorType === 'instagram' && config.appId
-      ? `/webhooks/instagram-app/${encodeURIComponent(config.appId)}`
-      : connectorType === 'facebook_messenger' && config.appId
-        ? `/webhooks/facebook-messenger-app/${encodeURIComponent(config.appId)}`
-        : `/webhooks/${definition.webhookPath}/${encodeURIComponent(row.channel_id)}`;
+    ? '/webhooks/google-reviews-pubsub'
+    : connectorType === 'amazon_in_seller'
+      ? ''
+      : connectorType === 'instagram' && usesSharedInstagramAppWebhook(env, config)
+        ? metaInstagramAppWebhookPath()
+        : connectorType === 'instagram' && config.appId
+          ? `/webhooks/instagram-app/${encodeURIComponent(config.appId)}`
+          : connectorType === 'facebook_messenger' && usesSharedMessengerAppWebhook(env, config)
+            ? metaMessengerAppWebhookPath()
+            : connectorType === 'facebook_messenger' && config.appId
+              ? `/webhooks/facebook-messenger-app/${encodeURIComponent(config.appId)}`
+              : `/webhooks/${definition.webhookPath}/${encodeURIComponent(row.channel_id)}`;
+  const inboundEmail = connectorType === 'amazon_in_seller' ? amazonInSellerMailbox(env, row.channel_id) : '';
   return {
-    credentialsPresent: definition.requiredConfig.every(key => Boolean(config[key])) && Object.values(presence).every(Boolean),
+    credentialsPresent: connectorType === 'amazon_in_seller'
+      ? Boolean(inboundEmail)
+      : (definition.requiredConfig.every(key => Boolean(config[key])) && Object.values(presence).every(Boolean)),
     credentialFields: presence,
-    authMode: connectorType === 'google_reviews' ? 'google_oauth' : '',
+    authMode: connectorType === 'google_reviews'
+      ? 'google_oauth'
+      : connectorType === 'amazon_in_seller'
+        ? 'amazon_in_seller_email'
+        : (config.authMode || ''),
+    coexistence: connectorType === 'whatsapp_cloud' ? Boolean(config.coexistence) : false,
+    coexistenceSync: connectorType === 'whatsapp_cloud' ? publicCoexistenceSync(config.coexistenceSync) : null,
+    reviewsSync: connectorType === 'google_reviews' ? publicGoogleReviewsSync(config.reviewsSync) : null,
+    inboundEmail,
     callbackPath,
     credentialsVerifiedAt: config.credentialsVerifiedAt || '',
     subscribedAppsAt: config.subscribedAppsAt || '',
@@ -2687,6 +4125,24 @@ function channelSetupView(row, config = safeJsonParse(row.config_json, {}), cred
     verifiedProviderId: config.verifiedProviderId || '',
     accountName: config.accountName || '',
     locationName: config.locationName || ''
+  };
+}
+
+function publicCoexistenceSync(raw = null) {
+  if (!isPlainObject(raw)) return null;
+  const status = String(raw.status || '').trim();
+  if (!['idle', 'running', 'completed', 'cancelled', 'failed'].includes(status)) return null;
+  return {
+    status,
+    progress: Math.max(0, Math.min(100, Number(raw.progress) || 0)),
+    imported: Math.max(0, Number(raw.imported) || 0),
+    startedAt: String(raw.startedAt || ''),
+    updatedAt: String(raw.updatedAt || ''),
+    completedAt: String(raw.completedAt || ''),
+    cancelledAt: String(raw.cancelledAt || ''),
+    error: String(raw.error || '').slice(0, 240),
+    historyRequestId: String(raw.historyRequestId || ''),
+    contactsRequestId: String(raw.contactsRequestId || '')
   };
 }
 
@@ -2710,7 +4166,278 @@ async function verifyChannel(env, workspaceId, channelId, request) {
   if (channel.connectorType === 'instagram') return verifyInstagramChannel(env, channel);
   if (channel.connectorType === 'facebook_messenger') return verifyFacebookMessengerChannel(env, channel);
   if (channel.connectorType === 'google_reviews') return verifyGoogleReviewsChannel(env, channel);
+  if (channel.connectorType === 'amazon_in_seller') return verifyAmazonInSellerChannel(env, channel);
   throw httpError(400, 'This connector cannot be verified automatically.');
+}
+
+async function verifyAmazonInSellerChannel(env, channel) {
+  const inboundEmail = amazonInSellerMailbox(env, channel.channelId);
+  const canSend = Boolean((env.EMAIL && typeof env.EMAIL.send === 'function') || env.RESEND_API_KEY);
+  if (!canSend) {
+    throw httpError(422, 'Email sending is not configured on this server.');
+  }
+  const now = new Date().toISOString();
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    authMode: 'amazon_in_seller_email',
+    inboundEmail,
+    credentialsVerifiedAt: now,
+    webhookVerifiedAt: now,
+    verifiedProviderId: inboundEmail,
+    verifiedName: String(channel.name || inboundEmail)
+  });
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    health: 'connected',
+    inboundEmail,
+    verifiedName: config.verifiedName,
+    credentialsVerifiedAt: now,
+    webhookVerifiedAt: now
+  };
+}
+
+async function registerWhatsAppEmbeddedWebhook(env, workspaceId, channelId, request, fetchImpl = fetch) {
+  const id = cleanId(channelId, 'Channel ID');
+  const row = await env.DB.prepare(`SELECT channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,workspace_id
+    FROM channels WHERE channel_id=?1 AND workspace_id=?2`).bind(id, workspaceId).first();
+  if (!row) throw httpError(404, 'Channel not found.');
+  const channel = {
+    channelId: row.channel_id,
+    name: row.name,
+    connectorType: logicalConnectorType(row),
+    capabilities: safeJsonParse(row.capabilities_json, []),
+    config: safeJsonParse(row.config_json, {}),
+    secretKey: row.secret_key,
+    workspaceId: row.workspace_id
+  };
+  if (channel.connectorType === 'instagram') {
+    return await registerInstagramAppWebhook(env, channel, request, fetchImpl);
+  }
+  if (channel.connectorType === 'facebook_messenger') {
+    return await registerMessengerAppWebhook(env, channel, request, fetchImpl);
+  }
+  if (channel.connectorType !== 'whatsapp_cloud') {
+    throw httpError(400, 'Webhook registration is only available for WhatsApp, Instagram, and Messenger channels.');
+  }
+  if (String(channel.config?.authMode || '') !== 'embedded_signup') {
+    throw httpError(400, 'Register Webhook is only available for Login with Facebook connections.');
+  }
+  const credentials = await readChannelCredentials(env, channel);
+  const accessToken = credentials.accessToken;
+  const verifyToken = credentials.verifyToken;
+  const wabaId = String(channel.config?.wabaId || '').trim();
+  if (!accessToken || !verifyToken || !wabaId) {
+    throw httpError(409, 'Secure WhatsApp credentials have not been fully configured.');
+  }
+  const requestOrigin = new URL(request.url).origin;
+  const callbackUri = `${requestOrigin}/webhooks/whatsapp/${encodeURIComponent(channel.channelId)}`;
+  try {
+    await subscribeWhatsAppEmbeddedSignupWebhooks({
+      env,
+      accessToken,
+      wabaId,
+      callbackUri,
+      verifyToken,
+      appCallbackUri: metaWhatsAppAppCallbackUri(requestOrigin),
+      fetchImpl
+    });
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not register this WhatsApp webhook.');
+  }
+  const now = new Date().toISOString();
+  // Meta verifies the override callback during subscribe; treat success as webhook-ready.
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    subscribedAppsAt: now,
+    webhookVerifiedAt: channel.config?.webhookVerifiedAt || now
+  });
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    health: config.webhookVerifiedAt ? 'connected' : 'webhook_required',
+    subscribedAppsAt: config.subscribedAppsAt || now,
+    webhookVerifiedAt: config.webhookVerifiedAt || ''
+  };
+}
+
+async function registerInstagramAppWebhook(env, channel, request, fetchImpl = fetch) {
+  if (!usesSharedInstagramAppWebhook(env, channel.config)
+    && !['instagram_login', 'unified_login'].includes(String(channel.config?.authMode || ''))) {
+    throw httpError(400, 'Register Webhook is only available for Login with Instagram connections.');
+  }
+  const credentials = await readChannelCredentials(env, channel);
+  const accessToken = credentials.accessToken;
+  const accountId = String(channel.config?.instagramAccountId || '').trim();
+  if (!accessToken || !accountId) {
+    throw httpError(409, 'Secure Instagram credentials have not been fully configured.');
+  }
+  try {
+    await subscribeInstagramAccountWebhooks({
+      env,
+      accessToken,
+      instagramAccountId: accountId,
+      authMode: channel.config?.authMode || 'unified_login',
+      apiVersion: channel.config?.apiVersion || '',
+      fetchImpl
+    });
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not register this Instagram webhook.');
+  }
+  const now = new Date().toISOString();
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    subscribedAppsAt: now,
+    // Account subscribe does not verify the Meta dashboard callback URL; keep prior handshake.
+    webhookVerifiedAt: channel.config?.webhookVerifiedAt || ''
+  });
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    health: config.webhookVerifiedAt ? 'connected' : 'webhook_required',
+    subscribedAppsAt: config.subscribedAppsAt || now,
+    webhookVerifiedAt: config.webhookVerifiedAt || '',
+    appCallbackUri: metaInstagramAppCallbackUri(new URL(request.url).origin)
+  };
+}
+
+async function registerMessengerAppWebhook(env, channel, request, fetchImpl = fetch) {
+  if (String(channel.config?.authMode || '') !== 'facebook_login'
+    && !usesSharedMessengerAppWebhook(env, channel.config)) {
+    throw httpError(400, 'Register Webhook is only available for Login with Facebook Messenger connections.');
+  }
+  const credentials = await readChannelCredentials(env, channel);
+  const accessToken = credentials.accessToken;
+  const pageId = String(channel.config?.pageId || '').trim();
+  if (!accessToken || !pageId) {
+    throw httpError(409, 'Secure Messenger credentials have not been fully configured.');
+  }
+  try {
+    await subscribeMessengerPageWebhooks({
+      env,
+      accessToken,
+      pageId,
+      apiVersion: channel.config?.apiVersion || '',
+      fetchImpl
+    });
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not register this Messenger webhook.');
+  }
+  const now = new Date().toISOString();
+  // Shared app callback is verified once in Meta App Dashboard; Page subscribe is the
+  // channel-specific step. Mark webhook-ready when Helixcer owns the shared verify token.
+  const sharedReady = usesSharedMessengerAppWebhook(env, channel.config)
+    && Boolean(metaMessengerAppVerifyToken(env));
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    subscribedAppsAt: now,
+    webhookVerifiedAt: channel.config?.webhookVerifiedAt || (sharedReady ? now : '')
+  });
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    health: config.webhookVerifiedAt ? 'connected' : 'webhook_required',
+    subscribedAppsAt: config.subscribedAppsAt || now,
+    webhookVerifiedAt: config.webhookVerifiedAt || '',
+    appCallbackUri: metaMessengerAppCallbackUri(new URL(request.url).origin)
+  };
+}
+
+async function loadWorkspaceWhatsAppChannel(env, workspaceId, channelId) {
+  const id = cleanId(channelId, 'Channel ID');
+  const row = await env.DB.prepare(`SELECT channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,workspace_id
+    FROM channels WHERE channel_id=?1 AND workspace_id=?2`).bind(id, workspaceId).first();
+  if (!row) throw httpError(404, 'Channel not found.');
+  return {
+    channelId: row.channel_id,
+    name: row.name,
+    connectorType: logicalConnectorType(row),
+    capabilities: safeJsonParse(row.capabilities_json, []),
+    config: safeJsonParse(row.config_json, {}),
+    secretKey: row.secret_key,
+    workspaceId: row.workspace_id
+  };
+}
+
+async function startWhatsAppCoexistenceHistorySync(env, workspaceId, channelId, fetchImpl = fetch) {
+  const channel = await loadWorkspaceWhatsAppChannel(env, workspaceId, channelId);
+  if (channel.connectorType !== 'whatsapp_cloud') {
+    throw httpError(400, 'History sync is only available for WhatsApp channels.');
+  }
+  if (String(channel.config?.authMode || '') !== 'embedded_signup' || !channel.config?.coexistence) {
+    throw httpError(400, 'History sync is only available for coexistence WhatsApp Business app connections.');
+  }
+  const current = publicCoexistenceSync(channel.config?.coexistenceSync);
+  if (current?.status === 'running') {
+    throw httpError(409, 'A coexistence history sync is already running. Cancel it before starting another.');
+  }
+  const credentials = await readChannelCredentials(env, channel);
+  const accessToken = credentials.accessToken;
+  const phoneNumberId = String(channel.config?.phoneNumberId || '').trim();
+  if (!accessToken || !phoneNumberId) {
+    throw httpError(409, 'Secure WhatsApp credentials have not been fully configured.');
+  }
+  const now = new Date().toISOString();
+  let contactsRequestId = '';
+  let historyRequestId = '';
+  try {
+    const contacts = await requestWhatsAppSmbAppData({
+      env, accessToken, phoneNumberId, syncType: 'smb_app_state_sync', fetchImpl
+    });
+    contactsRequestId = contacts.requestId || '';
+    const history = await requestWhatsAppSmbAppData({
+      env, accessToken, phoneNumberId, syncType: 'history', fetchImpl
+    });
+    historyRequestId = history.requestId || '';
+  } catch (error) {
+    await updateChannelRuntimeConfig(env, channel, {
+      coexistenceSync: {
+        status: 'failed',
+        progress: 0,
+        imported: Number(current?.imported || 0),
+        startedAt: now,
+        updatedAt: now,
+        completedAt: now,
+        cancelledAt: '',
+        error: String(error.message || 'Meta could not start coexistence history sync.').slice(0, 240),
+        historyRequestId,
+        contactsRequestId
+      }
+    });
+    throw httpError(error.status || 422, error.message || 'Meta could not start coexistence history sync.');
+  }
+  const sync = {
+    status: 'running',
+    progress: 0,
+    imported: 0,
+    startedAt: now,
+    updatedAt: now,
+    completedAt: '',
+    cancelledAt: '',
+    error: '',
+    historyRequestId,
+    contactsRequestId
+  };
+  await updateChannelRuntimeConfig(env, channel, { coexistenceSync: sync });
+  return { ok: true, channelId: channel.channelId, coexistence: true, coexistenceSync: publicCoexistenceSync(sync) };
+}
+
+async function cancelWhatsAppCoexistenceHistorySync(env, workspaceId, channelId) {
+  const channel = await loadWorkspaceWhatsAppChannel(env, workspaceId, channelId);
+  if (channel.connectorType !== 'whatsapp_cloud' || !channel.config?.coexistence) {
+    throw httpError(400, 'Cancel sync is only available for coexistence WhatsApp connections.');
+  }
+  const current = publicCoexistenceSync(channel.config?.coexistenceSync);
+  if (!current || current.status !== 'running') {
+    throw httpError(409, 'No coexistence history sync is running for this channel.');
+  }
+  const now = new Date().toISOString();
+  const sync = {
+    ...current,
+    status: 'cancelled',
+    updatedAt: now,
+    cancelledAt: now,
+    completedAt: now,
+    error: 'Sync cancelled in Helixcer. Later Meta history chunks will be ignored.'
+  };
+  await updateChannelRuntimeConfig(env, channel, { coexistenceSync: sync });
+  return { ok: true, channelId: channel.channelId, coexistenceSync: publicCoexistenceSync(sync) };
 }
 
 async function getChannelVerifyToken(env, workspaceId, channelId, principal) {
@@ -2730,7 +4457,10 @@ async function getChannelVerifyToken(env, workspaceId, channelId, principal) {
     secretKey: row.secret_key,
     workspaceId: row.workspace_id
   };
-  const verifyToken = (await readChannelCredentials(env, channel)).verifyToken || '';
+  let verifyToken = (await readChannelCredentials(env, channel)).verifyToken || '';
+  if (connectorType === 'instagram' && usesSharedInstagramAppWebhook(env, channel.config)) {
+    verifyToken = metaInstagramAppVerifyToken(env) || verifyToken;
+  }
   if (!verifyToken) throw httpError(404, 'No webhook verify token is saved for this channel.');
   await audit(env, principal, 'read_verify_token', 'channel', id, {});
   return { ok: true, channelId: id, verifyToken };
@@ -2836,21 +4566,48 @@ async function verifyInstagramChannel(env, channel) {
   }
   assertMetaAppSecret(credentials.appSecret, 422);
   const version = metaApiVersion(channel.config?.apiVersion);
-  const endpoint = new URL(`https://graph.instagram.com/${encodeURIComponent(version)}/me`);
-  endpoint.searchParams.set('fields', 'user_id,username');
-  const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${credentials.accessToken}` } });
-  const data = safeJsonParse(await response.text(), {});
-  if (!response.ok) throw httpError(422, `Meta could not verify this Instagram account: ${providerError(data, response.status)}`);
-  if (String(data.user_id || '') !== accountId) throw httpError(422, 'Meta returned a different Instagram account.');
+  const graphHost = instagramGraphApiHost(channel);
+  let verifiedUsername = '';
+  if (String(channel.config?.authMode || '') === 'unified_login') {
+    const endpoint = new URL(`${graphHost}/${encodeURIComponent(version)}/${encodeURIComponent(accountId)}`);
+    endpoint.searchParams.set('fields', 'id,username,name');
+    const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${credentials.accessToken}` } });
+    const data = safeJsonParse(await response.text(), {});
+    if (!response.ok) throw httpError(422, `Meta could not verify this Instagram account: ${providerError(data, response.status)}`);
+    if (String(data.id || '') !== accountId) throw httpError(422, 'Meta returned a different Instagram account.');
+    verifiedUsername = String(data.username || data.name || '');
+  } else {
+    const endpoint = new URL(`${graphHost}/${encodeURIComponent(version)}/me`);
+    endpoint.searchParams.set('fields', 'user_id,username');
+    const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${credentials.accessToken}` } });
+    const data = safeJsonParse(await response.text(), {});
+    if (!response.ok) throw httpError(422, `Meta could not verify this Instagram account: ${providerError(data, response.status)}`);
+    if (String(data.user_id || '') !== accountId) throw httpError(422, 'Meta returned a different Instagram account.');
+    verifiedUsername = String(data.username || '');
+  }
+  let subscribedAppsAt = channel.config?.subscribedAppsAt || '';
+  try {
+    await subscribeInstagramAccountWebhooks({
+      env,
+      accessToken: credentials.accessToken,
+      instagramAccountId: accountId,
+      authMode: channel.config?.authMode || 'instagram_login',
+      apiVersion: version
+    });
+    subscribedAppsAt = new Date().toISOString();
+  } catch (error) {
+    throw httpError(error.status || 422,
+      error.message || 'Meta could not subscribe Helixcer to this Instagram account.');
+  }
   const now = new Date().toISOString();
   const config = await updateChannelRuntimeConfig(env, channel, {
     apiVersion: version, credentialsVerifiedAt: now, verifiedProviderId: accountId,
-    verifiedName: String(data.username || ''), verifiedUsername: String(data.username || '')
+    verifiedName: verifiedUsername, verifiedUsername, subscribedAppsAt
   });
   await refreshInstagramPlaceholderProfiles(env, channel, credentials).catch(() => {});
   return { ok: true, channelId: channel.channelId, health: config.webhookVerifiedAt ? 'connected' : 'webhook_required',
     verifiedName: config.verifiedName, verifiedUsername: config.verifiedUsername,
-    credentialsVerifiedAt: now, webhookVerifiedAt: config.webhookVerifiedAt || '' };
+    credentialsVerifiedAt: now, subscribedAppsAt, webhookVerifiedAt: config.webhookVerifiedAt || '' };
 }
 
 async function verifyFacebookMessengerChannel(env, channel) {
@@ -2867,23 +4624,29 @@ async function verifyFacebookMessengerChannel(env, channel) {
   const data = safeJsonParse(await response.text(), {});
   if (!response.ok) throw httpError(422, `Meta could not verify this Facebook Page: ${providerError(data, response.status)}`);
   if (String(data.id || '') !== pageId) throw httpError(422, 'Meta returned a different Facebook Page.');
-  const subscriptionEndpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(pageId)}/subscribed_apps`);
-  subscriptionEndpoint.searchParams.set('subscribed_fields', 'messages,messaging_postbacks,message_deliveries,message_reads');
-  const subscriptionResponse = await fetch(subscriptionEndpoint, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${credentials.accessToken}` }
-  });
-  const subscriptionData = safeJsonParse(await subscriptionResponse.text(), {});
-  if (!subscriptionResponse.ok || subscriptionData.success === false) {
-    throw httpError(422, `Meta could not subscribe this app to the Facebook Page: ${providerError(subscriptionData, subscriptionResponse.status)}`);
+  try {
+    await subscribeMessengerPageWebhooks({
+      env,
+      accessToken: credentials.accessToken,
+      pageId,
+      apiVersion: version
+    });
+  } catch (error) {
+    throw httpError(error.status || 422,
+      error.message || 'Meta could not subscribe this app to the Facebook Page.');
   }
   const now = new Date().toISOString();
+  const sharedReady = usesSharedMessengerAppWebhook(env, channel.config)
+    && Boolean(metaMessengerAppVerifyToken(env));
   const config = await updateChannelRuntimeConfig(env, channel, {
     apiVersion: version,
     credentialsVerifiedAt: now,
     subscribedAppsAt: now,
     verifiedProviderId: pageId,
-    verifiedName: String(data.name || channel.config?.pageName || '')
+    verifiedName: String(data.name || channel.config?.pageName || ''),
+    // Shared Meta App callback is verified once in the dashboard; Page subscribe
+    // after Login connects this channel without waiting for another handshake.
+    webhookVerifiedAt: channel.config?.webhookVerifiedAt || (sharedReady ? now : '')
   });
   await refreshFacebookMessengerPlaceholderProfiles(env, channel, credentials).catch(() => {});
   return {
@@ -2954,6 +4717,872 @@ async function verifyGoogleReviewsChannel(env, channel, fetchImpl = fetch) {
     totalReviewCount: reviewSummary.totalReviewCount,
     averageRating: reviewSummary.averageRating
   };
+}
+
+async function googleReviewsAccessToken(env, channel, fetchImpl = fetch) {
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.refreshToken) {
+    throw httpError(409, 'Google Reviews refresh token is missing. Reconnect with Google.');
+  }
+  let accessToken = String(credentials.accessToken || '');
+  if (accessToken) return { accessToken, refreshToken: credentials.refreshToken };
+  const refreshed = await refreshGoogleBusinessToken(env, credentials.refreshToken, fetchImpl);
+  accessToken = refreshed.accessToken;
+  await storeChannelCredentials(env, channel, {
+    accessToken,
+    refreshToken: refreshed.refreshToken || credentials.refreshToken
+  });
+  return { accessToken, refreshToken: refreshed.refreshToken || credentials.refreshToken };
+}
+
+async function withGoogleReviewsAccessToken(env, channel, work, fetchImpl = fetch) {
+  let token = await googleReviewsAccessToken(env, channel, fetchImpl);
+  try {
+    return await work(token.accessToken);
+  } catch (error) {
+    if (![401, 403, 422].includes(Number(error?.status))) throw error;
+    const refreshed = await refreshGoogleBusinessToken(env, token.refreshToken, fetchImpl);
+    await storeChannelCredentials(env, channel, {
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken || token.refreshToken
+    });
+    return work(refreshed.accessToken);
+  }
+}
+
+async function findGoogleReviewsChannelByLocation(env, accountId, locationId) {
+  const account = String(accountId || '').trim();
+  const location = String(locationId || '').trim();
+  if (!account || !location) return null;
+  const row = await env.DB.prepare(`SELECT channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,workspace_id
+    FROM channels
+    WHERE enabled=1 AND provider_type='google_reviews'
+      AND json_extract(config_json,'$.accountId')=?1
+      AND json_extract(config_json,'$.locationId')=?2
+    LIMIT 1`).bind(account, location).first();
+  if (!row) return null;
+  return {
+    channelId: row.channel_id,
+    name: row.name,
+    connectorType: logicalConnectorType(row),
+    capabilities: safeJsonParse(row.capabilities_json, []),
+    config: safeJsonParse(row.config_json, {}),
+    secretKey: row.secret_key,
+    workspaceId: row.workspace_id
+  };
+}
+
+function requireGoogleReviewsWebhookAuth(request, env) {
+  const expected = String(env.GOOGLE_REVIEWS_WEBHOOK_TOKEN || '').trim();
+  if (!expected) return;
+  const url = new URL(request.url);
+  const provided = String(
+    url.searchParams.get('token')
+    || request.headers.get('X-Helixcer-Google-Reviews-Token')
+    || ''
+  ).trim();
+  const bearer = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!timingSafeEqual(provided, expected) && !timingSafeEqual(bearer, expected)) {
+    throw httpError(401, 'Invalid Google Reviews webhook token.');
+  }
+}
+
+async function handleGoogleReviewsPubSubWebhook(request, env, ctx) {
+  try {
+    requireGoogleReviewsWebhookAuth(request, env);
+  } catch (error) {
+    return json({ ok: false, error: error.message || 'Unauthorized.' }, error.status || 401);
+  }
+  const raw = await readBoundedText(request, MAX_RAW_PAYLOAD);
+  const body = safeJsonParse(raw, null);
+  if (!body) return json({ ok: false, error: 'Invalid JSON.' }, 400);
+  const push = decodePubSubPushMessage(body);
+  if (!push) return json({ ok: false, error: 'Invalid Pub/Sub push envelope.' }, 400);
+  // Acknowledge empty keep-alive / probe messages.
+  if (!push.data || typeof push.data !== 'object') return json({ ok: true, ignored: true });
+  const notice = parseGoogleReviewNotification(push.data);
+  if (!['NEW_REVIEW', 'UPDATED_REVIEW'].includes(notice.type)) {
+    return json({ ok: true, ignored: true, type: notice.type || '' });
+  }
+  if (!notice.accountId || !notice.locationId || !notice.reviewName) {
+    return json({ ok: false, error: 'Review notification is missing location or review name.' }, 400);
+  }
+  const channel = await findGoogleReviewsChannelByLocation(env, notice.accountId, notice.locationId);
+  if (!channel) return json({ ok: true, unmatched: true });
+  try {
+    const review = await withGoogleReviewsAccessToken(env, channel, (accessToken) => (
+      getGoogleBusinessReview(accessToken, notice.reviewName)
+    ));
+    const result = await ingestGoogleReview(env, channel, review, {
+      rawPayload: { pubsub: body, notice, review },
+      quiet: false,
+      ctx
+    });
+    const now = new Date().toISOString();
+    await updateChannelRuntimeConfig(env, channel, {
+      lastWebhookAt: now,
+      webhookVerifiedAt: channel.config?.webhookVerifiedAt || now,
+      reviewsSync: {
+        ...(channel.config?.reviewsSync || {}),
+        lastWebhookAt: now,
+        status: 'live',
+        error: ''
+      }
+    });
+    await broadcast(env, channel.workspaceId, {
+      type: 'webhook.received',
+      channelId: channel.channelId,
+      received: result.imported ? 1 : 0,
+      updated: result.updated ? 1 : 0,
+      provider: 'google_reviews'
+    });
+    return json({
+      ok: true,
+      channelId: channel.channelId,
+      imported: Boolean(result.imported),
+      updated: Boolean(result.updated)
+    });
+  } catch (error) {
+    await updateChannelRuntimeConfig(env, channel, {
+      reviewsSync: {
+        ...(channel.config?.reviewsSync || {}),
+        status: 'error',
+        error: String(error.message || 'Google Reviews webhook failed.').slice(0, 240)
+      }
+    }).catch(() => {});
+    return json({ ok: false, error: String(error.message || 'Google Reviews webhook failed.').slice(0, 240) },
+      Number(error.status) || 500);
+  }
+}
+
+async function ingestGoogleReview(env, channel, review, { rawPayload = review, quiet = false, ctx = null } = {}) {
+  const event = normalizeGoogleReviewToInbound(review);
+  const existing = await env.DB.prepare(`SELECT message_id,conversation_id,contact_id,identity_id,text,payload_json,timestamp
+    FROM messages
+    WHERE workspace_id=?1 AND channel_id=?2 AND provider_message_id=?3
+    LIMIT 1`).bind(channel.workspaceId, channel.channelId, event.providerMessageId).first();
+  if (!existing) {
+    const stored = await storeInbound(env, channel, event, {
+      ...(rawPayload && typeof rawPayload === 'object' ? rawPayload : { review }),
+      googleReview: event.review
+    });
+    if (!stored) return { imported: false, updated: false };
+    await broadcastStoredInbound(env, channel, stored);
+    if (!quiet && ctx) afterInboundStored(ctx, env, channel, stored);
+    return { imported: true, updated: false, stored };
+  }
+
+  const nextPayload = truncateJson({
+    ...(safeJsonParse(existing.payload_json, {}) || {}),
+    googleReview: event.review,
+    providerMessageId: event.providerMessageId
+  });
+  const nextText = String(event.text || '').slice(0, MAX_TEXT_LENGTH);
+  const nextTimestamp = normalizeTimestamp(event.timestamp, existing.timestamp || new Date().toISOString());
+  const changed = nextText !== String(existing.text || '')
+    || nextPayload !== String(existing.payload_json || '')
+    || nextTimestamp !== String(existing.timestamp || '');
+  if (!changed) return { imported: false, updated: false };
+
+  const now = new Date().toISOString();
+  await env.DB.prepare(`UPDATE messages
+    SET text=?4, payload_json=?5, timestamp=?6, message_type='review'
+    WHERE workspace_id=?1 AND channel_id=?2 AND message_id=?3`)
+    .bind(channel.workspaceId, channel.channelId, existing.message_id, nextText, nextPayload, nextTimestamp)
+    .run();
+  await env.DB.prepare(`UPDATE conversations SET last_message_at=?3, updated_at=?4
+    WHERE workspace_id=?1 AND conversation_id=?2`)
+    .bind(channel.workspaceId, existing.conversation_id, nextTimestamp, now)
+    .run();
+  const stored = {
+    messageId: existing.message_id,
+    conversationId: existing.conversation_id,
+    senderName: event.displayName,
+    preview: nextText,
+    messageType: 'review',
+    message: {
+      messageId: existing.message_id,
+      conversationId: existing.conversation_id,
+      channelId: channel.channelId,
+      contactIdentityId: existing.identity_id,
+      identityId: existing.identity_id,
+      direction: 'inbound',
+      messageType: 'review',
+      text: nextText,
+      status: 'received',
+      timestamp: nextTimestamp,
+      channelMessageId: event.providerMessageId,
+      error: '',
+      senderName: event.displayName,
+      connectorType: channel.connectorType,
+      channelName: channel.name || '',
+      channelProfileId: event.channelProfileId,
+      attachment: null,
+      reply: null
+    },
+    conversation: await getConversationItem(env, channel.workspaceId, existing.conversation_id)
+  };
+  await broadcastStoredInbound(env, channel, stored);
+  return { imported: false, updated: true, stored };
+}
+
+async function registerGoogleReviewsNotifications(env, channel, fetchImpl = fetch) {
+  const topic = String(env.GOOGLE_BUSINESS_PUBSUB_TOPIC || '').trim();
+  if (!topic) {
+    return { ok: false, skipped: true, reason: 'GOOGLE_BUSINESS_PUBSUB_TOPIC is not configured.' };
+  }
+  const accountId = String(channel.config?.accountId || '').trim();
+  if (!accountId) throw httpError(409, 'Google Business account ID is missing.');
+  const setting = await withGoogleReviewsAccessToken(env, channel, (accessToken) => (
+    updateGoogleBusinessNotificationSetting(accessToken, accountId, {
+      pubsubTopic: topic,
+      notificationTypes: ['NEW_REVIEW', 'UPDATED_REVIEW']
+    }, fetchImpl)
+  ), fetchImpl);
+  const now = new Date().toISOString();
+  await updateChannelRuntimeConfig(env, channel, {
+    reviewsSync: {
+      ...(channel.config?.reviewsSync || {}),
+      notificationsRegisteredAt: now,
+      pubsubTopic: topic,
+      status: channel.config?.reviewsSync?.status || 'registered',
+      error: ''
+    }
+  });
+  return { ok: true, setting, notificationsRegisteredAt: now };
+}
+
+async function syncGoogleReviewsChannel(env, workspaceId, channelId, {
+  mode = 'incremental',
+  maxPages = 4,
+  fetchImpl = fetch,
+  ctx = null
+} = {}) {
+  const id = cleanId(channelId, 'Channel ID');
+  const channel = await getChannel(env, id, 'google_reviews', workspaceId);
+  if (!channel) throw httpError(404, 'Google Reviews channel not found.');
+  const accountId = String(channel.config?.accountId || '').trim();
+  const locationId = String(channel.config?.locationId || '').trim();
+  if (!accountId || !locationId) throw httpError(409, 'Google Business location is not configured.');
+
+  const quiet = mode !== 'manual';
+  let imported = 0;
+  let updated = 0;
+  let pages = 0;
+  let pageToken = '';
+  let newestUpdateTime = String(channel.config?.reviewsSync?.newestUpdateTime || '');
+  const watermark = mode === 'initial' || mode === 'manual'
+    ? ''
+    : String(channel.config?.reviewsSync?.newestUpdateTime || '');
+
+  await updateChannelRuntimeConfig(env, channel, {
+    reviewsSync: {
+      ...(channel.config?.reviewsSync || {}),
+      status: 'syncing',
+      error: ''
+    }
+  });
+
+  try {
+    do {
+      const page = await withGoogleReviewsAccessToken(env, channel, (accessToken) => (
+        listGoogleBusinessReviews(accessToken, accountId, locationId, {
+          pageSize: 50,
+          pageToken,
+          orderBy: 'updateTime desc'
+        }, fetchImpl)
+      ), fetchImpl);
+      pages += 1;
+      let reachedWatermark = false;
+      for (const review of page.reviews) {
+        const updateTime = String(review.updateTime || review.createTime || '');
+        if (watermark && updateTime && updateTime <= watermark) {
+          reachedWatermark = true;
+          break;
+        }
+        if (updateTime && (!newestUpdateTime || updateTime > newestUpdateTime)) newestUpdateTime = updateTime;
+        const result = await ingestGoogleReview(env, channel, review, {
+          rawPayload: { googleReviewList: true, review },
+          quiet,
+          ctx
+        });
+        if (result.imported) imported += 1;
+        if (result.updated) updated += 1;
+      }
+      pageToken = reachedWatermark ? '' : String(page.nextPageToken || '');
+    } while (pageToken && pages < maxPages);
+
+    const now = new Date().toISOString();
+    const reviewsSync = {
+      ...(channel.config?.reviewsSync || {}),
+      status: 'idle',
+      imported: Number(channel.config?.reviewsSync?.imported || 0) + imported,
+      updated: Number(channel.config?.reviewsSync?.updated || 0) + updated,
+      lastSyncAt: now,
+      newestUpdateTime: newestUpdateTime || channel.config?.reviewsSync?.newestUpdateTime || '',
+      error: ''
+    };
+    await updateChannelRuntimeConfig(env, channel, {
+      lastWebhookAt: now,
+      webhookVerifiedAt: channel.config?.webhookVerifiedAt || now,
+      reviewsSync
+    });
+    return {
+      ok: true,
+      channelId: channel.channelId,
+      imported,
+      updated,
+      pages,
+      reviewsSync: publicGoogleReviewsSync(reviewsSync)
+    };
+  } catch (error) {
+    await updateChannelRuntimeConfig(env, channel, {
+      reviewsSync: {
+        ...(channel.config?.reviewsSync || {}),
+        status: 'error',
+        error: String(error.message || 'Google Reviews sync failed.').slice(0, 240)
+      }
+    }).catch(() => {});
+    throw error;
+  }
+}
+
+async function bootstrapGoogleReviewsChannel(env, workspaceId, channelId) {
+  const channel = await getChannel(env, channelId, 'google_reviews', workspaceId);
+  if (!channel) return;
+  try {
+    await registerGoogleReviewsNotifications(env, channel);
+  } catch (error) {
+    await updateChannelRuntimeConfig(env, channel, {
+      reviewsSync: {
+        ...(channel.config?.reviewsSync || {}),
+        status: 'error',
+        error: String(error.message || 'Notification registration failed.').slice(0, 240)
+      }
+    }).catch(() => {});
+  }
+  await syncGoogleReviewsChannel(env, workspaceId, channelId, { mode: 'initial', maxPages: 4 });
+  await broadcast(env, workspaceId, { type: 'channel.updated', channelId });
+}
+
+async function syncDueGoogleReviewsChannels(env) {
+  const cutoff = new Date(Date.now() - (15 * 60 * 1000)).toISOString();
+  const rows = await env.DB.prepare(`SELECT channel_id,workspace_id,config_json
+    FROM channels
+    WHERE enabled=1 AND provider_type='google_reviews'
+    ORDER BY updated_at ASC
+    LIMIT 20`).all();
+  let synced = 0;
+  for (const row of rows.results || []) {
+    const config = safeJsonParse(row.config_json, {});
+    const lastSyncAt = String(config?.reviewsSync?.lastSyncAt || '');
+    const status = String(config?.reviewsSync?.status || '');
+    if (status === 'syncing') continue;
+    if (lastSyncAt && lastSyncAt > cutoff) continue;
+    try {
+      await syncGoogleReviewsChannel(env, row.workspace_id, row.channel_id, {
+        mode: lastSyncAt ? 'incremental' : 'initial',
+        maxPages: lastSyncAt ? 2 : 4
+      });
+      synced += 1;
+    } catch {
+      // Keep polling other channels; failures are stored on reviewsSync.error.
+    }
+    if (synced >= 3) break;
+  }
+  return { ok: true, synced };
+}
+
+async function startInstagramLoginChannelOAuth(request, env, principal) {
+  requireInstagramLoginConfig(env);
+  const url = new URL(request.url);
+  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/#channels', env);
+  const channelName = String(url.searchParams.get('name') || '').trim().slice(0, 80);
+  const channelIdRaw = String(url.searchParams.get('channelId') || '').trim();
+  let channelId = '';
+  if (channelIdRaw) {
+    channelId = cleanId(channelIdRaw, 'Channel ID');
+    const existing = await env.DB.prepare(`SELECT channel_id,provider_type,name FROM channels
+      WHERE channel_id=?1 AND workspace_id=?2`).bind(channelId, principal.workspace.workspaceId).first();
+    if (!existing) throw httpError(404, 'Channel not found.');
+    if (logicalConnectorType(existing) !== 'instagram') {
+      throw httpError(400, 'Only Instagram connections can be linked with Login with Instagram.');
+    }
+  }
+  const previousState = readInstagramOAuthCookie(request);
+  if (previousState) {
+    await env.DB.prepare('DELETE FROM instagram_login_oauth_states WHERE state_hash=?1')
+      .bind(await hashToken(previousState)).run();
+  }
+  const state = randomOAuthToken(32);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+  await env.DB.prepare(`INSERT INTO instagram_login_oauth_states
+      (state_hash,workspace_id,user_id,channel_id,channel_name,return_to,expires_at,created_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+    .bind(await hashToken(state), principal.workspace.workspaceId, principal.user.userId,
+      channelId || null, channelName, returnTo, expiresAt, now.toISOString()).run();
+  const authorizeUrl = buildInstagramAuthorizeUrl({ request, env, state });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: authorizeUrl,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': instagramOAuthCookieHeader(state, 10 * 60)
+    }
+  });
+}
+
+async function finishMetaChannelOAuthResponse(request, env, fetchImpl = fetch) {
+  // One Meta Valid OAuth Redirect URI serves Instagram + Messenger. Route by the
+  // HttpOnly OAuth cookie that matches the returned state (never by path alone).
+  const url = new URL(request.url);
+  const state = String(url.searchParams.get('state') || '');
+  const messengerCookie = readMessengerOAuthCookie(request) || '';
+  const instagramCookie = readInstagramOAuthCookie(request) || '';
+  if (state && messengerCookie && timingSafeEqual(state, messengerCookie)) {
+    return await finishMessengerLoginOAuthResponse(request, env, fetchImpl);
+  }
+  if (state && instagramCookie && timingSafeEqual(state, instagramCookie)) {
+    return await finishInstagramLoginOAuthResponse(request, env, fetchImpl);
+  }
+  if (messengerCookie && !instagramCookie) {
+    return await finishMessengerLoginOAuthResponse(request, env, fetchImpl);
+  }
+  if (instagramCookie && !messengerCookie) {
+    return await finishInstagramLoginOAuthResponse(request, env, fetchImpl);
+  }
+  // Ambiguous or missing cookies: prefer Instagram for the historical /auth/meta/callback path,
+  // Messenger for the dedicated /auth/messenger/callback alias.
+  if (url.pathname === '/auth/messenger/callback') {
+    return await finishMessengerLoginOAuthResponse(request, env, fetchImpl);
+  }
+  return await finishInstagramLoginOAuthResponse(request, env, fetchImpl);
+}
+
+async function finishInstagramLoginOAuthResponse(request, env, fetchImpl = fetch) {
+  try {
+    return await finishInstagramLoginOAuth(request, env, fetchImpl);
+  } catch (error) {
+    const message = String(error?.message || 'Instagram connection failed.');
+    const target = googleBusinessFailureTarget(env);
+    const headers = new Headers({
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': clearInstagramOAuthCookieHeader()
+    });
+    if (!target) {
+      return new Response(`Instagram connection failed: ${message}`, {
+        status: Number(error?.status) >= 500 ? 503 : (Number(error?.status) || 400),
+        headers: { ...Object.fromEntries(headers), 'Content-Type': 'text/plain; charset=utf-8' }
+      });
+    }
+    target.searchParams.set('instagram_error', message.slice(0, 240));
+    target.hash = 'channels';
+    headers.set('Location', target.toString());
+    return new Response(null, { status: 302, headers });
+  }
+}
+
+async function finishInstagramLoginOAuth(request, env, fetchImpl = fetch) {
+  const url = new URL(request.url);
+  if (url.searchParams.get('error')) {
+    const description = String(url.searchParams.get('error_description') || 'Instagram authorization was cancelled or denied.')
+      .replace(/\+/g, ' ')
+      .trim();
+    throw httpError(401, description || 'Instagram authorization was cancelled or denied.');
+  }
+  const code = String(url.searchParams.get('code') || '').replace(/#_+$/, '');
+  const state = url.searchParams.get('state') || '';
+  const cookieState = readInstagramOAuthCookie(request) || '';
+  if (!code || !state || !cookieState || !timingSafeEqual(state, cookieState)) {
+    throw httpError(400, 'Invalid Instagram OAuth state.');
+  }
+  const stateHash = await hashToken(state);
+  const stored = await env.DB.prepare(`SELECT state_hash,workspace_id,user_id,channel_id,channel_name,return_to,expires_at
+    FROM instagram_login_oauth_states WHERE state_hash=?1`).bind(stateHash).first();
+  if (!stored || stored.expires_at <= new Date().toISOString()) throw httpError(400, 'Instagram OAuth state expired.');
+  await env.DB.prepare('DELETE FROM instagram_login_oauth_states WHERE state_hash=?1').bind(stateHash).run();
+
+  const tokenResult = await exchangeInstagramAuthorizationCode({ request, env, code, fetchImpl });
+  const profile = await fetchInstagramLoginProfile(env, tokenResult.accessToken, fetchImpl);
+
+  const workspaceId = stored.workspace_id;
+  const forcedChannelId = String(stored.channel_id || '').trim();
+  let channelId = forcedChannelId ? cleanId(forcedChannelId, 'Channel ID') : crypto.randomUUID();
+  let existing = await env.DB.prepare('SELECT * FROM channels WHERE channel_id=?1 AND workspace_id=?2')
+    .bind(channelId, workspaceId).first();
+  if (forcedChannelId && !existing) throw httpError(404, 'Channel not found.');
+  if (!forcedChannelId) {
+    const byAccount = await env.DB.prepare(`SELECT * FROM channels
+      WHERE workspace_id=?1 AND provider_type='instagram'
+        AND json_extract(config_json,'$.instagramAccountId')=?2`)
+      .bind(workspaceId, profile.userId).first();
+    if (byAccount) {
+      existing = byAccount;
+      channelId = byAccount.channel_id;
+    }
+  }
+  if (existing && logicalConnectorType(existing) !== 'instagram') {
+    throw httpError(400, 'Only Instagram channels can complete Login with Instagram.');
+  }
+
+  const previousConfig = safeJsonParse(existing?.config_json, {});
+  const channelName = cleanRequired(
+    stored.channel_name || existing?.name || profile.username || 'Instagram',
+    'Channel name',
+    80
+  );
+  const apiVersion = metaGraphApiVersion(env, previousConfig.apiVersion || 'v26.0');
+  const appId = instagramMetaAppId(env);
+  const appSecret = instagramMetaAppSecret(env);
+  assertMetaAppSecret(appSecret, 422);
+  const now = new Date().toISOString();
+  const config = {
+    ...previousConfig,
+    instagramAccountId: profile.userId,
+    username: profile.username || previousConfig.username || '',
+    appId,
+    apiVersion,
+    authMode: 'unified_login',
+    credentialsVerifiedAt: now,
+    verifiedProviderId: profile.userId,
+    verifiedName: profile.username || profile.name || '',
+    verifiedUsername: profile.username || ''
+  };
+  if (profile.clientBusinessId) config.clientBusinessId = profile.clientBusinessId;
+  if (!config.username) delete config.username;
+  if (!config.verifiedName) delete config.verifiedName;
+  if (!config.verifiedUsername) delete config.verifiedUsername;
+  await assertUniqueManagedConfig(env, workspaceId, 'instagram', channelId, config);
+  const changedIdentity = editableConfigChanges('instagram', previousConfig, config)
+    .filter(key => key === 'instagramAccountId' || key === 'appId');
+  await assertProviderIdentityConfigMutable(env, workspaceId, existing, 'instagram', changedIdentity);
+
+  const verifyToken = metaInstagramAppVerifyToken(env);
+  if (!verifyToken) {
+    throw httpError(503, 'META_WEBHOOK_VERIFY_TOKEN is not configured on the Worker.');
+  }
+  const capabilities = CONNECTOR_DEFINITIONS.instagram.capabilities;
+  const enabled = 1;
+  let saved;
+  try {
+    saved = await env.DB.prepare(`INSERT INTO channels
+        (channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,'generic_http','instagram',?3,?4,?5,'DATABASE',?6,?6,?7)
+      ON CONFLICT(channel_id) DO UPDATE SET name=excluded.name,connector_type=excluded.connector_type,
+        provider_type=excluded.provider_type,enabled=excluded.enabled,capabilities_json=excluded.capabilities_json,
+        config_json=excluded.config_json,secret_key='DATABASE',updated_at=excluded.updated_at
+        WHERE channels.workspace_id=excluded.workspace_id`)
+      .bind(channelId, channelName, enabled, JSON.stringify(capabilities), JSON.stringify(config), now, workspaceId).run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) throw httpError(409, 'This Instagram account is already connected in the workspace.');
+    throw error;
+  }
+  if (!saved.meta?.changes) throw httpError(409, 'Channel ID is already used by another workspace.');
+
+  await storeChannelCredentials(env, {
+    workspaceId,
+    channelId,
+    connectorType: 'instagram'
+  }, {
+    accessToken: tokenResult.accessToken,
+    verifyToken,
+    appSecret
+  }, stored.user_id || '');
+
+  let subscribedAppsAt = '';
+  try {
+    await subscribeInstagramAccountWebhooks({
+      env,
+      accessToken: tokenResult.accessToken,
+      instagramAccountId: profile.userId,
+      authMode: 'unified_login',
+      apiVersion
+    });
+    subscribedAppsAt = new Date().toISOString();
+    await updateChannelRuntimeConfig(env, {
+      workspaceId,
+      channelId,
+      connectorType: 'instagram',
+      config
+    }, { subscribedAppsAt });
+  } catch {
+    // Meta App Dashboard still needs the shared /webhooks/instagram-app callback once;
+    // Register Webhook can retry account subscription afterward.
+  }
+
+  const actor = await env.DB.prepare('SELECT user_id,email FROM users WHERE user_id=?1')
+    .bind(stored.user_id).first();
+  const principal = {
+    workspace: { workspaceId },
+    user: { userId: stored.user_id, email: actor?.email || '' }
+  };
+  await audit(env, principal, existing ? 'update' : 'create', 'channel', channelId, {
+    name: channelName,
+    connectorType: 'instagram',
+    enabled: true,
+    authMode: 'unified_login',
+    updatedCredentialFields: ['accessToken', 'verifyToken', 'appSecret'],
+    instagramAccountId: profile.userId,
+    username: profile.username || '',
+    subscribedAppsAt: Boolean(subscribedAppsAt)
+  });
+
+  const returnTo = new URL(stored.return_to);
+  returnTo.searchParams.set('instagram_connected', '1');
+  returnTo.searchParams.set('instagram_channel', channelId);
+  if (profile.username) returnTo.searchParams.set('instagram_username', profile.username);
+  returnTo.searchParams.delete('instagram_error');
+  if (!returnTo.hash) returnTo.hash = 'channels';
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: returnTo.toString(),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': clearInstagramOAuthCookieHeader()
+    }
+  });
+}
+
+async function startMessengerLoginChannelOAuth(request, env, principal) {
+  requireMessengerLoginConfig(env);
+  const url = new URL(request.url);
+  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/#channels', env);
+  const channelName = String(url.searchParams.get('name') || '').trim().slice(0, 80);
+  const channelIdRaw = String(url.searchParams.get('channelId') || '').trim();
+  let channelId = '';
+  if (channelIdRaw) {
+    channelId = cleanId(channelIdRaw, 'Channel ID');
+    const existing = await env.DB.prepare(`SELECT channel_id,provider_type,name FROM channels
+      WHERE channel_id=?1 AND workspace_id=?2`).bind(channelId, principal.workspace.workspaceId).first();
+    if (!existing) throw httpError(404, 'Channel not found.');
+    if (logicalConnectorType(existing) !== 'facebook_messenger') {
+      throw httpError(400, 'Only Messenger connections can be linked with Login with Facebook.');
+    }
+  }
+  const previousState = readMessengerOAuthCookie(request);
+  if (previousState) {
+    await env.DB.prepare('DELETE FROM messenger_login_oauth_states WHERE state_hash=?1')
+      .bind(await hashToken(previousState)).run();
+  }
+  const state = randomOAuthToken(32);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+  await env.DB.prepare(`INSERT INTO messenger_login_oauth_states
+      (state_hash,workspace_id,user_id,channel_id,channel_name,return_to,expires_at,created_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+    .bind(await hashToken(state), principal.workspace.workspaceId, principal.user.userId,
+      channelId || null, channelName, returnTo, expiresAt, now.toISOString()).run();
+  const authorizeUrl = buildMessengerAuthorizeUrl({ request, env, state });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: authorizeUrl,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': messengerOAuthCookieHeader(state, 10 * 60)
+    }
+  });
+}
+
+async function finishMessengerLoginOAuthResponse(request, env, fetchImpl = fetch) {
+  try {
+    return await finishMessengerLoginOAuth(request, env, fetchImpl);
+  } catch (error) {
+    const message = String(error?.message || 'Messenger connection failed.');
+    const target = googleBusinessFailureTarget(env);
+    const headers = new Headers({
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': clearMessengerOAuthCookieHeader()
+    });
+    if (!target) {
+      return new Response(`Messenger connection failed: ${message}`, {
+        status: Number(error?.status) >= 500 ? 503 : (Number(error?.status) || 400),
+        headers: { ...Object.fromEntries(headers), 'Content-Type': 'text/plain; charset=utf-8' }
+      });
+    }
+    target.searchParams.set('messenger_error', message.slice(0, 240));
+    target.hash = 'channels';
+    headers.set('Location', target.toString());
+    return new Response(null, { status: 302, headers });
+  }
+}
+
+async function finishMessengerLoginOAuth(request, env, fetchImpl = fetch) {
+  const url = new URL(request.url);
+  if (url.searchParams.get('error')) {
+    const description = String(url.searchParams.get('error_description') || 'Facebook authorization was cancelled or denied.')
+      .replace(/\+/g, ' ')
+      .trim();
+    throw httpError(401, description || 'Facebook authorization was cancelled or denied.');
+  }
+  const code = String(url.searchParams.get('code') || '').replace(/#_+$/, '');
+  const state = url.searchParams.get('state') || '';
+  const cookieState = readMessengerOAuthCookie(request) || '';
+  if (!code || !state || !cookieState || !timingSafeEqual(state, cookieState)) {
+    throw httpError(400, 'Invalid Messenger OAuth state.');
+  }
+  const stateHash = await hashToken(state);
+  const stored = await env.DB.prepare(`SELECT state_hash,workspace_id,user_id,channel_id,channel_name,return_to,expires_at
+    FROM messenger_login_oauth_states WHERE state_hash=?1`).bind(stateHash).first();
+  if (!stored || stored.expires_at <= new Date().toISOString()) throw httpError(400, 'Messenger OAuth state expired.');
+  await env.DB.prepare('DELETE FROM messenger_login_oauth_states WHERE state_hash=?1').bind(stateHash).run();
+
+  const tokenResult = await exchangeMessengerAuthorizationCode({ request, env, code, fetchImpl });
+  const workspaceId = stored.workspace_id;
+  const forcedChannelId = String(stored.channel_id || '').trim();
+  let preferredPageId = '';
+  if (forcedChannelId) {
+    const existingRow = await env.DB.prepare('SELECT config_json FROM channels WHERE channel_id=?1 AND workspace_id=?2')
+      .bind(cleanId(forcedChannelId, 'Channel ID'), workspaceId).first();
+    preferredPageId = String(safeJsonParse(existingRow?.config_json, {}).pageId || '').trim();
+  }
+  const profile = await fetchMessengerLoginProfile(env, tokenResult.accessToken, {
+    preferredPageId,
+    fetchImpl
+  });
+
+  let channelId = forcedChannelId ? cleanId(forcedChannelId, 'Channel ID') : crypto.randomUUID();
+  let existing = await env.DB.prepare('SELECT * FROM channels WHERE channel_id=?1 AND workspace_id=?2')
+    .bind(channelId, workspaceId).first();
+  if (forcedChannelId && !existing) throw httpError(404, 'Channel not found.');
+  if (!forcedChannelId) {
+    const byPage = await env.DB.prepare(`SELECT * FROM channels
+      WHERE workspace_id=?1 AND provider_type='facebook_messenger'
+        AND json_extract(config_json,'$.pageId')=?2`)
+      .bind(workspaceId, profile.pageId).first();
+    if (byPage) {
+      existing = byPage;
+      channelId = byPage.channel_id;
+    }
+  }
+  if (existing && logicalConnectorType(existing) !== 'facebook_messenger') {
+    throw httpError(400, 'Only Messenger channels can complete Login with Facebook.');
+  }
+
+  const previousConfig = safeJsonParse(existing?.config_json, {});
+  const channelName = cleanRequired(
+    stored.channel_name || existing?.name || profile.pageName || 'Messenger',
+    'Channel name',
+    80
+  );
+  const apiVersion = metaGraphApiVersion(env, previousConfig.apiVersion || 'v26.0');
+  const appId = messengerMetaAppId(env);
+  const appSecret = messengerMetaAppSecret(env);
+  assertMetaAppSecret(appSecret, 422);
+  const now = new Date().toISOString();
+  const config = {
+    ...previousConfig,
+    pageId: profile.pageId,
+    pageName: profile.pageName || previousConfig.pageName || '',
+    appId,
+    apiVersion,
+    authMode: 'facebook_login',
+    credentialsVerifiedAt: now,
+    verifiedProviderId: profile.pageId,
+    verifiedName: profile.pageName || ''
+  };
+  if (!config.pageName) delete config.pageName;
+  if (!config.verifiedName) delete config.verifiedName;
+  await assertUniqueManagedConfig(env, workspaceId, 'facebook_messenger', channelId, config);
+  const changedIdentity = editableConfigChanges('facebook_messenger', previousConfig, config)
+    .filter(key => key === 'pageId' || key === 'appId');
+  await assertProviderIdentityConfigMutable(env, workspaceId, existing, 'facebook_messenger', changedIdentity);
+
+  const verifyToken = metaMessengerAppVerifyToken(env);
+  if (!verifyToken) {
+    throw httpError(503, 'META_WEBHOOK_VERIFY_TOKEN is not configured on the Worker.');
+  }
+  const capabilities = CONNECTOR_DEFINITIONS.facebook_messenger.capabilities;
+  const enabled = 1;
+  let saved;
+  try {
+    saved = await env.DB.prepare(`INSERT INTO channels
+        (channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,'generic_http','facebook_messenger',?3,?4,?5,'DATABASE',?6,?6,?7)
+      ON CONFLICT(channel_id) DO UPDATE SET name=excluded.name,connector_type=excluded.connector_type,
+        provider_type=excluded.provider_type,enabled=excluded.enabled,capabilities_json=excluded.capabilities_json,
+        config_json=excluded.config_json,secret_key='DATABASE',updated_at=excluded.updated_at
+        WHERE channels.workspace_id=excluded.workspace_id`)
+      .bind(channelId, channelName, enabled, JSON.stringify(capabilities), JSON.stringify(config), now, workspaceId).run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) throw httpError(409, 'This Facebook Page is already connected in the workspace.');
+    throw error;
+  }
+  if (!saved.meta?.changes) throw httpError(409, 'Channel ID is already used by another workspace.');
+
+  await storeChannelCredentials(env, {
+    workspaceId,
+    channelId,
+    connectorType: 'facebook_messenger'
+  }, {
+    accessToken: profile.accessToken,
+    verifyToken,
+    appSecret
+  }, stored.user_id || '');
+
+  let subscribedAppsAt = '';
+  try {
+    await subscribeMessengerPageWebhooks({
+      env,
+      accessToken: profile.accessToken,
+      pageId: profile.pageId,
+      apiVersion
+    });
+    subscribedAppsAt = new Date().toISOString();
+    const sharedReady = usesSharedMessengerAppWebhook(env, config)
+      && Boolean(metaMessengerAppVerifyToken(env));
+    await updateChannelRuntimeConfig(env, {
+      workspaceId,
+      channelId,
+      connectorType: 'facebook_messenger',
+      config
+    }, {
+      subscribedAppsAt,
+      // Shared callback is verified once in Meta; mark ready after Page subscribe.
+      webhookVerifiedAt: previousConfig.webhookVerifiedAt || (sharedReady ? subscribedAppsAt : '')
+    });
+  } catch {
+    // Meta App Dashboard still needs the shared Messenger callback once;
+    // Register Webhook / Verify connection can retry Page subscription afterward.
+  }
+
+  const actor = await env.DB.prepare('SELECT user_id,email FROM users WHERE user_id=?1')
+    .bind(stored.user_id).first();
+  const principal = {
+    workspace: { workspaceId },
+    user: { userId: stored.user_id, email: actor?.email || '' }
+  };
+  await audit(env, principal, existing ? 'update' : 'create', 'channel', channelId, {
+    name: channelName,
+    connectorType: 'facebook_messenger',
+    enabled: true,
+    authMode: 'facebook_login',
+    updatedCredentialFields: ['accessToken', 'verifyToken', 'appSecret'],
+    pageId: profile.pageId,
+    pageName: profile.pageName || '',
+    subscribedAppsAt: Boolean(subscribedAppsAt)
+  });
+
+  const returnTo = new URL(stored.return_to);
+  returnTo.searchParams.set('messenger_connected', '1');
+  returnTo.searchParams.set('messenger_channel', channelId);
+  if (profile.pageName) returnTo.searchParams.set('messenger_page', profile.pageName);
+  returnTo.searchParams.delete('messenger_error');
+  if (!returnTo.hash) returnTo.hash = 'channels';
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: returnTo.toString(),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': clearMessengerOAuthCookieHeader()
+    }
+  });
 }
 
 async function startGoogleBusinessChannelOAuth(request, env, principal) {
@@ -3077,6 +5706,153 @@ async function finishGoogleBusinessOAuth(request, env, fetchImpl = fetch) {
       'Set-Cookie': clearGoogleBusinessOAuthCookieHeader()
     }
   });
+}
+
+async function completeWhatsAppEmbeddedSignup(env, principal, payload, request, fetchImpl = fetch) {
+  requireMetaEmbeddedSignupConfig(env);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw httpError(400, 'WhatsApp Embedded Signup payload is invalid.');
+  }
+  let session;
+  try {
+    session = parseWhatsAppEmbeddedSignupSession(payload);
+  } catch (error) {
+    throw httpError(error.status || 400, error.message || 'WhatsApp Embedded Signup payload is invalid.');
+  }
+
+  let tokenResult;
+  try {
+    tokenResult = await exchangeMetaEmbeddedSignupCode(env, session.code, fetchImpl);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not exchange the Embedded Signup code.');
+  }
+
+  const workspaceId = principal.workspace.workspaceId;
+  const forcedChannelId = String(payload.channelId || '').trim();
+  const channelId = forcedChannelId ? cleanId(forcedChannelId, 'Channel ID') : crypto.randomUUID();
+  const existing = await env.DB.prepare('SELECT * FROM channels WHERE channel_id=?1 AND workspace_id=?2')
+    .bind(channelId, workspaceId).first();
+  if (forcedChannelId && !existing) throw httpError(404, 'Channel not found.');
+  if (!forcedChannelId && existing) throw httpError(409, 'Channel ID already exists.');
+  if (existing && logicalConnectorType(existing) !== 'whatsapp_cloud') {
+    throw httpError(400, 'Only WhatsApp channels can complete Login with Facebook.');
+  }
+
+  const previousConfig = safeJsonParse(existing?.config_json, {});
+  const channelName = cleanRequired(
+    payload.name || existing?.name || 'WhatsApp',
+    'Channel name',
+    80
+  );
+  const apiVersion = metaGraphApiVersion(env, previousConfig.apiVersion || 'v26.0');
+  const now = new Date().toISOString();
+  const coexistence = isWhatsAppCoexistenceSignup(session.event);
+  const config = {
+    ...previousConfig,
+    wabaId: session.wabaId,
+    phoneNumberId: session.phoneNumberId,
+    apiVersion,
+    authMode: 'embedded_signup',
+    coexistence,
+    businessId: session.businessId || previousConfig.businessId || '',
+    credentialsVerifiedAt: now,
+    subscribedAppsAt: now
+  };
+  if (!config.businessId) delete config.businessId;
+  if (!config.coexistence) delete config.coexistence;
+  await assertUniqueManagedConfig(env, workspaceId, 'whatsapp_cloud', channelId, config);
+  const changedIdentity = editableConfigChanges('whatsapp_cloud', previousConfig, config)
+    .filter(key => key === 'wabaId' || key === 'phoneNumberId');
+  await assertProviderIdentityConfigMutable(env, workspaceId, existing, 'whatsapp_cloud', changedIdentity);
+
+  const verifyToken = generateWhatsAppVerifyToken();
+  const appSecret = String(env.META_APP_SECRET || '').trim();
+  assertMetaAppSecret(appSecret, 422);
+
+  const capabilities = CONNECTOR_DEFINITIONS.whatsapp_cloud.capabilities;
+  const enabled = payload.enabled === false ? 0 : 1;
+  let saved;
+  try {
+    saved = await env.DB.prepare(`INSERT INTO channels
+        (channel_id,name,connector_type,provider_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,'whatsapp_cloud','whatsapp_cloud',?3,?4,?5,'DATABASE',?6,?6,?7)
+      ON CONFLICT(channel_id) DO UPDATE SET name=excluded.name,connector_type=excluded.connector_type,
+        provider_type=excluded.provider_type,enabled=excluded.enabled,capabilities_json=excluded.capabilities_json,
+        config_json=excluded.config_json,secret_key='DATABASE',updated_at=excluded.updated_at
+        WHERE channels.workspace_id=excluded.workspace_id`)
+      .bind(channelId, channelName, enabled, JSON.stringify(capabilities), JSON.stringify(config), now, workspaceId).run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) throw httpError(409, 'This WhatsApp phone number is already connected in the workspace.');
+    throw error;
+  }
+  if (!saved.meta?.changes) throw httpError(409, 'Channel ID is already used by another workspace.');
+
+  await storeChannelCredentials(env, {
+    workspaceId,
+    channelId,
+    connectorType: 'whatsapp_cloud'
+  }, {
+    accessToken: tokenResult.accessToken,
+    verifyToken,
+    appSecret
+  }, principal.user.userId || '');
+
+  const requestOrigin = new URL(request.url).origin;
+  const callbackUri = `${requestOrigin}/webhooks/whatsapp/${encodeURIComponent(channelId)}`;
+  try {
+    await subscribeWhatsAppEmbeddedSignupWebhooks({
+      env,
+      accessToken: tokenResult.accessToken,
+      wabaId: session.wabaId,
+      callbackUri,
+      verifyToken,
+      appCallbackUri: metaWhatsAppAppCallbackUri(requestOrigin),
+      fetchImpl
+    });
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not subscribe Helixcer to this WhatsApp account.');
+  }
+
+  let phoneRegistered = false;
+  if (shouldRegisterWhatsAppPhone(session.event)) {
+    try {
+      await registerWhatsAppEmbeddedSignupPhone({
+        env,
+        accessToken: tokenResult.accessToken,
+        phoneNumberId: session.phoneNumberId,
+        pin: generateWhatsAppTwoStepPin(),
+        fetchImpl
+      });
+      phoneRegistered = true;
+    } catch (error) {
+      // Channel + webhooks are already saved; surface registration failure without rolling back.
+      throw httpError(error.status || 422, error.message
+        || 'WhatsApp was connected, but Meta could not register the phone number for Cloud API.');
+    }
+  }
+
+  await audit(env, principal, existing ? 'update' : 'create', 'channel', channelId, {
+    name: channelName,
+    connectorType: 'whatsapp_cloud',
+    enabled: enabled === 1,
+    authMode: 'embedded_signup',
+    coexistence,
+    updatedCredentialFields: ['accessToken', 'verifyToken', 'appSecret'],
+    phoneRegistered
+  });
+
+  return {
+    ok: true,
+    created: !existing,
+    channelId,
+    name: channelName,
+    health: 'webhook_required',
+    authMode: 'embedded_signup',
+    coexistence,
+    phoneRegistered,
+    wabaId: session.wabaId,
+    phoneNumberId: session.phoneNumberId
+  };
 }
 
 async function getGoogleBusinessPending(env, principal, pendingToken) {
@@ -3211,9 +5987,20 @@ async function saveChannel(env, workspaceId, payload, principal, forcedChannelId
   invalidateChannelVerification(connectorType, config, changedConfigFields, Object.keys(credentialUpdates));
   const collision = await env.DB.prepare('SELECT workspace_id FROM channels WHERE channel_id=?1').bind(channelId).first();
   if (collision && collision.workspace_id !== workspaceId) throw httpError(409, 'Channel ID is already used by another workspace.');
-  const storageType = ['instagram', 'facebook_messenger', 'google_reviews'].includes(connectorType) ? 'generic_http' : connectorType;
+  const storageType = ['instagram', 'facebook_messenger', 'google_reviews', 'amazon_in_seller'].includes(connectorType)
+    ? 'generic_http'
+    : connectorType;
   const capabilities = CONNECTOR_DEFINITIONS[connectorType]?.capabilities || ['text'];
   const enabled = payload.enabled === undefined ? (existing ? Boolean(existing.enabled) : true) : payload.enabled !== false;
+  if (connectorType === 'amazon_in_seller') {
+    const inboundEmail = amazonInSellerMailbox(env, channelId);
+    if (!config.credentialsVerifiedAt) config.credentialsVerifiedAt = now;
+    if (!config.webhookVerifiedAt) config.webhookVerifiedAt = now;
+    config.authMode = 'amazon_in_seller_email';
+    config.inboundEmail = inboundEmail;
+    config.verifiedProviderId = inboundEmail;
+    config.verifiedName = name;
+  }
   let saved;
   try {
     saved = await env.DB.prepare(`INSERT INTO channels
@@ -3320,9 +6107,13 @@ function logicalConnectorType(row) {
 function publicChannelConfig(connectorType, config = {}) {
   const definition = CONNECTOR_DEFINITIONS[connectorType];
   if (!definition) return {};
-  return Object.fromEntries(definition.configFields
+  const result = Object.fromEntries(definition.configFields
     .filter(key => config[key] !== undefined && config[key] !== null && config[key] !== '')
     .map(key => [key, config[key]]));
+  if (connectorType === 'whatsapp_cloud' && isPlainObject(config.paymentSettings)) {
+    result.paymentSettings = normalizeWhatsAppPaymentSettings('', config.paymentSettings);
+  }
+  return result;
 }
 
 function mergeChannelConfig(connectorType, previous = {}, supplied) {
@@ -3351,6 +6142,11 @@ function mergeChannelConfig(connectorType, previous = {}, supplied) {
 
 function normalizeChannelConfigValue(key, value) {
   if (value === undefined || value === null) return '';
+  if (key === 'coexistence') {
+    if (value === true || value === 1 || value === 'true' || value === '1') return true;
+    if (value === false || value === 0 || value === 'false' || value === '0' || value === '') return '';
+    throw httpError(400, 'Coexistence flag is invalid.');
+  }
   if (typeof value !== 'string' && typeof value !== 'number') throw httpError(400, `${key} must be text.`);
   const text = String(value).trim();
   if (!text) return '';
@@ -3364,7 +6160,10 @@ function normalizeChannelConfigValue(key, value) {
     return text.slice(0, 100);
   }
   if (key === 'authMode') {
-    if (text !== 'instagram_login') throw httpError(400, 'Instagram authentication mode is invalid.');
+    if (text !== 'instagram_login' && text !== 'unified_login'
+      && text !== 'embedded_signup' && text !== 'facebook_login') {
+      throw httpError(400, 'Authentication mode is invalid.');
+    }
     return text;
   }
   if (key === 'accountId' || key === 'locationId') {
@@ -3653,6 +6452,7 @@ async function listConversations(env, workspaceId, url, options = {}) {
   }
   const result = await env.DB.prepare(`SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
       c.subject,c.last_message_at,c.unread_count,c.tags_json,ch.name AS channel_name,ch.connector_type,ch.provider_type,
+      COALESCE(ct.company,'') AS company,
       COALESCE(b.scoped_profile_id,CASE WHEN c.identity_id='' THEN (SELECT legacy.channel_profile_id FROM channel_identities legacy
         WHERE legacy.workspace_id=c.workspace_id AND legacy.contact_id=c.contact_id AND legacy.channel_id=c.channel_id
         ORDER BY legacy.created_at LIMIT 1) ELSE '' END,'') AS channel_profile_id,
@@ -3665,6 +6465,7 @@ async function listConversations(env, workspaceId, url, options = {}) {
       (SELECT MAX(timestamp) FROM messages inbound WHERE inbound.workspace_id=c.workspace_id
         AND inbound.conversation_id=c.conversation_id AND inbound.direction='inbound') AS last_inbound_at
     FROM conversations c JOIN channels ch ON ch.channel_id=c.channel_id
+    LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.contact_id=c.contact_id
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=c.workspace_id AND b.identity_id=c.identity_id
       AND b.channel_id=c.channel_id AND b.active=1
     WHERE c.workspace_id=?1 AND ch.workspace_id=?1 AND (?2='' OR c.status=?2)
@@ -3811,7 +6612,8 @@ function conversationListItem(row) {
     conversationId: row.conversation_id, contactId: row.contact_id, channelId: row.channel_id,
     contactIdentityId: row.identity_id || '', identityId: row.identity_id || '',
     channelName: row.channel_name, connectorType, status: row.status, assignedTo: row.assigned_to,
-    subject: row.subject, lastMessageAt: row.last_message_at, unreadCount: Number(row.unread_count || 0),
+    subject: row.subject, company: String(row.company || '').slice(0, 160),
+    lastMessageAt: row.last_message_at, unreadCount: Number(row.unread_count || 0),
     tags: safeJsonParse(row.tags_json, []), lastMessage: row.last_message || '',
     lastMessageType: row.last_message_type || '',
     channelProfileId: row.channel_profile_id || '',
@@ -3838,6 +6640,7 @@ async function getConversation(env, workspaceId, conversationId) {
 async function getConversationItem(env, workspaceId, conversationId) {
   const row = await env.DB.prepare(`SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
       c.subject,c.last_message_at,c.unread_count,c.tags_json,ch.name AS channel_name,ch.connector_type,ch.provider_type,
+      COALESCE(ct.company,'') AS company,
       COALESCE(b.scoped_profile_id,CASE WHEN c.identity_id='' THEN (SELECT legacy.channel_profile_id FROM channel_identities legacy
         WHERE legacy.workspace_id=c.workspace_id AND legacy.contact_id=c.contact_id AND legacy.channel_id=c.channel_id
         ORDER BY legacy.created_at LIMIT 1) ELSE '' END,'') AS channel_profile_id,
@@ -3850,6 +6653,7 @@ async function getConversationItem(env, workspaceId, conversationId) {
       (SELECT MAX(timestamp) FROM messages inbound WHERE inbound.workspace_id=c.workspace_id
         AND inbound.conversation_id=c.conversation_id AND inbound.direction='inbound') AS last_inbound_at
     FROM conversations c JOIN channels ch ON ch.channel_id=c.channel_id AND ch.workspace_id=c.workspace_id
+    LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.contact_id=c.contact_id
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=c.workspace_id AND b.identity_id=c.identity_id
       AND b.channel_id=c.channel_id AND b.active=1
     WHERE c.workspace_id=?1 AND c.conversation_id=?2 LIMIT 1`).bind(workspaceId, conversationId).first();
@@ -3986,7 +6790,23 @@ export function whatsappReplyWindowState(connectorType, lastInboundAt, now = Dat
   };
 }
 
-function contactListWhereSql() {
+function contactListWhereSql(platformBindIndex = 0) {
+  const flatPlatforms = CONTACT_ID_PLATFORMS.map(platform => `'${platform}'`).join(',');
+  const platformFilter = platformBindIndex
+    ? ` AND (
+        EXISTS (SELECT 1 FROM contact_platform_ids platform_flat
+          WHERE platform_flat.workspace_id=c.workspace_id AND platform_flat.contact_id=c.contact_id
+            AND platform_flat.platform=?${platformBindIndex})
+        OR EXISTS (SELECT 1 FROM contact_identities platform_identity
+          WHERE platform_identity.workspace_id=c.workspace_id AND platform_identity.contact_id=c.contact_id
+            AND (
+              platform_identity.platform=?${platformBindIndex}
+              OR (?${platformBindIndex}='google' AND platform_identity.platform IN (
+                'google_reviews','google_business','google-business'
+              ))
+            ))
+      )`
+    : '';
   return `c.workspace_id=?1 AND (?2='' OR
       instr(lower(COALESCE(c.display_name,'')),lower(?2))>0 OR
       instr(lower(COALESCE(c.company,'')),lower(?2))>0 OR
@@ -3996,8 +6816,23 @@ function contactListWhereSql() {
           AND instr(lower(COALESCE(flat.profile_id,'')),lower(?2))>0) OR
       EXISTS (SELECT 1 FROM contact_identities legacy
         WHERE legacy.workspace_id=c.workspace_id AND legacy.contact_id=c.contact_id
-          AND legacy.platform NOT IN ('whatsapp','telegram','instagram','facebook','email')
-          AND instr(lower(COALESCE(legacy.profile_id,'')),lower(?2))>0))`;
+          AND legacy.platform NOT IN (${flatPlatforms})
+          AND instr(lower(COALESCE(legacy.profile_id,'')),lower(?2))>0))${platformFilter}`;
+}
+
+function parseContactPlatformFilter(url) {
+  const raw = String(url.searchParams.get('platform') || '').trim();
+  if (!raw) return '';
+  let platform;
+  try {
+    platform = canonicalIdentityPlatform(raw);
+  } catch {
+    throw httpError(400, 'Contact platform filter is invalid.');
+  }
+  if (!CONTACT_ID_PLATFORM_SET.has(platform)) {
+    throw httpError(400, 'Contact platform filter is not supported.');
+  }
+  return platform;
 }
 
 async function listContacts(env, workspaceId, url) {
@@ -4009,9 +6844,12 @@ async function listContacts(env, workspaceId, url) {
   const page = clampInt(url.searchParams.get('page'), 1, 1_000_000, 1);
   const offset = (page - 1) * limit;
   const cursor = String(url.searchParams.get('cursor') || url.searchParams.get('contactCursor') || '').trim();
-  const whereSql = contactListWhereSql();
+  const platform = parseContactPlatformFilter(url);
+  const platformBindIndex = platform ? 3 : 0;
+  const whereSql = contactListWhereSql(platformBindIndex);
+  const countBinds = platform ? [workspaceId, q, platform] : [workspaceId, q];
   const countRow = await env.DB.prepare(`SELECT COUNT(*) AS count FROM contacts c WHERE ${whereSql}`)
-    .bind(workspaceId, q).first();
+    .bind(...countBinds).first();
   const total = Number(countRow?.count || 0);
   // Prefer explicit page/offset paging; keep cursor for older clients.
   const result = cursor
@@ -4023,14 +6861,16 @@ async function listContacts(env, workspaceId, url) {
       AND COALESCE(
         (SELECT MAX(last_message_at) FROM conversations cv
           WHERE cv.workspace_id=c.workspace_id AND cv.contact_id=c.contact_id),
-        c.updated_at) < ?3
-    ORDER BY COALESCE(last_message_at,c.updated_at) DESC LIMIT ?4`).bind(workspaceId, q, cursor, limit).all()
+        c.updated_at) < ?${platform ? 4 : 3}
+    ORDER BY COALESCE(last_message_at,c.updated_at) DESC LIMIT ?${platform ? 5 : 4}`)
+      .bind(...(platform ? [workspaceId, q, platform, cursor, limit] : [workspaceId, q, cursor, limit])).all()
     : await env.DB.prepare(`SELECT c.contact_id,c.display_name,c.company,c.tags_json,c.attributes_json,c.updated_at,
       (SELECT MAX(last_message_at) FROM conversations cv
         WHERE cv.workspace_id=c.workspace_id AND cv.contact_id=c.contact_id) AS last_message_at
     FROM contacts c
     WHERE ${whereSql}
-    ORDER BY COALESCE(last_message_at,c.updated_at) DESC LIMIT ?3 OFFSET ?4`).bind(workspaceId, q, limit, offset).all();
+    ORDER BY COALESCE(last_message_at,c.updated_at) DESC LIMIT ?${platform ? 4 : 3} OFFSET ?${platform ? 5 : 4}`)
+      .bind(...(platform ? [workspaceId, q, platform, limit, offset] : [workspaceId, q, limit, offset])).all();
   const rows = result.results || [];
   const items = await hydrateContactViews(env, workspaceId, rows);
   const lastRow = rows[rows.length - 1];
@@ -4059,7 +6899,9 @@ async function exportContactsCsv(env, workspaceId) {
       MAX(CASE WHEN flat.platform='telegram' THEN flat.profile_id ELSE '' END) AS telegram_id,
       MAX(CASE WHEN flat.platform='instagram' THEN flat.profile_id ELSE '' END) AS instagram_id,
       MAX(CASE WHEN flat.platform='facebook' THEN flat.profile_id ELSE '' END) AS facebook_id,
-      MAX(CASE WHEN flat.platform='email' THEN flat.profile_id ELSE '' END) AS email
+      MAX(CASE WHEN flat.platform='email' THEN flat.profile_id ELSE '' END) AS email,
+      MAX(CASE WHEN flat.platform='google' THEN flat.profile_id ELSE '' END) AS google_id,
+      MAX(CASE WHEN flat.platform='amazon_in_seller' THEN flat.profile_id ELSE '' END) AS amazon_in_seller_id
     FROM contacts c
     LEFT JOIN contact_platform_ids flat
       ON flat.workspace_id=c.workspace_id AND flat.contact_id=c.contact_id
@@ -4068,7 +6910,7 @@ async function exportContactsCsv(env, workspaceId) {
     ORDER BY lower(c.display_name),c.contact_id`).bind(workspaceId).all();
   const headers = [
     'contact_id', 'display_name', 'company', 'tags',
-    'whatsapp_id', 'telegram_id', 'instagram_id', 'facebook_id', 'email'
+    'whatsapp_id', 'telegram_id', 'instagram_id', 'facebook_id', 'email', 'google_id', 'amazon_in_seller_id'
   ];
   const lines = [headers.join(',')];
   for (const row of result.results || []) {
@@ -4081,7 +6923,9 @@ async function exportContactsCsv(env, workspaceId) {
       row.telegram_id,
       row.instagram_id,
       row.facebook_id,
-      row.email
+      row.email,
+      row.google_id,
+      row.amazon_in_seller_id
     ].map(csvCell).join(','));
   }
   return new Response(`\uFEFF${lines.join('\r\n')}\r\n`, {
@@ -4098,7 +6942,10 @@ function canonicalIdentityPlatform(value) {
   const raw = String(value || '').trim().toLowerCase();
   const platform = raw === 'whatsapp_cloud' ? 'whatsapp'
     : (raw === 'facebook_messenger' || raw === 'messenger') ? 'facebook'
-      : raw;
+      : (raw === 'google_reviews' || raw === 'google_business') ? 'google'
+        : (raw === 'amazon_seller' || raw === 'amazon_seller_email' || raw === 'amazon'
+          || raw === 'amazon_in' || raw === 'amazon_in_email') ? 'amazon_in_seller'
+          : raw;
   if (!/^[a-z][a-z0-9_-]{1,39}$/.test(platform)) throw httpError(400, 'Identity platform is invalid.');
   return platform;
 }
@@ -4379,7 +7226,7 @@ async function contactIdentityRows(env, workspaceId, contactIds = []) {
     LEFT JOIN conversations cv ON cv.workspace_id=ci.workspace_id AND cv.identity_id=ci.identity_id
       AND cv.channel_id=b.channel_id
     WHERE ci.workspace_id=?1 AND ci.contact_id IN (SELECT value FROM json_each(?2))
-      AND (ci.platform NOT IN ('whatsapp','telegram','instagram','facebook','email')
+      AND (ci.platform NOT IN ('whatsapp','telegram','instagram','facebook','email','google','amazon_in_seller')
         OR flat.identity_id IS NOT NULL)
     ORDER BY ci.created_at,ci.identity_id,b.last_seen_at DESC,b.created_at DESC`)
     .bind(workspaceId, JSON.stringify(ids)).all();
@@ -5202,6 +8049,337 @@ async function updateContact(env, workspaceId, contactId, payload, principal) {
   return getContactDetail(env, workspaceId, id);
 }
 
+function conversationStatusRank(status) {
+  if (status === 'open') return 2;
+  if (status === 'pending') return 1;
+  return 0;
+}
+
+function preferConversationStatus(...statuses) {
+  let best = 'closed';
+  for (const status of statuses) {
+    if (conversationStatusRank(status) > conversationStatusRank(best)) best = status;
+  }
+  return best;
+}
+
+async function foldContactIdentityInto(env, workspaceId, keepIdentityId, dropIdentityId, now) {
+  if (!keepIdentityId || !dropIdentityId || keepIdentityId === dropIdentityId) return;
+  const statements = [
+    env.DB.prepare(`UPDATE messages SET identity_id=?3
+      WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, dropIdentityId, keepIdentityId),
+    env.DB.prepare(`UPDATE conversations SET identity_id=?3
+      WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, dropIdentityId, keepIdentityId),
+    env.DB.prepare(`DELETE FROM contact_platform_ids WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, dropIdentityId)
+  ];
+  const dropBindings = await env.DB.prepare(`SELECT binding_id,channel_id,scoped_profile_id,active,
+      last_seen_at,last_inbound_at,last_outbound_at,last_conversation_id,metadata_json
+    FROM channel_identity_bindings
+    WHERE workspace_id=?1 AND identity_id=?2`).bind(workspaceId, dropIdentityId).all();
+  for (const binding of dropBindings.results || []) {
+    const existing = await env.DB.prepare(`SELECT binding_id,active,last_seen_at,last_inbound_at,last_outbound_at,
+        last_conversation_id
+      FROM channel_identity_bindings
+      WHERE workspace_id=?1 AND identity_id=?2 AND channel_id=?3 AND scoped_profile_id=?4
+      ORDER BY active DESC, last_seen_at DESC LIMIT 1`)
+      .bind(workspaceId, keepIdentityId, binding.channel_id, binding.scoped_profile_id).first();
+    if (existing) {
+      statements.push(
+        env.DB.prepare(`UPDATE channel_identity_bindings
+          SET last_seen_at=CASE WHEN last_seen_at<?3 THEN ?3 ELSE last_seen_at END,
+              last_inbound_at=CASE WHEN ?4='' THEN last_inbound_at
+                WHEN last_inbound_at='' OR last_inbound_at<?4 THEN ?4 ELSE last_inbound_at END,
+              last_outbound_at=CASE WHEN ?5='' THEN last_outbound_at
+                WHEN last_outbound_at='' OR last_outbound_at<?5 THEN ?5 ELSE last_outbound_at END,
+              last_conversation_id=CASE WHEN ?6='' THEN last_conversation_id ELSE ?6 END,
+              updated_at=?7
+          WHERE workspace_id=?1 AND binding_id=?2`)
+          .bind(workspaceId, existing.binding_id, binding.last_seen_at || now,
+            binding.last_inbound_at || '', binding.last_outbound_at || '',
+            binding.last_conversation_id || '', now),
+        env.DB.prepare(`DELETE FROM channel_identities WHERE workspace_id=?1 AND identity_id=?2`)
+          .bind(workspaceId, binding.binding_id),
+        env.DB.prepare(`DELETE FROM channel_identity_bindings WHERE workspace_id=?1 AND binding_id=?2`)
+          .bind(workspaceId, binding.binding_id)
+      );
+      continue;
+    }
+    const channelConflict = await env.DB.prepare(`SELECT binding_id,identity_id FROM channel_identity_bindings
+      WHERE workspace_id=?1 AND channel_id=?2 AND scoped_profile_id=?3 AND active=1 AND identity_id<>?4 LIMIT 1`)
+      .bind(workspaceId, binding.channel_id, binding.scoped_profile_id, dropIdentityId).first();
+    if (channelConflict && channelConflict.identity_id !== keepIdentityId) {
+      throw httpError(409,
+        'These contacts cannot be merged because the same channel profile is already assigned to another identity.');
+    }
+    statements.push(
+      env.DB.prepare(`UPDATE channel_identity_bindings SET active=0,updated_at=?4
+        WHERE workspace_id=?1 AND identity_id=?2 AND channel_id=?3 AND active=1 AND binding_id<>?5`)
+        .bind(workspaceId, keepIdentityId, binding.channel_id, now, binding.binding_id),
+      env.DB.prepare(`UPDATE channel_identity_bindings SET identity_id=?3,active=?4,updated_at=?5
+        WHERE workspace_id=?1 AND binding_id=?2`)
+        .bind(workspaceId, binding.binding_id, keepIdentityId, Number(binding.active) ? 1 : 0, now)
+    );
+  }
+  statements.push(
+    env.DB.prepare(`DELETE FROM channel_identities WHERE workspace_id=?1 AND identity_id IN
+      (SELECT binding_id FROM channel_identity_bindings WHERE workspace_id=?1 AND identity_id=?2)`)
+      .bind(workspaceId, dropIdentityId),
+    env.DB.prepare(`DELETE FROM channel_identity_bindings WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, dropIdentityId),
+    env.DB.prepare(`DELETE FROM contact_identities WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, dropIdentityId)
+  );
+  await env.DB.batch(statements);
+}
+
+async function mergeContacts(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Contact merge must be a JSON object.');
+  rejectUnknownKeys(payload, new Set(['contactIds', 'primaryContactId', 'displayName', 'name']), 'contact merge');
+  if (!Array.isArray(payload.contactIds) || payload.contactIds.length < 2) {
+    throw httpError(400, 'Select at least two contacts to merge.');
+  }
+  if (payload.contactIds.length > 25) throw httpError(400, 'Merge at most 25 contacts at a time.');
+  if (payload.displayName !== undefined && payload.name !== undefined
+      && String(payload.displayName).trim() !== String(payload.name).trim()) {
+    throw httpError(400, 'Display name and name must match when both are supplied.');
+  }
+  const contactIds = [...new Set(payload.contactIds.map((value) => cleanId(value, 'Contact ID')))];
+  if (contactIds.length < 2) throw httpError(400, 'Select at least two distinct contacts to merge.');
+  const placeholders = contactIds.map((_, index) => `?${index + 2}`).join(',');
+  const contactsResult = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json,updated_at,created_at
+    FROM contacts WHERE workspace_id=?1 AND contact_id IN (${placeholders})`)
+    .bind(workspaceId, ...contactIds).all();
+  const contacts = contactsResult.results || [];
+  if (contacts.length !== contactIds.length) throw httpError(404, 'One or more contacts were not found.');
+
+  const conversationsResult = await env.DB.prepare(`SELECT conversation_id,contact_id,status,unread_count,
+      last_message_at,created_at,updated_at,channel_id,identity_id,subject,assigned_to,tags_json
+    FROM conversations WHERE workspace_id=?1 AND contact_id IN (${placeholders})
+    ORDER BY last_message_at DESC, updated_at DESC, created_at DESC, conversation_id DESC`)
+    .bind(workspaceId, ...contactIds).all();
+  const conversations = conversationsResult.results || [];
+  const conversationByContact = new Map();
+  for (const row of conversations) {
+    if (!conversationByContact.has(row.contact_id)) conversationByContact.set(row.contact_id, row);
+  }
+
+  let survivorId = payload.primaryContactId === undefined
+    ? ''
+    : cleanId(payload.primaryContactId, 'Primary contact ID');
+  if (survivorId && !contactIds.includes(survivorId)) {
+    throw httpError(400, 'Primary contact must be one of the selected contacts.');
+  }
+  if (!survivorId) {
+    const ranked = [...contacts].sort((left, right) => {
+      const leftConversation = conversationByContact.get(left.contact_id);
+      const rightConversation = conversationByContact.get(right.contact_id);
+      const leftActive = leftConversation?.last_message_at || left.updated_at || left.created_at || '';
+      const rightActive = rightConversation?.last_message_at || right.updated_at || right.created_at || '';
+      if (leftActive !== rightActive) return leftActive < rightActive ? 1 : -1;
+      return String(left.contact_id).localeCompare(String(right.contact_id));
+    });
+    survivorId = ranked[0].contact_id;
+  }
+  const survivor = contacts.find((row) => row.contact_id === survivorId);
+  const loserIds = contactIds.filter((id) => id !== survivorId);
+  const now = new Date().toISOString();
+  const suppliedName = payload.displayName === undefined ? payload.name : payload.displayName;
+  const displayName = suppliedName === undefined
+    ? survivor.display_name
+    : cleanRequired(suppliedName, 'Display name', 120);
+  const company = String(survivor.company || '').trim()
+    || contacts.map((row) => String(row.company || '').trim()).find(Boolean)
+    || '';
+  const mergedTags = validateContactTags([
+    ...storedContactTags(survivor.tags_json),
+    ...contacts.flatMap((row) => storedContactTags(row.tags_json))
+  ]);
+
+  const identitiesResult = await env.DB.prepare(`SELECT identity_id,contact_id,platform,profile_id,metadata_json,
+      created_at,updated_at
+    FROM contact_identities WHERE workspace_id=?1 AND contact_id IN (${placeholders})
+    ORDER BY created_at, identity_id`)
+    .bind(workspaceId, ...contactIds).all();
+  const identities = identitiesResult.results || [];
+  const survivorIdentityByKey = new Map();
+  for (const identity of identities) {
+    if (identity.contact_id !== survivorId) continue;
+    survivorIdentityByKey.set(`${identity.platform}\0${identity.profile_id}`, identity.identity_id);
+  }
+
+  for (const identity of identities) {
+    if (identity.contact_id === survivorId) continue;
+    const key = `${identity.platform}\0${identity.profile_id}`;
+    const existingId = survivorIdentityByKey.get(key);
+    if (existingId) {
+      await foldContactIdentityInto(env, workspaceId, existingId, identity.identity_id, now);
+      continue;
+    }
+    await env.DB.prepare(`UPDATE contact_identities SET contact_id=?3,updated_at=?4
+      WHERE workspace_id=?1 AND identity_id=?2`)
+      .bind(workspaceId, identity.identity_id, survivorId, now).run();
+    survivorIdentityByKey.set(key, identity.identity_id);
+  }
+
+  await env.DB.prepare(`UPDATE channel_identities SET contact_id=?2
+    WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 3}`).join(',')})`)
+    .bind(workspaceId, survivorId, ...loserIds).run();
+
+  // Rebuild flat platform IDs: keep survivor's existing flat IDs, then fill gaps
+  // from moved identities. Overlapping platforms stay on the survivor's choice.
+  const flatExisting = await env.DB.prepare(`SELECT platform,identity_id,profile_id FROM contact_platform_ids
+    WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, survivorId).all();
+  const flatPlatforms = new Set((flatExisting.results || []).map((row) => String(row.platform)));
+  await env.DB.prepare(`DELETE FROM contact_platform_ids
+    WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 2}`).join(',')})`)
+    .bind(workspaceId, ...loserIds).run();
+  const movedIdentities = await env.DB.prepare(`SELECT identity_id,platform,profile_id,created_at,updated_at,metadata_json
+    FROM contact_identities WHERE workspace_id=?1 AND contact_id=?2
+    ORDER BY CASE WHEN json_extract(metadata_json,'$.isPrimary')=1 THEN 0 ELSE 1 END,
+      updated_at DESC, created_at, identity_id`)
+    .bind(workspaceId, survivorId).all();
+  for (const identity of movedIdentities.results || []) {
+    if (!CONTACT_ID_PLATFORM_SET.has(identity.platform) || flatPlatforms.has(identity.platform)) continue;
+    await env.DB.prepare(`INSERT OR IGNORE INTO contact_platform_ids
+        (workspace_id,contact_id,platform,profile_id,identity_id,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?6)`)
+      .bind(workspaceId, survivorId, identity.platform, identity.profile_id, identity.identity_id, now).run();
+    flatPlatforms.add(identity.platform);
+  }
+
+  const allConversations = await env.DB.prepare(`SELECT conversation_id,contact_id,status,unread_count,
+      last_message_at,created_at,updated_at,channel_id,identity_id,subject,assigned_to,tags_json
+    FROM conversations WHERE workspace_id=?1 AND contact_id IN (${placeholders})
+    ORDER BY last_message_at DESC, updated_at DESC, created_at DESC, conversation_id DESC`)
+    .bind(workspaceId, ...contactIds).all();
+  const threadRows = allConversations.results || [];
+  const removedConversationIds = [];
+  const removedConversationIdsByContact = Object.fromEntries(loserIds.map((id) => [id, []]));
+  let canonicalConversationId = '';
+  let conversationView = null;
+
+  if (threadRows.length) {
+    const survivorThread = threadRows.find((row) => row.contact_id === survivorId) || null;
+    const canonical = survivorThread || threadRows[0];
+    canonicalConversationId = canonical.conversation_id;
+    const duplicates = threadRows.filter((row) => row.conversation_id !== canonicalConversationId);
+    const unreadTotal = threadRows.reduce((sum, row) => sum + Number(row.unread_count || 0), 0);
+    const createdAt = threadRows.reduce((min, row) => (!min || row.created_at < min ? row.created_at : min), '');
+    const updatedAt = threadRows.reduce((max, row) => (!max || row.updated_at > max ? row.updated_at : max), now);
+    const lastMessageAt = threadRows.reduce((max, row) => (!max || row.last_message_at > max ? row.last_message_at : max),
+      canonical.last_message_at || now);
+    const status = preferConversationStatus(...threadRows.map((row) => row.status));
+    const assignedTo = canonical.assigned_to
+      || duplicates.find((row) => row.assigned_to)?.assigned_to
+      || '';
+
+    if (canonical.contact_id !== survivorId) {
+      await env.DB.prepare(`UPDATE conversations SET contact_id=?3,updated_at=?4
+        WHERE workspace_id=?1 AND conversation_id=?2`)
+        .bind(workspaceId, canonicalConversationId, survivorId, now).run();
+    }
+
+    if (duplicates.length) {
+      const duplicateIds = duplicates.map((row) => row.conversation_id);
+      const inFrom = (offset) => duplicateIds.map((_, index) => `?${index + offset}`).join(',');
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE messages SET conversation_id=?2,contact_id=?3
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(4)})`)
+          .bind(workspaceId, canonicalConversationId, survivorId, ...duplicateIds),
+        env.DB.prepare(`UPDATE channel_identity_bindings SET last_conversation_id=?2,updated_at=?3
+          WHERE workspace_id=?1 AND last_conversation_id IN (${inFrom(4)})`)
+          .bind(workspaceId, canonicalConversationId, now, ...duplicateIds),
+        env.DB.prepare(`UPDATE identity_migration_issues SET conversation_id=?2
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(3)})`)
+          .bind(workspaceId, canonicalConversationId, ...duplicateIds),
+        env.DB.prepare(`UPDATE automation_send_log SET conversation_id=?2
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(3)})`)
+          .bind(workspaceId, canonicalConversationId, ...duplicateIds),
+        env.DB.prepare(`UPDATE campaign_recipients SET conversation_id=?2,contact_id=?3,updated_at=?4
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(5)})`)
+          .bind(workspaceId, canonicalConversationId, survivorId, now, ...duplicateIds),
+        env.DB.prepare(`DELETE FROM conversations
+          WHERE workspace_id=?1 AND conversation_id IN (${inFrom(2)})`)
+          .bind(workspaceId, ...duplicateIds)
+      ]);
+      for (const row of duplicates) {
+        removedConversationIds.push(row.conversation_id);
+        if (removedConversationIdsByContact[row.contact_id]) {
+          removedConversationIdsByContact[row.contact_id].push(row.conversation_id);
+        }
+      }
+    }
+
+    await env.DB.prepare(`UPDATE messages SET contact_id=?3
+      WHERE workspace_id=?1 AND conversation_id=?2 AND contact_id<>?3`)
+      .bind(workspaceId, canonicalConversationId, survivorId).run();
+
+    const latestRoute = await env.DB.prepare(`SELECT channel_id,identity_id FROM messages
+      WHERE workspace_id=?1 AND conversation_id=?2
+      ORDER BY timestamp DESC, message_id DESC LIMIT 1`)
+      .bind(workspaceId, canonicalConversationId).first();
+
+    await env.DB.prepare(`UPDATE conversations
+      SET contact_id=?3, subject=?4, tags_json=?5, status=?6, unread_count=?7,
+          created_at=?8, updated_at=?9, last_message_at=?10, assigned_to=?11,
+          channel_id=COALESCE(NULLIF(?12,''),channel_id),
+          identity_id=COALESCE(NULLIF(?13,''),identity_id)
+      WHERE workspace_id=?1 AND conversation_id=?2`)
+      .bind(workspaceId, canonicalConversationId, survivorId, displayName, JSON.stringify(mergedTags),
+        status, unreadTotal, createdAt || canonical.created_at, updatedAt, lastMessageAt, assignedTo,
+        latestRoute?.channel_id || '', latestRoute?.identity_id || '').run();
+
+    conversationView = {
+      conversationId: canonicalConversationId,
+      contactId: survivorId,
+      status,
+      unreadCount: unreadTotal,
+      lastMessageAt,
+      subject: displayName,
+      assignedTo
+    };
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE contacts SET display_name=?3,company=?4,tags_json=?5,updated_at=?6
+      WHERE workspace_id=?1 AND contact_id=?2`)
+      .bind(workspaceId, survivorId, displayName, company, JSON.stringify(mergedTags), now),
+    env.DB.prepare(`UPDATE channel_identities SET display_name=?3
+      WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, survivorId, displayName),
+    env.DB.prepare(`UPDATE contact_identities SET display_name=CASE
+        WHEN display_name='' OR display_name=?3 THEN ?4 ELSE display_name END, updated_at=?5
+      WHERE workspace_id=?1 AND contact_id=?2`)
+      .bind(workspaceId, survivorId, survivor.display_name, displayName, now),
+    env.DB.prepare(`UPDATE campaign_recipients SET contact_id=?2,updated_at=?3
+      WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 4}`).join(',')})`)
+      .bind(workspaceId, survivorId, now, ...loserIds),
+    env.DB.prepare(`DELETE FROM contacts
+      WHERE workspace_id=?1 AND contact_id IN (${loserIds.map((_, index) => `?${index + 2}`).join(',')})`)
+      .bind(workspaceId, ...loserIds)
+  ]);
+
+  const item = await getContactDetail(env, workspaceId, survivorId);
+  const messageCount = await env.DB.prepare(`SELECT COUNT(*) AS count FROM messages
+    WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, survivorId).first();
+  await audit(env, principal, 'merge', 'contact', survivorId, {
+    mergedContactIds: loserIds,
+    conversationId: canonicalConversationId || '',
+    removedConversationIds,
+    messageCount: Number(messageCount?.count || 0)
+  });
+  return {
+    ok: true,
+    contactId: survivorId,
+    mergedContactIds: loserIds,
+    conversationId: canonicalConversationId || '',
+    removedConversationIds,
+    removedConversationIdsByContact,
+    conversation: conversationView,
+    item
+  };
+}
+
 async function deleteContact(env, workspaceId, contactId, principal) {
   const id = cleanId(contactId, 'Contact ID');
   const existing = await env.DB.prepare(`SELECT contact_id,display_name,company,
@@ -5270,6 +8448,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
   return result.results.reverse().map(row => {
     const payload = safeJsonParse(row.payload_json, {});
     const template = row.message_type === 'template' ? templateMessageView(payload) : null;
+    const paymentRequest = row.message_type === 'payment_request' ? paymentRequestMessageView(payload) : null;
     const senderName = messageSenderNameView(row, payload);
     const senderLogin = messageSenderLoginView(row, payload);
     const event = row.direction === 'internal' && isPlainObject(payload)
@@ -5294,7 +8473,9 @@ async function listMessages(env, workspaceId, conversationId, url) {
       ...(senderLogin ? { senderLogin } : {}),
       attachment: messageAttachmentView(row.message_type, payload, row.message_id),
       ...(template ? { template } : {}),
+      ...(paymentRequest ? { paymentRequest } : {}),
       ...(event ? { event } : {}),
+      referral: messageReferralView(payload),
       ...((() => {
         const statusHistory = messageStatusHistoryView(payload);
         return statusHistory ? { statusHistory } : {};
@@ -5359,6 +8540,66 @@ function messageReplyView(payload) {
     text: String(reply.text || '').slice(0, 1000),
     messageType,
     ...(attachment?.type ? { attachment } : {})
+  };
+}
+
+function messageReferralView(payload) {
+  const referral = isPlainObject(payload?.referral) ? payload.referral : null;
+  if (!referral) return null;
+  const url = (value) => {
+    try {
+      const parsed = new URL(String(value || ''));
+      return parsed.protocol === 'https:' ? parsed.toString() : '';
+    } catch {
+      return '';
+    }
+  };
+  const view = {
+    sourceType: String(referral.sourceType || 'ad').toLocaleLowerCase() === 'post' ? 'post' : 'ad',
+    sourceId: String(referral.sourceId || '').trim().slice(0, 120),
+    sourceUrl: url(referral.sourceUrl),
+    headline: String(referral.headline || '').trim().slice(0, 240),
+    body: String(referral.body || '').trim().slice(0, 1000),
+    mediaType: String(referral.mediaType || 'image').toLocaleLowerCase() === 'video' ? 'video' : 'image',
+    imageUrl: url(referral.imageUrl),
+    videoUrl: url(referral.videoUrl),
+    thumbnailUrl: url(referral.thumbnailUrl),
+    ctwaClid: String(referral.ctwaClid || '').trim().slice(0, 512),
+    welcomeMessage: String(referral.welcomeMessage || '').trim().slice(0, 1000)
+  };
+  return [view.headline, view.body, view.sourceId, view.imageUrl, view.videoUrl, view.thumbnailUrl]
+    .some(Boolean) ? view : null;
+}
+
+function paymentRequestMessageView(payload) {
+  const value = isPlainObject(payload?.paymentRequest) ? payload.paymentRequest : null;
+  if (!value) return null;
+  const configurationName = providerText(value.configurationName, 60);
+  const referenceId = providerText(value.referenceId, 35);
+  const amountValue = Number(value.amountValue);
+  const quantity = Math.max(1, Math.floor(Number(value.quantity) || 1));
+  const taxValue = Math.max(0, Math.floor(Number(value.taxValue) || 0));
+  const currency = providerText(value.currency, 8) || 'INR';
+  const totalValue = Number.isFinite(Number(value.totalValue))
+    ? Math.floor(Number(value.totalValue))
+    : (Math.floor(amountValue) * quantity) + taxValue;
+  if (!configurationName || !referenceId || !Number.isFinite(amountValue) || amountValue <= 0) return null;
+  const itemName = providerText(value.itemName, 60) || 'Service Charge';
+  const amountLabel = formatCurrencyPreview(totalValue, currency);
+  const bodyText = providerMultilineText(value.bodyText, 1024)
+    || `Please pay ${amountLabel} for ${itemName}.`;
+  return {
+    configurationName,
+    referenceId,
+    amountValue: Math.floor(amountValue),
+    quantity,
+    taxValue,
+    totalValue,
+    amountLabel,
+    itemName,
+    bodyText,
+    providerType: providerText(value.providerType, 40),
+    currency
   };
 }
 
@@ -5524,6 +8765,62 @@ async function insertInternalEventMessage(env, workspaceId, conversation, detail
     senderLogin: actorLogin,
     event: payload
   };
+}
+
+async function insertInternalNoteMessage(env, workspaceId, conversation, details = {}) {
+  const text = String(details.text || '').trim().slice(0, 4000);
+  if (!text) throw httpError(400, 'Note text is required.');
+  const now = String(details.timestamp || new Date().toISOString());
+  const messageId = crypto.randomUUID();
+  const channelId = String(conversation.channel_id || conversation.channelId || '');
+  const contactId = String(conversation.contact_id || conversation.contactId || '');
+  const identityId = String(conversation.identity_id || conversation.identityId || '');
+  if (!channelId || !contactId) throw httpError(500, 'Conversation is missing channel details for the note.');
+  const actorLogin = String(details.actorLogin || '').slice(0, 254);
+  const actorName = String(details.actorName || actorLogin || 'teammate').trim().slice(0, 120) || 'teammate';
+  const payload = {
+    event: 'note',
+    type: 'note',
+    actor: actorLogin,
+    actorName
+  };
+  await env.DB.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,status,timestamp,payload_json,workspace_id,sender_login,sender_name)
+    VALUES (?1,?2,?3,?4,?5,'internal','note',?6,'recorded',?7,?8,?9,?10,?11)`)
+    .bind(messageId, conversation.conversation_id || conversation.conversationId, contactId, channelId, identityId,
+      text, now, JSON.stringify(payload), workspaceId, actorLogin, actorName).run();
+  return {
+    messageId,
+    conversationId: conversation.conversation_id || conversation.conversationId,
+    channelId,
+    contactIdentityId: identityId,
+    identityId,
+    direction: 'internal',
+    messageType: 'note',
+    text,
+    status: 'recorded',
+    timestamp: now,
+    senderName: actorName,
+    senderLogin: actorLogin,
+    event: payload
+  };
+}
+
+async function createConversationNote(env, workspaceId, conversationId, payload = {}, principal = null) {
+  const conversation = await env.DB.prepare(`SELECT conversation_id,contact_id,channel_id,identity_id
+    FROM conversations WHERE conversation_id=?1 AND workspace_id=?2`)
+    .bind(conversationId, workspaceId).first();
+  if (!conversation) throw httpError(404, 'Conversation not found.');
+  const unknown = Object.keys(payload || {}).filter((key) => !['text', 'note', 'body'].includes(key));
+  if (unknown.length) throw httpError(400, `Unknown note fields: ${unknown.join(', ')}`);
+  const text = String(payload.text || payload.note || payload.body || '');
+  const actor = outboundSenderAttribution(principal);
+  const message = await insertInternalNoteMessage(env, workspaceId, conversation, {
+    text,
+    actorLogin: actor.login,
+    actorName: actor.name
+  });
+  return { ok: true, message };
 }
 
 async function insertLifecycleEventMessage(env, workspaceId, conversation, details = {}) {
@@ -5810,6 +9107,9 @@ async function createOutboundMessage(env, workspaceId, conversationId, payload, 
   if (!row.enabled) throw httpError(409, 'The selected channel is disabled.');
   const connectorType = row.connectorType;
   assertFreeformReplyAllowed(connectorType, row.last_inbound_at);
+  if (connectorType === 'google_reviews') {
+    await assertGoogleReviewSingleReplyAllowed(env, workspaceId, conversationId, row.channel_id);
+  }
   const reply = await resolveReplyTarget(env, workspaceId, conversationId, row.channel_id,
     connectorType, payload.replyToMessageId);
   const now = new Date().toISOString();
@@ -5829,7 +9129,9 @@ async function createOutboundMessage(env, workspaceId, conversationId, payload, 
   await audit(env, principal, 'send_message', 'conversation', conversationId, {
     channelId: row.channel_id, messageId, senderName, ...(reply ? { replyToMessageId: reply.messageId } : {})
   });
-  const assignment = await claimUnassignedConversationOnReply(env, workspaceId, conversationId, principal);
+  // Campaign delivery is not a manual reply: preserve the chat's status and assignee.
+  const assignment = campaignMessageId ? null
+    : await claimUnassignedConversationOnReply(env, workspaceId, conversationId, principal);
   return { message: {
     messageId, conversationId, channelId: row.channel_id, contactIdentityId: row.identity_id || '',
     identityId: row.identity_id || '', direction: 'outbound', messageType: 'text',
@@ -5879,6 +9181,37 @@ function assertFreeformReplyAllowed(connectorType, lastInboundAt) {
     throw error;
   }
   return state;
+}
+
+async function assertGoogleReviewSingleReplyAllowed(env, workspaceId, conversationId, channelId) {
+  const existingOutbound = await env.DB.prepare(`SELECT message_id,status FROM messages
+    WHERE workspace_id=?1 AND conversation_id=?2 AND channel_id=?3
+      AND direction='outbound'
+      AND status IN ('submitted','sent','delivered','read')
+    ORDER BY timestamp DESC,message_id DESC LIMIT 1`)
+    .bind(workspaceId, conversationId, channelId).first();
+  if (existingOutbound) {
+    const error = httpError(409, 'Only one reply can be sent for a Google review.');
+    error.code = 'google_review_reply_exists';
+    throw error;
+  }
+
+  const inboundReview = await env.DB.prepare(`SELECT payload_json FROM messages
+    WHERE workspace_id=?1 AND conversation_id=?2 AND channel_id=?3
+      AND direction='inbound' AND message_type='review'
+    ORDER BY timestamp DESC,message_id DESC LIMIT 1`)
+    .bind(workspaceId, conversationId, channelId).first();
+  const payload = safeJsonParse(inboundReview?.payload_json, {});
+  const replyComment = String(
+    payload?.googleReview?.reply?.comment
+    || payload?.reviewReply?.comment
+    || ''
+  ).trim();
+  if (replyComment) {
+    const error = httpError(409, 'Only one reply can be sent for a Google review.');
+    error.code = 'google_review_reply_exists';
+    throw error;
+  }
 }
 
 async function conversationDeliveryTarget(env, workspaceId, conversationId, selection = {}) {
@@ -6197,6 +9530,890 @@ async function findWhatsAppChannelTemplate(env, channel, name, languageCode) {
   return items.find(template => template.status === 'APPROVED' && template.language.code === languageCode) || null;
 }
 
+const WHATSAPP_TEMPLATE_CREATE_CATEGORIES = new Set(['MARKETING', 'UTILITY']);
+const WHATSAPP_TEMPLATE_CREATE_BUTTON_TYPES = new Set(['QUICK_REPLY', 'URL', 'PHONE_NUMBER']);
+const WHATSAPP_TEMPLATE_CREATE_MEDIA_HEADER_FORMATS = new Set(['IMAGE', 'VIDEO', 'DOCUMENT']);
+const WHATSAPP_TEMPLATE_SAMPLE_MEDIA_LIMITS = Object.freeze({
+  IMAGE: { maxBytes: WHATSAPP_IMAGE_MAX_BYTES, mimeTypes: new Set(['image/jpeg', 'image/jpg', 'image/png']) },
+  VIDEO: { maxBytes: MAX_ATTACHMENT_BYTES, mimeTypes: new Set(['video/mp4']) },
+  DOCUMENT: { maxBytes: MAX_ATTACHMENT_BYTES, mimeTypes: new Set(['application/pdf']) }
+});
+
+function parseWhatsAppTemplateWriteRequest(payload, { requireTemplateId = false, allowMissingMediaSample = false } = {}) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Request body must be a JSON object.');
+  rejectUnknownKeys(payload, new Set([
+    'channelId', 'templateId', 'name', 'language', 'category', 'parameterFormat',
+    'header', 'body', 'footer', 'buttons'
+  ]), 'request');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const templateId = requireTemplateId
+    ? providerIdentifier(payload.templateId ?? payload.id, 128)
+    : providerIdentifier(payload.templateId ?? payload.id, 128) || '';
+  if (requireTemplateId && !templateId) throw httpError(400, 'Template ID is required.');
+  const name = cleanRequired(payload.name, 'Template name', 512).toLowerCase();
+  if (!/^[a-z0-9_]+$/.test(name)) {
+    throw httpError(400, 'Template name may only use lowercase letters, numbers, and underscores.');
+  }
+  const language = cleanRequired(payload.language, 'Language', 35);
+  if (!/^[A-Za-z]{2,3}(?:_[A-Za-z0-9]{2,8})?$/.test(language)) {
+    throw httpError(400, 'Enter a valid WhatsApp language code such as en_US.');
+  }
+  const category = String(payload.category || '').trim().toUpperCase();
+  if (!WHATSAPP_TEMPLATE_CREATE_CATEGORIES.has(category)) {
+    throw httpError(400, 'Category must be MARKETING or UTILITY.');
+  }
+  const parameterFormat = String(payload.parameterFormat || 'positional').trim().toLowerCase();
+  if (!['positional', 'named'].includes(parameterFormat)) {
+    throw httpError(400, 'Parameter format must be positional or named.');
+  }
+  if (!isPlainObject(payload.body)) throw httpError(400, 'Body must be an object.');
+  rejectUnknownKeys(payload.body, new Set(['text', 'examples']), 'body');
+  const bodyText = cleanWorkspaceMultiline(payload.body.text, 'Body text', 1024);
+  if (!bodyText) throw httpError(400, 'Body text is required.');
+  const bodyKeys = templatePlaceholders(bodyText);
+  assertTemplatePlaceholderFormat(bodyKeys, parameterFormat, 'Body');
+  const bodyExamples = normalizeTemplateCreateExamples(payload.body.examples, bodyKeys, 'Body');
+
+  let header = null;
+  if (payload.header !== undefined && payload.header !== null) {
+    if (!isPlainObject(payload.header)) throw httpError(400, 'Header must be an object.');
+    rejectUnknownKeys(payload.header, new Set([
+      'format', 'text', 'example', 'examples', 'headerHandle', 'header_handle'
+    ]), 'header');
+    const format = String(payload.header.format || 'NONE').trim().toUpperCase();
+    if (!['NONE', 'TEXT', ...WHATSAPP_TEMPLATE_CREATE_MEDIA_HEADER_FORMATS].includes(format)) {
+      throw httpError(400, 'Header format must be NONE, TEXT, IMAGE, VIDEO, or DOCUMENT.');
+    }
+    if (format === 'TEXT') {
+      const text = cleanRequired(payload.header.text, 'Header text', 60);
+      if (/[\u0000-\u001f\u007f]/.test(text)) throw httpError(400, 'Header text contains invalid characters.');
+      const headerKeys = templatePlaceholders(text);
+      if (headerKeys.length > 1) throw httpError(400, 'A text header may include at most one variable.');
+      assertTemplatePlaceholderFormat(headerKeys, parameterFormat, 'Header');
+      const examples = normalizeTemplateCreateExamples(
+        payload.header.example === undefined ? payload.header.examples : payload.header.example,
+        headerKeys, 'Header');
+      header = { format: 'TEXT', text, examples, keys: headerKeys };
+    } else if (WHATSAPP_TEMPLATE_CREATE_MEDIA_HEADER_FORMATS.has(format)) {
+      const rawHandle = payload.header.headerHandle ?? payload.header.header_handle
+        ?? (isPlainObject(payload.header.example) ? payload.header.example.header_handle : null)
+        ?? (isPlainObject(payload.header.examples) ? payload.header.examples.header_handle : null);
+      if (rawHandle === undefined || rawHandle === null || String(rawHandle).trim() === '') {
+        if (!allowMissingMediaSample) {
+          cleanWhatsAppTemplateHeaderHandle(rawHandle, 'Header sample media handle');
+        }
+        header = { format };
+      } else {
+        header = {
+          format,
+          headerHandle: cleanWhatsAppTemplateHeaderHandle(rawHandle, 'Header sample media handle')
+        };
+      }
+    }
+  }
+
+  let footerText = '';
+  if (payload.footer !== undefined && payload.footer !== null) {
+    if (!isPlainObject(payload.footer)) throw httpError(400, 'Footer must be an object.');
+    rejectUnknownKeys(payload.footer, new Set(['text']), 'footer');
+    footerText = payload.footer.text === undefined || payload.footer.text === ''
+      ? ''
+      : cleanOptionalText(payload.footer.text, 'Footer text', 60);
+    if (footerText && templatePlaceholders(footerText).length) {
+      throw httpError(400, 'Footer text cannot include variables.');
+    }
+  }
+
+  const buttons = [];
+  if (payload.buttons !== undefined && payload.buttons !== null) {
+    if (!Array.isArray(payload.buttons) || payload.buttons.length > 10) {
+      throw httpError(400, 'Buttons must be an array with no more than 10 items.');
+    }
+    let quickReplyCount = 0;
+    let urlCount = 0;
+    let phoneCount = 0;
+    for (let index = 0; index < payload.buttons.length; index++) {
+      const entry = payload.buttons[index];
+      if (!isPlainObject(entry)) throw httpError(400, `buttons[${index}] must be an object.`);
+      rejectUnknownKeys(entry, new Set(['type', 'text', 'url', 'phoneNumber', 'phone_number', 'example']), `buttons[${index}]`);
+      const type = String(entry.type || '').trim().toUpperCase();
+      if (!WHATSAPP_TEMPLATE_CREATE_BUTTON_TYPES.has(type)) {
+        throw httpError(400, `buttons[${index}].type must be QUICK_REPLY, URL, or PHONE_NUMBER.`);
+      }
+      const text = cleanRequired(entry.text, `buttons[${index}].text`, 25);
+      const button = { type, text };
+      if (type === 'QUICK_REPLY') {
+        quickReplyCount += 1;
+        if (quickReplyCount > 10) throw httpError(400, 'A template may include no more than 10 quick-reply buttons.');
+      }
+      if (type === 'URL') {
+        urlCount += 1;
+        if (urlCount > 2) throw httpError(400, 'A template may include no more than 2 URL buttons.');
+        const url = normalizeWhatsAppTemplateButtonUrl(cleanRequired(entry.url, `buttons[${index}].url`, 2000));
+        if (!/^https:\/\//i.test(url)) throw httpError(400, `buttons[${index}].url must start with https://.`);
+        const urlKeys = templatePlaceholders(url);
+        if (urlKeys.length > 1) throw httpError(400, `buttons[${index}].url may include at most one variable.`);
+        if (urlKeys.length && !/\{\{\s*1\s*\}\}$/.test(url)) {
+          throw httpError(400, `buttons[${index}].url must end with {{1}}. Meta does not support named variables on Visit website buttons.`);
+        }
+        // URL buttons are always positional {{1}}, even when the template body/header uses named params.
+        assertTemplatePlaceholderFormat(urlKeys, 'positional', `buttons[${index}].url`);
+        button.url = url;
+        if (urlKeys.length) {
+          const example = cleanRequired(
+            Array.isArray(entry.example) ? entry.example[0] : entry.example,
+            `buttons[${index}].example`, 2000);
+          button.example = [example];
+        }
+      }
+      if (type === 'PHONE_NUMBER') {
+        phoneCount += 1;
+        if (phoneCount > 1) throw httpError(400, 'A template may include only one phone-number button.');
+        const phoneNumber = cleanRequired(entry.phoneNumber ?? entry.phone_number, `buttons[${index}].phoneNumber`, 20);
+        if (!/^\+?[1-9]\d{6,14}$/.test(phoneNumber.replace(/[\s()-]/g, ''))) {
+          throw httpError(400, `buttons[${index}].phoneNumber must be a valid phone number with country code.`);
+        }
+        button.phone_number = phoneNumber.replace(/[\s()-]/g, '');
+      }
+      buttons.push(button);
+    }
+    // Meta requires call-to-action buttons (URL / phone) before quick replies.
+    let seenQuickReply = false;
+    for (const button of buttons) {
+      if (button.type === 'QUICK_REPLY') {
+        seenQuickReply = true;
+        continue;
+      }
+      if (seenQuickReply && (button.type === 'URL' || button.type === 'PHONE_NUMBER')) {
+        throw httpError(400, 'Put Visit website and Call phone buttons before Quick reply buttons. Meta rejects the reverse order.');
+      }
+    }
+  }
+
+  return {
+    channelId,
+    templateId,
+    name,
+    language,
+    category,
+    parameterFormat,
+    header,
+    body: { text: bodyText, examples: bodyExamples, keys: bodyKeys },
+    footerText,
+    buttons
+  };
+}
+
+export function validateWhatsAppTemplateCreateRequest(payload) {
+  return parseWhatsAppTemplateWriteRequest(payload, {
+    requireTemplateId: false,
+    allowMissingMediaSample: false
+  });
+}
+
+export function validateWhatsAppTemplateUpdateRequest(payload) {
+  return parseWhatsAppTemplateWriteRequest(payload, {
+    requireTemplateId: true,
+    allowMissingMediaSample: true
+  });
+}
+
+export function validateWhatsAppTemplateDeleteRequest(payload) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Request body must be a JSON object.');
+  rejectUnknownKeys(payload, new Set(['channelId', 'templateId', 'name', 'language']), 'request');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const name = cleanRequired(payload.name, 'Template name', 512).toLowerCase();
+  if (!/^[a-z0-9_]+$/.test(name)) {
+    throw httpError(400, 'Template name may only use lowercase letters, numbers, and underscores.');
+  }
+  const templateId = providerIdentifier(payload.templateId, 128);
+  if (!templateId) throw httpError(400, 'Template ID is required.');
+  const language = payload.language === undefined || payload.language === null || payload.language === ''
+    ? ''
+    : cleanRequired(payload.language, 'Language', 35);
+  if (language && !/^[A-Za-z]{2,3}(?:_[A-Za-z0-9]{2,8})?$/.test(language)) {
+    throw httpError(400, 'Enter a valid WhatsApp language code such as en_US.');
+  }
+  return { channelId, templateId, name, language };
+}
+
+function assertTemplatePlaceholderFormat(keys, parameterFormat, label) {
+  if (!keys.length) return;
+  const named = keys.filter(key => !/^\d+$/.test(key));
+  const positional = keys.filter(key => /^\d+$/.test(key));
+  if (named.length && positional.length) {
+    throw httpError(400, `${label} cannot mix numbered and named variables.`);
+  }
+  if (parameterFormat === 'positional') {
+    if (named.length) throw httpError(400, `${label} must use numbered variables such as {{1}} when parameter format is positional.`);
+    for (let index = 0; index < positional.length; index++) {
+      if (Number(positional[index]) !== index + 1) {
+        throw httpError(400, `${label} numbered variables must be consecutive starting at {{1}}.`);
+      }
+    }
+  } else if (positional.length) {
+    throw httpError(400, `${label} must use named variables when parameter format is named.`);
+  }
+}
+
+function normalizeTemplateCreateExamples(value, keys, label) {
+  if (!keys.length) return [];
+  if (Array.isArray(value)) {
+    if (value.length < keys.length) throw httpError(400, `${label} needs an example for every variable.`);
+    return keys.map((key, index) => cleanRequired(value[index], `${label} example for {{${key}}}`, 1024));
+  }
+  if (isPlainObject(value)) {
+    return keys.map(key => cleanRequired(value[key], `${label} example for {{${key}}}`, 1024));
+  }
+  if (keys.length === 1 && (typeof value === 'string' || typeof value === 'number')) {
+    return [cleanRequired(value, `${label} example for {{${keys[0]}}}`, 1024)];
+  }
+  throw httpError(400, `${label} needs example values for every variable.`);
+}
+
+function cleanWhatsAppTemplateHeaderHandle(value, label) {
+  const handle = Array.isArray(value) ? value[0] : value;
+  const cleaned = cleanRequired(handle, label, 4096);
+  if (!/^[A-Za-z0-9:_.=+/-]{8,4096}$/.test(cleaned)) {
+    throw httpError(400, `${label} is invalid. Upload a sample media file first.`);
+  }
+  return cleaned;
+}
+
+export function buildMetaWhatsAppTemplateComponents(input) {
+  const components = [];
+  if (input.header?.format === 'TEXT') {
+    const component = { type: 'HEADER', format: 'TEXT', text: input.header.text };
+    const headerKeys = Array.isArray(input.header.keys) ? input.header.keys : [];
+    if (headerKeys.length && input.header.examples?.length) {
+      component.example = input.parameterFormat === 'named'
+        ? {
+          header_text_named_params: headerKeys.map((key, index) => ({
+            param_name: key,
+            example: input.header.examples[index]
+          }))
+        }
+        : { header_text: input.header.examples };
+    }
+    components.push(component);
+  } else if (WHATSAPP_TEMPLATE_CREATE_MEDIA_HEADER_FORMATS.has(input.header?.format)) {
+    const component = { type: 'HEADER', format: input.header.format };
+    if (input.header.headerHandle) component.example = { header_handle: [input.header.headerHandle] };
+    components.push(component);
+  }
+  const body = { type: 'BODY', text: input.body.text };
+  if (input.body.keys.length) {
+    body.example = input.parameterFormat === 'named'
+      ? {
+        body_text_named_params: input.body.keys.map((key, index) => ({
+          param_name: key,
+          example: input.body.examples[index]
+        }))
+      }
+      : { body_text: [input.body.examples] };
+  }
+  components.push(body);
+  if (input.footerText) components.push({ type: 'FOOTER', text: input.footerText });
+  if (input.buttons.length) {
+    components.push({
+      type: 'BUTTONS',
+      buttons: input.buttons.map(button => {
+        const item = { type: button.type, text: button.text };
+        if (button.url) item.url = button.url;
+        if (button.phone_number) item.phone_number = button.phone_number;
+        if (button.example) item.example = button.example;
+        return item;
+      })
+    });
+  }
+  return components;
+}
+
+function whatsappTemplateCreateHasPlaceholders(input) {
+  if (input?.body?.keys?.length) return true;
+  if (Array.isArray(input?.header?.examples) && input.header.examples.length) return true;
+  return (input?.buttons || []).some((button) => Array.isArray(button.example) && button.example.length);
+}
+
+export function buildMetaWhatsAppTemplateCreatePayload(input) {
+  const payload = {
+    name: input.name,
+    language: input.language,
+    category: input.category,
+    components: buildMetaWhatsAppTemplateComponents(input)
+  };
+  // Meta defaults to positional. Only send parameter_format when the template
+  // actually uses placeholders (or the caller explicitly chose named).
+  if (input.parameterFormat === 'named' || whatsappTemplateCreateHasPlaceholders(input)) {
+    payload.parameter_format = input.parameterFormat;
+  }
+  return payload;
+}
+
+export function buildMetaWhatsAppTemplateUpdatePayload(input, { includeCategory = true } = {}) {
+  const payload = {
+    components: buildMetaWhatsAppTemplateComponents(input)
+  };
+  if (includeCategory && input.category) payload.category = input.category;
+  return payload;
+}
+
+async function bustWhatsAppTemplateCache(channel) {
+  const wabaId = String(channel.config?.wabaId || '').trim();
+  if (!wabaId) return;
+  const version = metaApiVersion(channel.config?.apiVersion);
+  for (const approvedOnly of [true, false]) {
+    for (const includeMetadata of [true, false]) {
+      const request = whatsAppTemplateCacheRequest(channel, wabaId, version, approvedOnly, includeMetadata);
+      const cache = defaultTemplateCache();
+      if (!cache) continue;
+      try {
+        await cache.put(request, new Response(JSON.stringify({ value: null }), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'max-age=0'
+          }
+        }));
+      } catch {
+        // Cache busting is best-effort.
+      }
+    }
+  }
+}
+
+async function resolveMetaAppIdForWhatsAppToken(credentials, apiVersion) {
+  const version = metaApiVersion(apiVersion);
+  const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/debug_token`);
+  endpoint.searchParams.set('input_token', credentials.accessToken);
+  endpoint.searchParams.set('access_token', credentials.accessToken);
+  let response;
+  try {
+    response = await fetch(endpoint);
+  } catch {
+    throw httpError(502, 'Meta could not validate the WhatsApp access token for media uploads.');
+  }
+  const data = safeJsonParse(await response.text(), {});
+  const appId = String(data?.data?.app_id || '').trim();
+  if (!/^\d{5,40}$/.test(appId)) {
+    throw httpError(409, 'Could not resolve the Meta App ID for media header uploads. Confirm the WhatsApp access token belongs to your Meta app.');
+  }
+  return appId;
+}
+
+export function encodeMetaUploadSessionToken(token) {
+  // Meta Postman examples keep base64 padding (=) and + literal in the path.
+  // encodeURIComponent() turns = into %3D and can make step-2 upload return HTTP 400.
+  // Still percent-encode characters that would split the path (/, ?, #, %, whitespace).
+  return String(token || '').replace(/[^A-Za-z0-9._~!$&'()*+,;=:@-]/g, (ch) => encodeURIComponent(ch));
+}
+
+export function metaResumableUploadSessionParts(sessionId) {
+  let id = String(sessionId || '').trim();
+  if (!id) throw httpError(502, 'Meta did not return an upload session id.');
+  // Some Graph responses already escape the upload: prefix as upload%3A.
+  if (/^upload%3a/i.test(id)) {
+    try { id = decodeURIComponent(id); } catch { /* keep original */ }
+  }
+  // Graph returns ids like upload:<token>?sig=<signature>. The upload: prefix must stay
+  // literal in the path; ?sig= is a query parameter, not part of the path segment.
+  const raw = /^upload:/i.test(id) ? id.slice(id.indexOf(':') + 1) : id;
+  const queryIndex = raw.indexOf('?');
+  const token = (queryIndex >= 0 ? raw.slice(0, queryIndex) : raw).trim();
+  const query = queryIndex >= 0 ? raw.slice(queryIndex + 1) : '';
+  if (!token || /[\s\u0000-\u001f\u007f#]/.test(token)) {
+    const preview = token.replace(/[\s\u0000-\u001f\u007f]+/g, '').slice(0, 16);
+    throw httpError(502, preview
+      ? `Meta returned an invalid upload session id (${preview}…).`
+      : 'Meta returned an invalid upload session id.');
+  }
+  return { token, query };
+}
+
+export function metaResumableUploadSessionPath(sessionId) {
+  const { token, query } = metaResumableUploadSessionParts(sessionId);
+  const encoded = encodeMetaUploadSessionToken(token);
+  return query ? `upload:${encoded}?${query}` : `upload:${encoded}`;
+}
+
+export function metaResumableUploadSessionUrl(apiVersion, sessionId) {
+  const version = metaApiVersion(apiVersion);
+  const { token, query } = metaResumableUploadSessionParts(sessionId);
+  // Build as a string so we do not re-encode Meta's ?sig= through URLSearchParams.
+  const base = `https://graph.facebook.com/${version}/upload:${encodeMetaUploadSessionToken(token)}`;
+  return query ? `${base}?${query}` : base;
+}
+
+export function metaResumableUploadSessionIdFromResponse(payload) {
+  if (!isPlainObject(payload)) return '';
+  const candidates = [
+    payload.id,
+    payload.upload_session_id,
+    payload.session_id,
+    isPlainObject(payload.data) ? payload.data.id : '',
+    isPlainObject(payload.data) ? payload.data.upload_session_id : ''
+  ];
+  for (const candidate of candidates) {
+    const value = String(candidate || '').trim();
+    if (value) return value;
+  }
+  return '';
+}
+
+export function metaTemplateSampleFileName(filename, mimeType) {
+  const type = String(mimeType || '').toLowerCase().split(';', 1)[0].trim();
+  const extension = type === 'application/pdf' ? 'pdf'
+    : type === 'video/mp4' ? 'mp4'
+      : type === 'image/png' ? 'png'
+        : 'jpg';
+  const base = String(filename || 'sample')
+    .replace(/\.[A-Za-z0-9]{1,8}$/, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80) || 'sample';
+  return `${base}.${extension}`;
+}
+
+async function uploadMetaResumableTemplateSample(credentials, apiVersion, appId, file, mimeType, filename) {
+  const version = metaApiVersion(apiVersion);
+  let bytes;
+  try {
+    bytes = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
+  } catch (error) {
+    throw httpError(400, `Could not read the sample media file: ${cleanError(error) || 'invalid upload data.'}`);
+  }
+  const size = Number(bytes?.byteLength || file?.size || 0);
+  if (!Number.isFinite(size) || size <= 0) throw httpError(400, 'The sample media file is empty.');
+  const safeName = metaTemplateSampleFileName(filename, mimeType);
+  const sessionEndpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(appId)}/uploads`);
+  sessionEndpoint.searchParams.set('file_name', safeName);
+  sessionEndpoint.searchParams.set('file_length', String(size));
+  sessionEndpoint.searchParams.set('file_type', mimeType);
+  sessionEndpoint.searchParams.set('access_token', credentials.accessToken);
+  const sessionSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(45000)
+    : undefined;
+  let sessionResponse;
+  try {
+    sessionResponse = await fetch(sessionEndpoint, {
+      method: 'POST',
+      headers: { Authorization: `OAuth ${credentials.accessToken}` },
+      signal: sessionSignal
+    });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw httpError(504, 'Meta timed out while starting the template media upload. Try again in a moment.');
+    }
+    throw httpError(502, 'Meta could not start the template media upload session.');
+  }
+  const sessionData = safeJsonParse(await sessionResponse.text(), {});
+  const sessionId = metaResumableUploadSessionIdFromResponse(sessionData);
+  if (!sessionResponse.ok || !sessionId) {
+    const detail = redactProviderSecret(providerError(sessionData, sessionResponse.status), credentials.accessToken);
+    throw httpError(422, `Meta could not start the template media upload: ${detail}`);
+  }
+  let uploadUrl;
+  try {
+    uploadUrl = metaResumableUploadSessionUrl(version, sessionId);
+  } catch (error) {
+    if (Number(error?.status) === 502) {
+      // Avoid providerError() on HTTP 200 success bodies — it falls back to "HTTP 200".
+      throw httpError(502, error.message || 'Meta returned an invalid upload session id.');
+    }
+    throw error;
+  }
+  const uploadSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(90000)
+    : undefined;
+  let uploadResponse;
+  let uploadText = '';
+  try {
+    // Meta's resumable upload step expects raw bytes (--data-binary), not a typed
+    // Blob/Content-Type. Sending application/pdf here has produced HTTP 400 with an empty body.
+    uploadResponse = await fetch(uploadUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `OAuth ${credentials.accessToken}`,
+        file_offset: '0'
+      },
+      body: bytes,
+      signal: uploadSignal
+    });
+    uploadText = await uploadResponse.text();
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw httpError(504, 'Meta timed out while storing the template sample media. Try a smaller sample file, then submit again.');
+    }
+    throw httpError(502, 'Meta could not accept the template sample media upload.');
+  }
+  const uploadData = safeJsonParse(uploadText, {});
+  const headerHandle = String(uploadData?.h || '').trim();
+  if (!uploadResponse.ok || !headerHandle) {
+    let detail = redactProviderSecret(providerError(uploadData, uploadResponse.status), credentials.accessToken);
+    if (!detail || /^HTTP \d+$/i.test(detail)) {
+      const snippet = String(uploadText || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 160);
+      detail = snippet
+        ? `HTTP ${uploadResponse.status} — ${snippet}`
+        : `HTTP ${uploadResponse.status}`;
+      detail = redactProviderSecret(detail, credentials.accessToken);
+    }
+    throw httpError(422, `Meta could not store the template sample media: ${detail}`);
+  }
+  return headerHandle;
+}
+
+function validateWhatsAppTemplateSampleMediaFile(file, format) {
+  const limits = WHATSAPP_TEMPLATE_SAMPLE_MEDIA_LIMITS[format];
+  if (!limits) throw httpError(400, 'Sample media format must be IMAGE, VIDEO, or DOCUMENT.');
+  if (!file || typeof file !== 'object' || typeof file.arrayBuffer !== 'function') {
+    throw httpError(400, 'A sample media file is required.');
+  }
+  const mimeType = String(file.type || '').toLowerCase().split(';', 1)[0].trim();
+  if (!limits.mimeTypes.has(mimeType)) {
+    throw httpError(415, format === 'IMAGE'
+      ? 'Image headers require a JPEG or PNG sample.'
+      : format === 'VIDEO'
+        ? 'Video headers require an MP4 sample.'
+        : 'Document headers require a PDF sample.');
+  }
+  const size = Number(file.size || 0);
+  if (!Number.isFinite(size) || size <= 0) throw httpError(400, 'The sample media file is empty.');
+  if (size > limits.maxBytes) {
+    throw httpError(413, `Sample ${format.toLowerCase()} media may not exceed ${Math.round(limits.maxBytes / (1024 * 1024))} MB.`);
+  }
+  const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
+  const rawName = String(file.name || `sample.${normalizedMime.split('/')[1] || 'bin'}`)
+    .replace(/[\u0000-\u001f\u007f\\/]+/g, ' ').trim();
+  const filename = metaTemplateSampleFileName(rawName || 'sample', normalizedMime);
+  return { mimeType: normalizedMime, size, filename };
+}
+
+async function uploadWorkspaceWhatsAppTemplateSampleMedia(env, workspaceId, request, principal) {
+  const contentType = request.headers.get('Content-Type') || '';
+  if (!contentType.toLowerCase().startsWith('multipart/form-data;')) {
+    throw httpError(415, 'Content-Type must be multipart/form-data.');
+  }
+  const declaredLength = Number(request.headers.get('Content-Length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_ATTACHMENT_BYTES + 1024 * 1024) {
+    throw httpError(413, 'Template sample media request is too large.');
+  }
+  let form;
+  try { form = await request.formData(); } catch { throw httpError(400, 'Multipart template sample media is invalid.'); }
+  const channelId = cleanId(form.get('channelId'), 'Channel ID');
+  assertPrincipalChannelAccess(principal, channelId);
+  const format = String(form.get('format') || '').trim().toUpperCase();
+  if (!WHATSAPP_TEMPLATE_CREATE_MEDIA_HEADER_FORMATS.has(format)) {
+    throw httpError(400, 'Sample media format must be IMAGE, VIDEO, or DOCUMENT.');
+  }
+  const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel) throw httpError(404, 'WhatsApp channel not found or is disabled.');
+  await assertChannelReadyForConversation(env, workspaceId, channel);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  const file = form.get('file');
+  const attachment = validateWhatsAppTemplateSampleMediaFile(file, format);
+  const appId = await resolveMetaAppIdForWhatsAppToken(credentials, channel.config?.apiVersion);
+  const headerHandle = await uploadMetaResumableTemplateSample(
+    credentials, channel.config?.apiVersion, appId, file, attachment.mimeType, attachment.filename);
+  return {
+    ok: true,
+    channelId,
+    format,
+    headerHandle,
+    filename: attachment.filename,
+    mimeType: attachment.mimeType,
+    size: attachment.size
+  };
+}
+
+async function createWorkspaceWhatsAppTemplate(env, workspaceId, payload, principal) {
+  const input = validateWhatsAppTemplateCreateRequest(payload);
+  assertPrincipalChannelAccess(principal, input.channelId);
+  const channel = await getChannel(env, input.channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel) throw httpError(404, 'WhatsApp channel not found or is disabled.');
+  await assertChannelReadyForConversation(env, workspaceId, channel);
+  const wabaId = String(channel.config?.wabaId || '').trim();
+  if (!/^\d{5,40}$/.test(wabaId)) throw httpError(409, 'The WhatsApp Business Account ID is not configured.');
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  // Meta returns a generic "(#100) Invalid parameter" for duplicate name+language.
+  // Prefetch by name so we can fail with a clear conflict before create.
+  try {
+    const existing = await listWhatsAppTemplatesByName(env, channel, input.name);
+    const conflict = existing.find((template) =>
+      String(template.language?.code || template.language || '').toLowerCase() === input.language.toLowerCase()
+    );
+    if (conflict) {
+      throw httpError(
+        409,
+        `A WhatsApp template named "${input.name}" already exists for language ${input.language} (${conflict.status || 'EXISTING'}). Use a different name or language, or edit the existing template.`
+      );
+    }
+  } catch (error) {
+    if (Number(error?.status) === 409) throw error;
+    // Listing is best-effort; fall through and let Meta validate the create.
+  }
+  const metaPayload = buildMetaWhatsAppTemplateCreatePayload(input);
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(wabaId)}/message_templates`);
+  const createSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(60000)
+    : undefined;
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${credentials.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(metaPayload),
+      signal: createSignal
+    });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw httpError(504, 'Meta timed out while creating the WhatsApp template. Check Templates in a minute before submitting again.');
+    }
+    throw httpError(502, 'Meta could not create the WhatsApp template.');
+  }
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok) {
+    const detail = redactProviderSecret(providerError(data, response.status), credentials.accessToken);
+    throw httpError(422, `Meta could not create the WhatsApp template: ${detail}`);
+  }
+  await bustWhatsAppTemplateCache(channel);
+  const status = providerEnum(data.status, 40) || 'PENDING';
+  const templateId = providerIdentifier(data.id, 128) || `${input.name}:${input.language}`;
+  const item = sanitizeWhatsAppTemplateDefinition({
+    id: templateId,
+    name: input.name,
+    language: input.language,
+    status,
+    category: input.category,
+    components: metaPayload.components
+  }) || {
+    templateId,
+    id: templateId,
+    name: input.name,
+    language: { code: input.language },
+    status,
+    category: input.category,
+    components: metaPayload.components,
+    variables: []
+  };
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    item: {
+      ...item,
+      channelId: channel.channelId,
+      channelName: channel.name || '',
+      channelEnabled: true,
+      providerDisplayName: providerText(channel.config?.verifiedName || channel.config?.verifiedPhoneNumber, 160)
+    }
+  };
+}
+
+async function postMetaWhatsAppTemplateUpdate(credentials, version, templateId, metaPayload) {
+  const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(templateId)}`);
+  const updateSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(60000)
+    : undefined;
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${credentials.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(metaPayload),
+      signal: updateSignal
+    });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw httpError(504, 'Meta timed out while updating the WhatsApp template. Refresh Templates before editing again.');
+    }
+    throw httpError(502, 'Meta could not update the WhatsApp template.');
+  }
+  const data = safeJsonParse(await response.text(), {});
+  return { response, data };
+}
+
+function metaTemplateUpdateCategoryConflict(detail) {
+  return /categor(y|ies)|utility guidelines|cannot update the category|can't update the category|not allowed to change/i.test(String(detail || ''));
+}
+
+async function updateWorkspaceWhatsAppTemplate(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Request body must be a JSON object.');
+  const includeCategory = payload.includeCategory !== false;
+  const { includeCategory: _ignoredIncludeCategory, ...templatePayload } = payload;
+  const input = validateWhatsAppTemplateUpdateRequest(templatePayload);
+  assertPrincipalChannelAccess(principal, input.channelId);
+  const channel = await getChannel(env, input.channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel) throw httpError(404, 'WhatsApp channel not found or is disabled.');
+  await assertChannelReadyForConversation(env, workspaceId, channel);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  let metaPayload = buildMetaWhatsAppTemplateUpdatePayload(input, { includeCategory });
+  const version = metaApiVersion(channel.config?.apiVersion);
+  let { response, data } = await postMetaWhatsAppTemplateUpdate(credentials, version, input.templateId, metaPayload);
+  if (!response.ok && includeCategory) {
+    const detail = redactProviderSecret(providerError(data, response.status), credentials.accessToken);
+    if (metaTemplateUpdateCategoryConflict(detail)) {
+      // Approved templates often reject category changes; retry with components only.
+      metaPayload = buildMetaWhatsAppTemplateUpdatePayload(input, { includeCategory: false });
+      ({ response, data } = await postMetaWhatsAppTemplateUpdate(credentials, version, input.templateId, metaPayload));
+    }
+  }
+  if (!response.ok) {
+    const detail = redactProviderSecret(providerError(data, response.status), credentials.accessToken);
+    throw httpError(422, `Meta could not update the WhatsApp template: ${detail}`);
+  }
+  try {
+    await bustWhatsAppTemplateCache(channel);
+  } catch (error) {
+    console.error('whatsapp_template_cache_bust_failed', { channelId: channel.channelId, error: cleanError(error) });
+  }
+  const status = providerEnum(data.status, 40) || 'PENDING';
+  const category = providerEnum(data.category, 40) || input.category;
+  const item = sanitizeWhatsAppTemplateDefinition({
+    id: input.templateId,
+    name: input.name || providerText(data.name, 512),
+    language: input.language,
+    status,
+    category,
+    components: metaPayload.components
+  }) || {
+    templateId: input.templateId,
+    id: input.templateId,
+    name: input.name,
+    language: { code: input.language },
+    status,
+    category,
+    components: metaPayload.components,
+    variables: []
+  };
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    item: {
+      ...item,
+      channelId: channel.channelId,
+      channelName: channel.name || '',
+      channelEnabled: true,
+      providerDisplayName: providerText(channel.config?.verifiedName || channel.config?.verifiedPhoneNumber, 160)
+    }
+  };
+}
+
+async function deleteWorkspaceWhatsAppTemplate(env, workspaceId, payload, principal) {
+  const input = validateWhatsAppTemplateDeleteRequest(payload);
+  assertPrincipalChannelAccess(principal, input.channelId);
+  const channel = await getChannel(env, input.channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel) throw httpError(404, 'WhatsApp channel not found or is disabled.');
+  await assertChannelReadyForConversation(env, workspaceId, channel);
+  const wabaId = String(channel.config?.wabaId || '').trim();
+  if (!/^\d{5,40}$/.test(wabaId)) throw httpError(409, 'The WhatsApp Business Account ID is not configured.');
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(wabaId)}/message_templates`);
+  endpoint.searchParams.set('name', input.name);
+  endpoint.searchParams.set('hsm_id', input.templateId);
+  const deleteSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(60000)
+    : undefined;
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${credentials.accessToken}` },
+      signal: deleteSignal
+    });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw httpError(504, 'Meta timed out while deleting the WhatsApp template. Refresh Templates before trying again.');
+    }
+    throw httpError(502, 'Meta could not delete the WhatsApp template.');
+  }
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok) {
+    const detail = redactProviderSecret(providerError(data, response.status), credentials.accessToken);
+    throw httpError(422, `Meta could not delete the WhatsApp template: ${detail}`);
+  }
+  await bustWhatsAppTemplateCache(channel);
+  return {
+    ok: true,
+    channelId: channel.channelId,
+    templateId: input.templateId,
+    name: input.name,
+    language: input.language || ''
+  };
+}
+
+async function listWorkspaceWhatsAppTemplateMappings(env, workspaceId) {
+  try {
+    const result = await env.DB.prepare(`SELECT workspace_id,channel_id,template_name,template_language,
+        mappings_json,updated_at,updated_by
+      FROM workspace_whatsapp_template_mappings
+      WHERE workspace_id=?1
+      ORDER BY template_name ASC, template_language ASC`)
+      .bind(workspaceId).all();
+    const items = (result?.results || []).map((row) => serializeWhatsAppTemplateMappingRow(row));
+    return { items, sources: TEMPLATE_MAPPING_SOURCES };
+  } catch (error) {
+    if (/no such table/i.test(String(error?.message || error))) {
+      return { items: [], sources: TEMPLATE_MAPPING_SOURCES };
+    }
+    throw error;
+  }
+}
+
+async function upsertWorkspaceWhatsAppTemplateMappings(env, workspaceId, payload, principal) {
+  const input = validateWhatsAppTemplateMappingsUpsert(payload);
+  assertPrincipalChannelAccess(principal, input.channelId);
+  const channel = await getChannel(env, input.channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel) throw httpError(404, 'WhatsApp channel not found or is disabled.');
+  const now = new Date().toISOString();
+  const updatedBy = String(principal?.user?.email || principal?.user?.displayName || '').slice(0, 254);
+  try {
+    await env.DB.prepare(`INSERT INTO workspace_whatsapp_template_mappings
+        (workspace_id,channel_id,template_name,template_language,mappings_json,updated_at,updated_by)
+      VALUES (?1,?2,?3,?4,?5,?6,?7)
+      ON CONFLICT(workspace_id,channel_id,template_name,template_language) DO UPDATE SET
+        mappings_json=excluded.mappings_json,
+        updated_at=excluded.updated_at,
+        updated_by=excluded.updated_by`)
+      .bind(
+        workspaceId,
+        input.channelId,
+        input.templateName,
+        input.templateLanguage,
+        JSON.stringify(input.mappings),
+        now,
+        updatedBy
+      ).run();
+  } catch (error) {
+    if (/no such table/i.test(String(error?.message || error))) {
+      throw httpError(503, 'Template mapping storage is not ready yet. Apply migration 0030 and retry.');
+    }
+    throw error;
+  }
+  return {
+    item: {
+      channelId: input.channelId,
+      templateName: input.templateName,
+      templateLanguage: input.templateLanguage,
+      mappings: input.mappings,
+      updatedAt: now,
+      updatedBy,
+      key: templateMappingKey(input.channelId, input.templateName, input.templateLanguage)
+    },
+    sources: TEMPLATE_MAPPING_SOURCES
+  };
+}
+
 export function sanitizeWhatsAppTemplateDefinition(value) {
   if (!isPlainObject(value)) return null;
   const name = providerText(value.name, 512);
@@ -6250,14 +10467,31 @@ function sanitizeWhatsAppTemplateComponent(value, componentIndex) {
   const examples = type === 'header'
     ? (example.header_text || [])
     : (Array.isArray(example.body_text?.[0]) ? example.body_text[0] : []);
+  const namedExampleParams = type === 'header'
+    ? example.header_text_named_params
+    : type === 'body'
+      ? example.body_text_named_params
+      : null;
   for (const [parameterIndex, key] of templatePlaceholders(text).entries()) {
+    let exampleValue = examples[parameterIndex] || '';
+    if (!exampleValue && Array.isArray(namedExampleParams)) {
+      const named = namedExampleParams.find(item => item?.param_name === key);
+      if (named?.example) exampleValue = named.example;
+    }
     variables.push({ component: type, componentIndex, parameterIndex, key,
-      kind: 'text', example: examples[parameterIndex] || '' });
+      kind: 'text', example: exampleValue });
   }
   if (type === 'body' && Array.isArray(example.body_text_named_params)) {
     for (const named of example.body_text_named_params) {
       if (variables.some(variable => variable.key === named.param_name)) continue;
       variables.push({ component: 'body', componentIndex, parameterIndex: variables.length,
+        key: named.param_name, kind: 'text', example: named.example });
+    }
+  }
+  if (type === 'header' && Array.isArray(example.header_text_named_params)) {
+    for (const named of example.header_text_named_params) {
+      if (variables.some(variable => variable.key === named.param_name)) continue;
+      variables.push({ component: 'header', componentIndex, parameterIndex: variables.length,
         key: named.param_name, kind: 'text', example: named.example });
     }
   }
@@ -6279,6 +10513,28 @@ function sanitizeWhatsAppTemplateComponent(value, componentIndex) {
   return { definition, variables };
 }
 
+/** Meta / URL serializers sometimes return {{var}} as %7B%7Bvar%7D%7D. Restore placeholders. */
+export function decodeWhatsAppTemplateUrlPlaceholders(value) {
+  return String(value || '')
+    .replace(/%7B%7B/gi, '{{')
+    .replace(/%7D%7D/gi, '}}');
+}
+
+/**
+ * Meta Visit website buttons only accept a trailing numbered variable {{1}}.
+ * Rewrite a single trailing {{name}} / {{n}} placeholder to {{1}} before create/update.
+ */
+export function normalizeWhatsAppTemplateButtonUrl(value) {
+  const decoded = decodeWhatsAppTemplateUrlPlaceholders(value).trim();
+  if (!decoded) return decoded;
+  const keys = templatePlaceholders(decoded);
+  if (!keys.length) return decoded;
+  if (keys.length === 1 && /\{\{\s*[A-Za-z0-9_]+\s*\}\}$/.test(decoded)) {
+    return decoded.replace(/\{\{\s*[A-Za-z0-9_]+\s*\}\}$/, '{{1}}');
+  }
+  return decoded;
+}
+
 function sanitizeWhatsAppTemplateButton(value) {
   if (!isPlainObject(value)) return null;
   const type = providerEnum(value.type, 40).toLowerCase();
@@ -6286,7 +10542,7 @@ function sanitizeWhatsAppTemplateButton(value) {
   const button = { type };
   const text = providerText(value.text, 100);
   if (text) button.text = text;
-  const url = providerText(value.url, 2048);
+  const url = decodeWhatsAppTemplateUrlPlaceholders(providerText(value.url, 2048));
   if (url && /^https:\/\//i.test(url)) button.url = url;
   const phoneNumber = providerText(value.phone_number, 40);
   if (phoneNumber) button.phoneNumber = phoneNumber;
@@ -6295,6 +10551,16 @@ function sanitizeWhatsAppTemplateButton(value) {
     : [];
   if (example.length) button.example = example;
   return button;
+}
+
+function sanitizeWhatsAppTemplateNamedParams(value, maximum = 50) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, maximum).flatMap(item => {
+    if (!isPlainObject(item)) return [];
+    const paramName = providerIdentifier(item.param_name, 100);
+    if (!paramName) return [];
+    return [{ param_name: paramName, example: providerText(item.example, 1024) }];
+  });
 }
 
 function sanitizeWhatsAppTemplateExample(value) {
@@ -6308,14 +10574,10 @@ function sanitizeWhatsAppTemplateExample(value) {
       ? row.slice(0, 50).map(item => providerText(item, 1024))
       : []);
   }
-  if (Array.isArray(value.body_text_named_params)) {
-    result.body_text_named_params = value.body_text_named_params.slice(0, 50).flatMap(item => {
-      if (!isPlainObject(item)) return [];
-      const paramName = providerIdentifier(item.param_name, 100);
-      if (!paramName) return [];
-      return [{ param_name: paramName, example: providerText(item.example, 1024) }];
-    });
-  }
+  const headerNamed = sanitizeWhatsAppTemplateNamedParams(value.header_text_named_params, 20);
+  if (headerNamed.length) result.header_text_named_params = headerNamed;
+  const bodyNamed = sanitizeWhatsAppTemplateNamedParams(value.body_text_named_params, 50);
+  if (bodyNamed.length) result.body_text_named_params = bodyNamed;
   return result;
 }
 
@@ -6545,7 +10807,9 @@ async function createConversationTemplateMessage(env, workspaceId, conversationI
   await audit(env, principal, 'send_template', 'conversation', conversationId, {
     channelId: target.channel_id, messageId, templateName: template.name, senderName
   });
-  const assignment = await claimUnassignedConversationOnReply(env, workspaceId, conversationId, principal);
+  // Campaign delivery is not a manual reply: preserve the chat's status and assignee.
+  const assignment = campaignMessageId ? null
+    : await claimUnassignedConversationOnReply(env, workspaceId, conversationId, principal);
   return { message: {
     messageId, conversationId, channelId: target.channel_id, contactIdentityId: target.identity_id,
     identityId: target.identity_id, direction: 'outbound', messageType: 'template',
@@ -6555,6 +10819,419 @@ async function createConversationTemplateMessage(env, workspaceId, conversationI
     connectorType: target.connectorType, channelName: target.channel_name || '',
     channelProfileId: target.channel_profile_id || ''
   }, assignment };
+}
+
+async function listConversationPaymentConfigurations(env, workspaceId, conversationId, options = {}) {
+  const target = await conversationDeliveryTarget(env, workspaceId, conversationId, {
+    channelId: options.channelId || '',
+    identityId: options.identityId || ''
+  });
+  if (target.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Payment configurations are available only for WhatsApp conversations.');
+  }
+  if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
+  const credentials = await readChannelCredentials(env, target.channel);
+  let rows;
+  try {
+    rows = await fetchWhatsAppPaymentConfigurations(env, target.channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  }
+  const active = activePaymentConfigurations(rows);
+  return {
+    channelId: target.channel_id,
+    items: active.map((row) => ({
+      configurationName: row.configurationName,
+      providerType: row.providerType || row.providerName,
+      providerName: row.providerName || row.providerType,
+      status: row.status,
+      merchantVpa: row.merchantVpa || ''
+    })),
+    allCount: rows.length,
+    activeCount: active.length
+  };
+}
+
+function cleanOptionalTextish(value, label, maximum) {
+  if (value == null) return '';
+  return cleanOptionalText(String(value), label, maximum);
+}
+
+function defaultWhatsAppPaymentMessageTemplate() {
+  return 'Please pay {{payment.total}} for {{payment.item_name}}.';
+}
+
+function normalizeWhatsAppPaymentMessageTemplate(template, fallback = '') {
+  const text = cleanOptionalTextish(template, 'Message template', 1024) || fallback;
+  return text
+    .replace(/\{\{\s*payment\.amount_(?:formatted|inr)\s*\}\}/gi, '{{payment.amount}}')
+    .replace(/\{\{\s*payment\.tax_(?:formatted|inr)\s*\}\}/gi, '{{payment.tax}}')
+    .replace(/\{\{\s*payment\.total_(?:formatted|inr)\s*\}\}/gi, '{{payment.total}}');
+}
+
+function defaultWhatsAppPaymentSettings(channelId = '') {
+  return {
+    channelId,
+    defaultConfigurationName: '',
+    currency: 'INR',
+    messageTemplate: defaultWhatsAppPaymentMessageTemplate(),
+    defaultProductId: '',
+    products: []
+  };
+}
+
+function sanitizeWhatsAppPaymentProduct(raw = {}, index = 0) {
+  if (!isPlainObject(raw)) throw httpError(400, `Product ${index + 1} is invalid.`);
+  const id = cleanOptionalTextish(raw.id || '', `Product ${index + 1} ID`, 64)
+    || `product_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const label = cleanOptionalTextish(raw.label, `Product ${index + 1} label`, 60);
+  if (!label) throw httpError(400, `Product ${index + 1} label is required.`);
+  const amount = cleanOptionalTextish(raw.amount, `Product ${index + 1} amount`, 32);
+  const quantityText = cleanOptionalTextish(raw.quantity, `Product ${index + 1} quantity`, 16);
+  const tax = cleanOptionalTextish(raw.tax, `Product ${index + 1} tax`, 32);
+  const quantity = quantityText ? Number(quantityText) : 1;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+    throw httpError(400, `Product ${index + 1} quantity must be between 1 and 100.`);
+  }
+  try {
+    parsePaymentAmountRupees(amount || '0', { allowZero: true, label: `Product ${index + 1} amount` });
+    parsePaymentAmountRupees(tax || '0', { allowZero: true, label: `Product ${index + 1} tax` });
+  } catch (error) {
+    throw httpError(error.status || 400, error.message || `Product ${index + 1} is invalid.`);
+  }
+  return {
+    id,
+    label,
+    amount: amount || '0.00',
+    quantity,
+    tax: tax || '0.00'
+  };
+}
+
+function normalizeWhatsAppPaymentSettings(channelId = '', raw = {}) {
+  const base = defaultWhatsAppPaymentSettings(channelId);
+  if (!isPlainObject(raw)) return base;
+  const productsRaw = Array.isArray(raw.products) ? raw.products.slice(0, 100) : [];
+  const products = productsRaw.map((item, index) => sanitizeWhatsAppPaymentProduct(item, index));
+  const defaultProductId = cleanOptionalTextish(raw.defaultProductId, 'Default product ID', 64);
+  const selectedDefault = defaultProductId && products.some((item) => item.id === defaultProductId)
+    ? defaultProductId
+    : (products[0]?.id || '');
+  return {
+    channelId,
+    defaultConfigurationName: cleanOptionalTextish(raw.defaultConfigurationName, 'Default payment configuration', 60),
+    currency: ['INR', 'BRL'].includes(String(raw.currency || '').trim().toUpperCase())
+      ? String(raw.currency || '').trim().toUpperCase()
+      : 'INR',
+    messageTemplate: normalizeWhatsAppPaymentMessageTemplate(raw.messageTemplate, defaultWhatsAppPaymentMessageTemplate()),
+    defaultProductId: selectedDefault,
+    products
+  };
+}
+
+async function loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId) {
+  const channel = await getChannel(env, channelId, '', workspaceId);
+  if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
+  if (channel.connectorType !== 'whatsapp_cloud') throw httpError(409, 'Payment settings are available only for WhatsApp channels.');
+  return channel;
+}
+
+async function loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal) {
+  const id = cleanId(channelId, 'Channel ID');
+  assertPrincipalChannelAccess(principal, id);
+  const channel = await getChannel(env, id, '', workspaceId);
+  if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
+  if (channel.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Business profile is available only for WhatsApp channels.');
+  }
+  return channel;
+}
+
+async function getWorkspaceWhatsAppBusinessProfile(env, workspaceId, channelId, principal) {
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  let item;
+  try {
+    item = await fetchWhatsAppBusinessProfile(env, channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not load the WhatsApp business profile.');
+  }
+  return {
+    channelId: channel.channelId,
+    item,
+    verticals: WHATSAPP_BUSINESS_VERTICALS
+  };
+}
+
+async function updateWorkspaceWhatsAppBusinessProfile(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'WhatsApp business profile payload must be an object.');
+  rejectUnknownKeys(payload, new Set([
+    'channelId', 'description', 'address', 'email', 'website', 'websites', 'vertical',
+    'profilePictureHandle', 'profile_picture_handle'
+  ]), 'WhatsApp business profile');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  try {
+    await updateWhatsAppBusinessProfileOnMeta(env, channel, credentials, payload);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not update the WhatsApp business profile.');
+  }
+  let item;
+  try {
+    item = await fetchWhatsAppBusinessProfile(env, channel, credentials);
+  } catch {
+    item = null;
+  }
+  const updatedFields = ['description', 'address', 'email', 'website', 'websites', 'vertical', 'profilePictureHandle', 'profile_picture_handle']
+    .filter((key) => Object.prototype.hasOwnProperty.call(payload, key));
+  return {
+    ok: true,
+    channelId,
+    item,
+    updatedFields,
+    verticals: WHATSAPP_BUSINESS_VERTICALS
+  };
+}
+
+function validateWhatsAppBusinessProfilePictureFile(file) {
+  if (!file || typeof file !== 'object' || typeof file.arrayBuffer !== 'function') {
+    throw httpError(400, 'A profile picture file is required.');
+  }
+  const mimeType = String(file.type || '').toLowerCase().split(';', 1)[0].trim();
+  if (!WHATSAPP_PROFILE_PICTURE_LIMITS.mimeTypes.has(mimeType)) {
+    throw httpError(415, 'Profile pictures must be JPEG or PNG.');
+  }
+  const size = Number(file.size || 0);
+  if (!Number.isFinite(size) || size <= 0) throw httpError(400, 'The profile picture file is empty.');
+  if (size > WHATSAPP_PROFILE_PICTURE_LIMITS.maxBytes) {
+    throw httpError(413, 'Profile pictures may not exceed 5 MB.');
+  }
+  const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
+  const rawName = String(file.name || `profile.${normalizedMime.split('/')[1] || 'bin'}`)
+    .replace(/[\u0000-\u001f\u007f\\/]+/g, ' ').trim();
+  const filename = metaTemplateSampleFileName(rawName || 'profile', normalizedMime);
+  return { mimeType: normalizedMime, size, filename };
+}
+
+async function uploadWorkspaceWhatsAppBusinessProfilePicture(env, workspaceId, request, principal) {
+  const contentType = request.headers.get('Content-Type') || '';
+  if (!contentType.toLowerCase().startsWith('multipart/form-data;')) {
+    throw httpError(415, 'Content-Type must be multipart/form-data.');
+  }
+  const declaredLength = Number(request.headers.get('Content-Length'));
+  if (Number.isFinite(declaredLength) && declaredLength > WHATSAPP_PROFILE_PICTURE_LIMITS.maxBytes + 1024 * 1024) {
+    throw httpError(413, 'Profile picture request is too large.');
+  }
+  let form;
+  try { form = await request.formData(); } catch { throw httpError(400, 'Multipart profile picture upload is invalid.'); }
+  const channelId = cleanId(form.get('channelId'), 'Channel ID');
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  if (!credentials.accessToken) throw httpError(409, 'The WhatsApp access token is not configured.');
+  const file = form.get('file');
+  const attachment = validateWhatsAppBusinessProfilePictureFile(file);
+  const appId = await resolveMetaAppIdForWhatsAppToken(credentials, channel.config?.apiVersion);
+  const profilePictureHandle = await uploadMetaResumableTemplateSample(
+    credentials, channel.config?.apiVersion, appId, file, attachment.mimeType, attachment.filename);
+  try {
+    await updateWhatsAppBusinessProfileOnMeta(env, channel, credentials, { profilePictureHandle });
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not update the WhatsApp profile picture.');
+  }
+  let item;
+  try {
+    item = await fetchWhatsAppBusinessProfile(env, channel, credentials);
+  } catch {
+    item = null;
+  }
+  return {
+    ok: true,
+    channelId,
+    profilePictureHandle,
+    mimeType: attachment.mimeType,
+    size: attachment.size,
+    filename: attachment.filename,
+    item
+  };
+}
+
+async function getWorkspaceWhatsAppPaymentSettings(env, workspaceId, channelId) {
+  const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
+  return {
+    channelId: channel.channelId,
+    item: normalizeWhatsAppPaymentSettings(channel.channelId, channel.config?.paymentSettings || {})
+  };
+}
+
+async function listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId) {
+  const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
+  const credentials = await readChannelCredentials(env, channel);
+  let rows;
+  try {
+    rows = await fetchWhatsAppPaymentConfigurations(env, channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  }
+  const active = activePaymentConfigurations(rows);
+  return {
+    channelId: channel.channelId,
+    items: active.map((row) => ({
+      configurationName: row.configurationName,
+      providerType: row.providerType || row.providerName,
+      providerName: row.providerName || row.providerType,
+      status: row.status,
+      merchantVpa: row.merchantVpa || ''
+    })),
+    allCount: rows.length,
+    activeCount: active.length
+  };
+}
+
+async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'WhatsApp payment settings payload must be an object.');
+  rejectUnknownKeys(payload, new Set(['channelId', 'defaultConfigurationName', 'currency', 'messageTemplate', 'defaultProductId', 'products']), 'WhatsApp payment settings');
+  const channelId = cleanId(payload.channelId, 'Channel ID');
+  const channel = await loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId);
+  const next = normalizeWhatsAppPaymentSettings(channelId, payload);
+  const config = await updateChannelRuntimeConfig(env, channel, {
+    paymentSettings: next
+  });
+  return {
+    ok: true,
+    channelId,
+    item: normalizeWhatsAppPaymentSettings(channelId, config.paymentSettings || next)
+  };
+}
+
+async function resolveActiveWhatsAppPaymentConfiguration(env, channel, configurationName) {
+  const credentials = await readChannelCredentials(env, channel);
+  let rows;
+  try {
+    rows = await fetchWhatsAppPaymentConfigurations(env, channel, credentials);
+  } catch (error) {
+    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  }
+  const match = findActivePaymentConfiguration(rows, configurationName);
+  if (!match) {
+    const activeNames = activePaymentConfigurations(rows).map((row) => row.configurationName).filter(Boolean);
+    const wanted = String(configurationName || '').trim() || '(empty)';
+    throw httpError(
+      422,
+      activeNames.length
+        ? `Payment configuration "${wanted}" is not Active on this WhatsApp Business Account. Active configs: ${activeNames.join(', ')}.`
+        : `Payment configuration "${wanted}" is not Active on this WhatsApp Business Account.`
+    );
+  }
+  return match;
+}
+
+async function createConversationPaymentRequest(env, workspaceId, conversationId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Payment request payload must be an object.');
+  rejectUnknownKeys(payload, new Set([
+    'configurationName', 'providerType', 'providerName', 'amount', 'amountValue',
+    'quantity', 'tax', 'taxValue', 'currency', 'itemName', 'bodyText', 'referenceId', 'goodsType',
+    'countryOfOrigin', 'importerName', 'importerAddress', 'channelId', 'identityId',
+    'contactIdentityId'
+  ]), 'payment request');
+  await assertConversationChannelAccess(env, workspaceId, conversationId, principal);
+  const target = await conversationDeliveryTarget(env, workspaceId, conversationId, payload);
+  assertPrincipalChannelAccess(principal, target.channel_id);
+  if (target.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Payment requests are available only for WhatsApp conversations.');
+  }
+  if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
+  let request;
+  try {
+    request = validatePaymentRequestInput(payload);
+  } catch (error) {
+    throw httpError(error.status || 400, error.message || 'Payment request is invalid.');
+  }
+  // Resolve against live Meta Active configs so multi-VPA setups always send an exact
+  // configuration_name WhatsApp can charge against (send can succeed while checkout fails otherwise).
+  const matchedConfig = await resolveActiveWhatsAppPaymentConfiguration(env, target.channel, request.configurationName);
+  request = {
+    ...request,
+    configurationName: matchedConfig.configurationName,
+    providerType: matchedConfig.providerType || matchedConfig.providerName || request.providerType
+  };
+  const sender = outboundSenderAttribution(principal);
+  const previewText = `Payment request · ${formatCurrencyPreview(request.totalValue, request.currency)} · ${request.itemName}`;
+  const now = new Date().toISOString();
+  const messageId = crypto.randomUUID();
+  const storedPayload = {
+    paymentRequest: {
+      configurationName: request.configurationName,
+      providerType: request.providerType,
+      amountValue: request.amountValue,
+      quantity: request.quantity,
+      taxValue: request.taxValue,
+      subtotalValue: request.subtotalValue,
+      totalValue: request.totalValue,
+      currency: request.currency,
+      itemName: request.itemName,
+      bodyText: request.bodyText,
+      referenceId: request.referenceId,
+      goodsType: request.goodsType,
+      countryOfOrigin: request.countryOfOrigin,
+      importerName: request.importerName,
+      importerAddress: request.importerAddress
+    },
+    senderName: sender.name
+  };
+  const encryptedPayload = await encryptOutboundPayload(
+    { paymentRequest: storedPayload.paymentRequest },
+    env.CHANNEL_CREDENTIALS_KEY,
+    workspaceId,
+    messageId
+  );
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO messages (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+        status,timestamp,payload_json,workspace_id,sender_login,sender_name)
+      VALUES (?1,?2,?3,?4,?5,'outbound','payment_request',?6,'pending',?7,?8,?9,?10,?11)`)
+      .bind(messageId, conversationId, target.contact_id, target.channel_id, target.identity_id, previewText, now,
+        JSON.stringify(storedPayload), workspaceId, sender.login, sender.name),
+    env.DB.prepare(`INSERT INTO outbound_payloads (message_id,workspace_id,encrypted_payload,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?4)`).bind(messageId, workspaceId, encryptedPayload, now),
+    env.DB.prepare(`INSERT INTO outbox (outbox_id,message_id,attempts,max_attempts,next_attempt_at,status,last_error,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,0,6,?3,'pending','',?4,?4,?5)`)
+      .bind(crypto.randomUUID(), messageId, now, now, workspaceId),
+    env.DB.prepare(`UPDATE conversations SET channel_id=?3,identity_id=?4,last_message_at=?5,updated_at=?5
+      WHERE conversation_id=?1 AND workspace_id=?2`)
+      .bind(conversationId, workspaceId, target.channel_id, target.identity_id, now)
+  ]);
+  await touchIdentityBinding(env, workspaceId, target.identity_id, target.channel_id, 'outbound', conversationId, now);
+  await audit(env, principal, 'send_payment_request', 'conversation', conversationId, {
+    channelId: target.channel_id,
+    messageId,
+    configurationName: request.configurationName,
+    referenceId: request.referenceId,
+    amountValue: request.amountValue,
+    senderName: sender.name
+  });
+  const assignment = await claimUnassignedConversationOnReply(env, workspaceId, conversationId, principal);
+  return {
+    message: {
+      messageId,
+      conversationId,
+      channelId: target.channel_id,
+      contactIdentityId: target.identity_id,
+      identityId: target.identity_id,
+      direction: 'outbound',
+      messageType: 'payment_request',
+      text: previewText,
+      status: 'pending',
+      timestamp: now,
+      senderName: sender.name,
+      paymentRequest: paymentRequestMessageView(storedPayload),
+      connectorType: target.connectorType,
+      channelName: target.channel_name || '',
+      channelProfileId: target.channel_profile_id || ''
+    },
+    assignment
+  };
 }
 
 function validateTemplateMediaPreview(value) {
@@ -6961,20 +11638,32 @@ async function streamMessageAttachment(env, workspaceId, messageId, request, url
   const range = request.headers.get('Range') || '';
   if (channel.connectorType === 'whatsapp_cloud') {
     const mediaId = String(attachment.providerMediaId || '');
-    if (!mediaId) throw httpError(410, 'This WhatsApp attachment is no longer available.');
-    const credentials = await readChannelCredentials(env, channel);
-    if (!credentials.accessToken) throw httpError(409, 'WhatsApp credentials are not configured.');
-    const version = metaApiVersion(channel.config?.apiVersion);
-    const infoResponse = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(mediaId)}`, {
-      headers: { Authorization: `Bearer ${credentials.accessToken}` }
-    });
-    const info = safeJsonParse(await infoResponse.text(), {});
-    if (!infoResponse.ok || !info.url) throw httpError(502, `WhatsApp media is unavailable: ${providerError(info, infoResponse.status)}`);
-    const mediaUrl = new URL(String(info.url));
-    if (mediaUrl.protocol !== 'https:' || !isMetaMediaHost(mediaUrl.hostname)) throw httpError(502, 'WhatsApp returned an invalid media location.');
-    providerResponse = await fetch(mediaUrl, { headers: {
-      Authorization: `Bearer ${credentials.accessToken}`, ...(range ? { Range: range } : {})
-    } });
+    if (mediaId) {
+      const credentials = await readChannelCredentials(env, channel);
+      if (!credentials.accessToken) throw httpError(409, 'WhatsApp credentials are not configured.');
+      const version = metaApiVersion(channel.config?.apiVersion);
+      const infoResponse = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(mediaId)}`, {
+        headers: { Authorization: `Bearer ${credentials.accessToken}` }
+      });
+      const info = safeJsonParse(await infoResponse.text(), {});
+      if (!infoResponse.ok || !info.url) throw httpError(502, `WhatsApp media is unavailable: ${providerError(info, infoResponse.status)}`);
+      const mediaUrl = new URL(String(info.url));
+      if (mediaUrl.protocol !== 'https:' || !isMetaMediaHost(mediaUrl.hostname)) throw httpError(502, 'WhatsApp returned an invalid media location.');
+      providerResponse = await fetch(mediaUrl, { headers: {
+        Authorization: `Bearer ${credentials.accessToken}`, ...(range ? { Range: range } : {})
+      } });
+    } else {
+      // Template header documents often store a public HTTPS link instead of a
+      // Meta media id. Fetch server-side so the inbox PDF preview is same-origin
+      // (browser fetch of third-party CDNs fails CORS with "Failed to fetch").
+      const externalUrl = safeStoredExternalMediaUrl(attachment.externalUrl);
+      if (!externalUrl) throw httpError(410, 'This WhatsApp attachment is no longer available.');
+      providerResponse = await fetchExternalAttachmentMedia(env, workspaceId, externalUrl, {
+        range,
+        accept: attachmentType === 'document' ? 'application/pdf,*/*' : '*/*',
+        userAgent: request.headers.get('User-Agent') || 'Mozilla/5.0'
+      });
+    }
   } else if (channel.connectorType === 'telegram') {
     const fileId = String(attachment.providerFileId || '');
     if (!fileId) throw httpError(410, 'This Telegram attachment is no longer available.');
@@ -7004,18 +11693,14 @@ async function streamMessageAttachment(env, workspaceId, messageId, request, url
     if (!providerResponse) {
       const externalUrl = safeStoredExternalMediaUrl(attachment.externalUrl);
       if (!externalUrl) throw httpError(410, 'This attachment preview is no longer available.');
-      providerResponse = await fetch(externalUrl, {
-        headers: {
-          ...(range ? { Range: range } : {}),
-          Accept: attachmentType === 'image' ? 'image/*' : '*/*',
-          // Meta's messaging CDN can return a 200 HTML login/interstitial page
-          // to a headerless Worker fetch, even while the signed media URL works
-          // in a browser. Preserve the requesting browser's user-agent only;
-          // never forward its cookies or Helixcer authorization to Meta.
-          'User-Agent': request.headers.get('User-Agent') || 'Mozilla/5.0'
-        },
-        redirect: 'follow',
-        referrerPolicy: 'no-referrer'
+      // Meta's messaging CDN can return a 200 HTML login/interstitial page
+      // to a headerless Worker fetch, even while the signed media URL works
+      // in a browser. Preserve the requesting browser's user-agent only;
+      // never forward its cookies or Helixcer authorization to Meta.
+      providerResponse = await fetchExternalAttachmentMedia(env, workspaceId, externalUrl, {
+        range,
+        accept: attachmentType === 'image' ? 'image/*' : '*/*',
+        userAgent: request.headers.get('User-Agent') || 'Mozilla/5.0'
       });
     }
   } else {
@@ -7028,8 +11713,10 @@ async function streamMessageAttachment(env, workspaceId, messageId, request, url
   }
   const filename = safeAttachmentFilename(attachment.filename || `${attachmentType}-attachment`);
   const requestedDownload = url.searchParams.get('download') === '1';
-  const mimeType = safeInlineAttachmentMime(attachmentType, attachment.mimeType, providerResponse.headers.get('Content-Type'));
-  const inline = !requestedDownload && attachmentType !== 'document' && Boolean(mimeType);
+  let mimeType = safeInlineAttachmentMime(attachmentType, attachment.mimeType, providerResponse.headers.get('Content-Type'));
+  if (!mimeType && attachmentType === 'document' && /\.pdf$/i.test(filename)) mimeType = 'application/pdf';
+  // Serve PDFs inline so authenticated preview fetch + blob viewers get a PDF type.
+  const inline = !requestedDownload && Boolean(mimeType);
   const headers = new Headers({
     'Content-Type': mimeType || 'application/octet-stream',
     'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename}"`,
@@ -7051,12 +11738,34 @@ function isMetaMediaHost(hostname) {
   return host === 'lookaside.fbsbx.com' || host.endsWith('.fbcdn.net') || host === 'facebook.com' || host.endsWith('.facebook.com');
 }
 
+async function fetchExternalAttachmentMedia(env, workspaceId, externalUrl, {
+  range = '',
+  accept = '*/*',
+  userAgent = 'Mozilla/5.0'
+} = {}) {
+  // TallyPrime invoice PDFs use signed Helixcer voucher-media URLs. Workers cannot
+  // reliably self-fetch api.chat.helixcer.com, which produced inbox preview 502s.
+  // Read the PDF from R2 for the owning workspace instead.
+  const voucher = await loadVoucherMediaForWorkspace(env, workspaceId, externalUrl);
+  if (voucher) return voucher;
+  return fetch(externalUrl, {
+    headers: {
+      ...(range ? { Range: range } : {}),
+      Accept: accept,
+      'User-Agent': userAgent
+    },
+    redirect: 'follow',
+    referrerPolicy: 'no-referrer'
+  });
+}
+
 function safeInlineAttachmentMime(messageType, storedMime, providerMime) {
   const candidate = String(storedMime || providerMime || '').toLowerCase().split(';', 1)[0].trim();
   const allowed = {
     image: new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
     video: new Set(['video/mp4', 'video/3gpp', 'video/webm']),
-    audio: new Set(['audio/aac', 'audio/amr', 'audio/mpeg', 'audio/mp4', 'audio/ogg'])
+    audio: new Set(['audio/aac', 'audio/amr', 'audio/mpeg', 'audio/mp4', 'audio/ogg']),
+    document: new Set(['application/pdf'])
   };
   return allowed[String(messageType || '')]?.has(candidate) ? candidate : '';
 }
@@ -7077,9 +11786,10 @@ function messageAttachmentView(messageType, payload, messageId = '') {
   const available = Boolean(
     value.providerMediaId || value.providerFileId || externalUrl || previewCache || hasInlinePreview
   );
-  // Proxy chat media through Helixcer. Keep WhatsApp template header links as
-  // direct external URLs so approved CDN links stay unchanged.
-  const useProxy = Boolean(messageId) && available && !isTemplate && (
+  // Always proxy through Helixcer when we have a message id — including template
+  // header media with public HTTPS links — so PDF preview can fetch same-origin
+  // with the session cookie. Direct CDN links break browser fetch (CORS).
+  const useProxy = Boolean(messageId) && available && (
     value.providerMediaId || value.providerFileId || previewCache || hasInlinePreview || Boolean(externalUrl)
   );
   return {
@@ -7167,7 +11877,7 @@ async function dispatchOutbound(env, messageId) {
   if (campaignState === 'paused' || campaignState === 'cancelled') {
     throw Object.assign(new Error('Campaign is ' + campaignState), { campaignHeld: true, campaignState });
   }
-  const row = await env.DB.prepare(`SELECT m.*,c.config_json,c.connector_type,c.provider_type,c.secret_key,c.enabled,
+  const row = await env.DB.prepare(`SELECT m.*,c.name AS channel_name,c.config_json,c.connector_type,c.provider_type,c.secret_key,c.enabled,
       COALESCE(b.scoped_profile_id,'') AS channel_profile_id,
       COALESCE(NULLIF(m.identity_id,''),NULLIF(cv.identity_id,''),'') AS delivery_identity_id,cv.contact_id
       FROM messages m JOIN channels c ON c.channel_id=m.channel_id
@@ -7185,6 +11895,7 @@ async function dispatchOutbound(env, messageId) {
   if (!row.enabled) throw new Error('Channel is disabled.');
   const channel = {
     channelId: row.channel_id,
+    name: row.channel_name || '',
     workspaceId: row.workspace_id,
     connectorType: logicalConnectorType(row),
     config: safeJsonParse(row.config_json, {}),
@@ -7205,6 +11916,17 @@ async function dispatchOutbound(env, messageId) {
       throw nonRetryableError('The encrypted template payload could not be decrypted.');
     }
     result = await sendWhatsAppTemplate(env, channel, row.channel_profile_id, outbound.template, messageId);
+  } else if (channel.connectorType === 'whatsapp_cloud' && row.message_type === 'payment_request') {
+    const stored = await env.DB.prepare(`SELECT encrypted_payload FROM outbound_payloads
+      WHERE message_id=?1 AND workspace_id=?2`).bind(messageId, row.workspace_id).first();
+    if (!stored?.encrypted_payload) throw nonRetryableError('The encrypted payment request payload is unavailable.');
+    let outbound;
+    try {
+      outbound = await decryptOutboundPayload(stored.encrypted_payload, env.CHANNEL_CREDENTIALS_KEY, row.workspace_id, messageId);
+    } catch {
+      throw nonRetryableError('The encrypted payment request payload could not be decrypted.');
+    }
+    result = await sendWhatsAppPaymentRequest(env, channel, row.channel_profile_id, outbound.paymentRequest, messageId);
   } else if (channel.connectorType === 'whatsapp_cloud' && ['image', 'video', 'audio', 'document'].includes(row.message_type)) {
     const stored = await env.DB.prepare(`SELECT encrypted_payload FROM outbound_payloads
       WHERE message_id=?1 AND workspace_id=?2`).bind(messageId, row.workspace_id).first();
@@ -7225,7 +11947,25 @@ async function dispatchOutbound(env, messageId) {
     result = await sendFacebookMessenger(env, channel, row.channel_profile_id, row.text);
   }
   else if (channel.connectorType === 'google_reviews') {
-    throw nonRetryableError('Google Reviews connections sync reviews and do not send chat messages.');
+    if (row.message_type && row.message_type !== 'text') {
+      throw nonRetryableError('Google Reviews only supports text replies.');
+    }
+    const priorReply = await env.DB.prepare(`SELECT message_id FROM messages
+      WHERE workspace_id=?1 AND conversation_id=?2 AND channel_id=?3
+        AND direction='outbound' AND message_id<>?4
+        AND status IN ('submitted','sent','delivered','read')
+      LIMIT 1`)
+      .bind(row.workspace_id, row.conversation_id, row.channel_id, messageId).first();
+    if (priorReply) {
+      throw nonRetryableError('Only one reply can be sent for a Google review.');
+    }
+    result = await sendGoogleReviewReply(env, channel, row.channel_profile_id, row.text);
+  }
+  else if (channel.connectorType === 'amazon_in_seller') {
+    if (row.message_type && row.message_type !== 'text') {
+      throw nonRetryableError('Amazon India Seller only supports text replies.');
+    }
+    result = await sendAmazonInSellerEmail(env, channel, row);
   }
   else if (channel.connectorType === 'generic_http') result = await sendGeneric(env, channel, row);
   else if (channel.connectorType === 'web_chat') result = { status: 'sent', providerMessageId: row.message_id, httpStatus: 200 };
@@ -7237,7 +11977,11 @@ function assertManagedOutboundVerified(channel) {
   if (!MANAGED_CONNECTORS.has(channel.connectorType)) return;
   const config = channel.config || {};
   const verifiedAt = String(config.credentialsVerifiedAt || '').trim();
-  const verifiedProviderId = String(config.verifiedProviderId || '').trim();
+  const verifiedProviderId = String(
+    config.verifiedProviderId
+    || (channel.connectorType === 'amazon_in_seller' ? config.inboundEmail : '')
+    || ''
+  ).trim();
   if (!verifiedAt || !verifiedProviderId) {
     throw nonRetryableError('Channel credentials must be verified before sending messages.');
   }
@@ -7252,6 +11996,70 @@ function assertManagedOutboundVerified(channel) {
           : '';
   if (configuredProviderId && configuredProviderId !== verifiedProviderId) {
     throw nonRetryableError('The verified provider identity does not match the channel configuration.');
+  }
+}
+
+async function sendAmazonInSellerEmail(env, channel, row) {
+  const recipient = extractEmailLocalPart(row.channel_profile_id);
+  if (!recipient || !recipient.includes('@')) {
+    throw nonRetryableError('Buyer email address is invalid for Amazon India Seller.');
+  }
+  const bodyText = String(row.text || '').trim();
+  if (!bodyText) {
+    throw nonRetryableError('Message text is required to reply via Amazon India Seller.');
+  }
+  const fromAddress = amazonInSellerMailbox(env, channel.channelId);
+  const domain = amazonInSellerEmailDomain(env);
+
+  const lastInbound = await env.DB.prepare(`SELECT payload_json, provider_message_id FROM messages
+    WHERE workspace_id=?1 AND conversation_id=?2 AND channel_id=?3 AND direction='inbound'
+    ORDER BY rowid DESC LIMIT 1`)
+    .bind(row.workspace_id, row.conversation_id, row.channel_id).first();
+  const inboundPayload = safeJsonParse(lastInbound?.payload_json, {});
+  const originalSubject = String(inboundPayload?.subject || '').replace(/[\r\n]+/g, ' ').trim();
+  const subject = originalSubject
+    ? (/^re:/i.test(originalSubject) ? originalSubject : `Re: ${originalSubject}`)
+    : `Message from ${String(channel.name || 'Seller').trim() || 'Seller'}`;
+
+  const rawReplyMsgId = String(inboundPayload?.messageId || lastInbound?.provider_message_id || '')
+    .replace(/[\r\n]+/g, '')
+    .trim();
+  const replyMessageId = rawReplyMsgId
+    ? (rawReplyMsgId.startsWith('<') && rawReplyMsgId.endsWith('>') ? rawReplyMsgId : `<${rawReplyMsgId.replace(/^<+|>+$/g, '')}>`)
+    : '';
+  const headers = replyMessageId
+    ? { 'In-Reply-To': replyMessageId, References: replyMessageId }
+    : null;
+
+  try {
+    const delivered = await sendChannelEmail(env, {
+      from: fromAddress,
+      fromName: String(channel.name || '').trim(),
+      to: recipient,
+      replyTo: fromAddress,
+      subject,
+      text: bodyText,
+      headers
+    });
+    return {
+      status: 'sent',
+      providerMessageId: String(delivered?.messageId || row.message_id || ''),
+      httpStatus: 200
+    };
+  } catch (error) {
+    const detail = String(error?.message || error || '').trim();
+    const code = String(error?.code || '').trim();
+    if (
+      code === 'email_not_configured'
+      || /E_SENDER_NOT_VERIFIED|E_DESTINATION_NOT_VERIFIED|E_RECIPIENT_NOT_ALLOWED|sender.*not.*verif|domain.*not.*(?:verif|enabled|onboard)|not authorized to send|not a verified address|destination address is not|recipient.*not.*verif/i.test(`${code} ${detail}`)
+    ) {
+      throw nonRetryableError(
+        `Email sending is not enabled for ${domain} in Cloudflare. Enable Email Sending for ${domain} in Cloudflare Dashboard (Email -> Email Service -> Email Sending), then send a new message.`
+      );
+    }
+    const err = new Error(`Amazon India Seller email send failed: ${detail.slice(0, 300) || 'Unknown error'}`);
+    err.retryable = /429|5\d\d|E_RATE_LIMIT|E_TEMPORARY|timeout|temporar/i.test(`${code} ${detail}`);
+    throw err;
   }
 }
 
@@ -7292,6 +12100,47 @@ async function sendWhatsAppTemplate(env, channel, recipient, template, messageId
   if (!token || !phoneNumberId) throw nonRetryableError('WhatsApp credentials are not configured.');
   const version = metaApiVersion(channel.config?.apiVersion);
   const body = buildWhatsAppTemplatePayload(recipient, template, messageId);
+  const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok) {
+    const code = data?.error?.code ? ` (${data.error.code})` : '';
+    const providerMessage = String(data?.error?.message || `HTTP ${response.status}`).slice(0, 300);
+    const error = new Error(`WhatsApp API${code}: ${providerMessage}`);
+    error.retryable = isRetryableWhatsAppStatus(response.status);
+    throw error;
+  }
+  return { status: 'submitted', providerMessageId: data.messages?.[0]?.id || '', httpStatus: response.status };
+}
+
+async function sendWhatsAppPaymentRequest(env, channel, recipient, paymentRequest, messageId) {
+  const credentials = await readChannelCredentials(env, channel);
+  const token = credentials.accessToken;
+  const phoneNumberId = channel.config?.phoneNumberId;
+  if (!token || !phoneNumberId) throw nonRetryableError('WhatsApp credentials are not configured.');
+  let request = validatePaymentRequestInput(paymentRequest);
+  const matchedConfig = findActivePaymentConfiguration(
+    await fetchWhatsAppPaymentConfigurations(env, channel, credentials),
+    request.configurationName
+  );
+  if (!matchedConfig) {
+    throw nonRetryableError(`Payment configuration "${request.configurationName}" is not Active on this WhatsApp Business Account.`);
+  }
+  request = {
+    ...request,
+    configurationName: matchedConfig.configurationName,
+    providerType: matchedConfig.providerType || matchedConfig.providerName || request.providerType
+  };
+  const interactive = buildWhatsAppPaymentInteractive(request);
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const body = buildWhatsAppPaymentMessagePayload(
+    normalizeWhatsAppRecipient(recipient),
+    interactive,
+    messageId
+  );
   const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -7434,7 +12283,8 @@ async function sendInstagram(env, channel, recipient, text) {
   const accountId = String(channel.config?.instagramAccountId || '');
   if (!credentials.accessToken || !accountId) throw nonRetryableError('Instagram credentials are not configured.');
   const version = metaApiVersion(channel.config?.apiVersion);
-  const response = await fetch(`https://graph.instagram.com/${encodeURIComponent(version)}/${encodeURIComponent(accountId)}/messages`, {
+  const graphHost = instagramGraphApiHost(channel);
+  const response = await fetch(`${graphHost}/${encodeURIComponent(version)}/${encodeURIComponent(accountId)}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${credentials.accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ recipient: { id: String(recipient) }, message: { text } })
@@ -7450,6 +12300,38 @@ async function sendInstagram(env, channel, recipient, text) {
     providerMessageId: String(data.message_id || data.id || ''),
     httpStatus: response.status
   };
+}
+
+async function sendGoogleReviewReply(env, channel, channelProfileId, text) {
+  const accountId = String(channel.config?.accountId || '').trim();
+  const locationId = String(channel.config?.locationId || '').trim();
+  const reviewId = googleReviewIdFromChannelProfile(channelProfileId);
+  const comment = String(text || '').trim();
+  if (!accountId || !locationId) {
+    throw nonRetryableError('Google Reviews location is not configured.');
+  }
+  if (!reviewId) throw nonRetryableError('Google review ID is missing for this conversation.');
+  if (!comment) throw nonRetryableError('Google review reply text is required.');
+  try {
+    const reply = await withGoogleReviewsAccessToken(env, channel, (accessToken) => (
+      updateGoogleBusinessReviewReply(accessToken, accountId, locationId, reviewId, comment)
+    ));
+    return {
+      status: 'sent',
+      providerMessageId: `review-reply:${reviewId}`,
+      httpStatus: reply.httpStatus || 200
+    };
+  } catch (error) {
+    const status = Number(error?.status) || 0;
+    if (status === 400 || status === 401 || status === 403 || status === 404 || status === 409) {
+      throw nonRetryableError(error.message || 'Google review reply failed.');
+    }
+    const retryable = Object.assign(
+      new Error(error.message || 'Google review reply failed.'),
+      { retryable: true, status: status || 502 }
+    );
+    throw retryable;
+  }
 }
 
 async function sendInstagramMedia(env, channel, recipient, file, attachment) {
@@ -7470,8 +12352,9 @@ async function sendInstagramMedia(env, channel, recipient, file, attachment) {
     }
   }));
   body.set('filedata', file, attachment.filename);
+  const graphHost = instagramGraphApiHost(channel);
   const response = await fetch(
-    `https://graph.instagram.com/${encodeURIComponent(version)}/${encodeURIComponent(accountId)}/messages`,
+    `${graphHost}/${encodeURIComponent(version)}/${encodeURIComponent(accountId)}/messages`,
     { method: 'POST', headers: { Authorization: `Bearer ${credentials.accessToken}` }, body }
   );
   const data = safeJsonParse(await response.text(), {});
@@ -7652,6 +12535,300 @@ async function retryDueMessages(env, { campaignId = '', nonCampaignOnly = false 
   });
 }
 
+async function storeAmazonSellerEchoOutbound(env, channel, { buyerDisplayName, text, messageId, date, rawPayload }) {
+  const name = String(buyerDisplayName || '').trim();
+  if (!name || !String(text || '').trim()) return null;
+  const identity = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
+    FROM contact_identities ci
+    JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+    WHERE ci.workspace_id=?1 AND ci.platform='amazon_in_seller'
+      AND ci.profile_id LIKE '%@marketplace.amazon.in'
+      AND (LOWER(c.display_name)=LOWER(?2) OR LOWER(ci.display_name)=LOWER(?2))
+    ORDER BY ci.updated_at DESC, ci.identity_id LIMIT 1`)
+    .bind(channel.workspaceId, name).first();
+  if (!identity) return null;
+
+  const conversation = await env.DB.prepare(`SELECT conversation_id FROM conversations
+    WHERE workspace_id=?1 AND contact_id=?2 AND channel_id=?3
+    ORDER BY updated_at DESC, last_message_at DESC LIMIT 1`)
+    .bind(channel.workspaceId, identity.contact_id, channel.channelId).first();
+  if (!conversation) return null;
+
+  const providerEventKey = String(messageId || await hashText(JSON.stringify(rawPayload || {})));
+  const eventKey = `${channel.workspaceId}:${channel.channelId}:message:${providerEventKey}`;
+  const dedupe = await env.DB.prepare(`INSERT OR IGNORE INTO webhook_events (event_key,channel_id,event_type,received_at,workspace_id)
+    VALUES (?1,?2,'message',?3,?4)`).bind(eventKey, channel.channelId, new Date().toISOString(), channel.workspaceId).run();
+  if (!dedupe.meta?.changes) return null;
+
+  const now = new Date().toISOString();
+  const timestamp = normalizeTimestamp(date, now);
+  const storedMessageId = crypto.randomUUID();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO messages (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+        provider_message_id,status,timestamp,payload_json,workspace_id) VALUES (?1,?2,?3,?4,?5,'outbound','text',?6,?7,'sent',?8,?9,?10)`)
+        .bind(storedMessageId, conversation.conversation_id, identity.contact_id, channel.channelId, identity.identity_id,
+          String(text).slice(0, MAX_TEXT_LENGTH), String(messageId || ''), timestamp, truncateJson(rawPayload), channel.workspaceId),
+      env.DB.prepare(`UPDATE conversations SET last_message_at=?3,updated_at=?4
+        WHERE conversation_id=?1 AND workspace_id=?2`)
+        .bind(conversation.conversation_id, channel.workspaceId, timestamp, now)
+    ]);
+  } catch (error) {
+    await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(eventKey).run();
+    throw error;
+  }
+  await touchIdentityBinding(env, channel.workspaceId, identity.identity_id, channel.channelId,
+    'outbound', conversation.conversation_id, timestamp).catch(() => {});
+  const conversationItem = await getConversationItem(env, channel.workspaceId, conversation.conversation_id);
+  const message = {
+    messageId: storedMessageId, conversationId: conversation.conversation_id, channelId: channel.channelId,
+    contactIdentityId: identity.identity_id, identityId: identity.identity_id,
+    direction: 'outbound', messageType: 'text', text: String(text).slice(0, MAX_TEXT_LENGTH),
+    status: 'sent', timestamp,
+    channelMessageId: String(messageId || ''), error: '',
+    senderName: String(identity.contact_display_name || name).slice(0, 120) || name,
+    connectorType: channel.connectorType, channelName: channel.name || '',
+    channelProfileId: 'amazon_seller_echo'
+  };
+  await broadcast(env, channel.workspaceId, {
+    type: 'message.created',
+    conversationId: conversation.conversation_id,
+    messageId: storedMessageId,
+    message,
+    conversation: conversationItem
+  }).catch(() => {});
+  return { messageId: storedMessageId, conversationId: conversation.conversation_id };
+}
+
+// Returns true when the email was fully handled (synced echo or dropped system notification).
+async function handleAmazonSellerEcho(env, channel, { headerFrom, replyTo, envelopeFrom, subject, text, messageId, date, rawPayload, ctx }) {
+  const echo = classifyAmazonSellerEcho({ headerFrom, replyTo, envelopeFrom, subject });
+  if (!echo.isSellerEcho && !echo.isSystemNotification) return false;
+  if (echo.isSellerEcho) {
+    const synced = await storeAmazonSellerEchoOutbound(env, channel, {
+      buyerDisplayName: echo.buyerDisplayName,
+      text,
+      messageId,
+      date,
+      rawPayload
+    });
+    console.log('amazon_in_seller_seller_echo_sync', {
+      channelId: channel.channelId,
+      workspaceId: channel.workspaceId,
+      buyerDisplayName: echo.buyerDisplayName,
+      synced: Boolean(synced),
+      conversationId: synced?.conversationId || ''
+    });
+  } else {
+    console.log('amazon_in_seller_system_notification_dropped', {
+      channelId: channel.channelId,
+      workspaceId: channel.workspaceId,
+      subject
+    });
+  }
+  await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: date || new Date().toISOString() });
+  return true;
+}
+
+async function handleAmazonInSellerInboundHttp(request, env, ctx) {
+  const check = verifyAmazonInboundSecret({ headers: request.headers, url: request.url, env });
+  if (!check.configured) {
+    return json({ ok: false, error: 'Amazon inbound email webhook is not configured.' }, 503);
+  }
+  if (!check.ok) {
+    return json({ ok: false, error: 'Unauthorized.' }, 401);
+  }
+  const contentType = String(request.headers.get('content-type') || '').toLowerCase();
+  let payload = {};
+  try {
+    if (contentType.includes('application/x-www-form-urlencoded')) {
+      payload = Object.fromEntries(new URLSearchParams(await request.text()).entries());
+    } else if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      payload = Object.fromEntries(form.entries());
+    } else if (contentType.includes('application/json')) {
+      payload = await request.json().catch(() => ({}));
+    } else {
+      const raw = await request.text();
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        payload = Object.fromEntries(new URLSearchParams(raw).entries());
+      }
+    }
+  } catch {
+    return json({ ok: false, error: 'Invalid email payload.' }, 400);
+  }
+  if (!payload || typeof payload !== 'object') {
+    return json({ ok: false, error: 'Invalid email payload.' }, 400);
+  }
+  const normalized = normalizeAmazonInboundEmail(payload);
+  const parsed = findAmazonInSellerRecipient(normalized.to, env);
+  if (!parsed) {
+    return json({ ok: false, error: 'This email address is not configured to receive mail' }, 422);
+  }
+  const channel = await getChannel(env, parsed.channelId);
+  if (!channel || channel.connectorType !== 'amazon_in_seller') {
+    return json({ ok: false, error: 'Unknown email address' }, 404);
+  }
+  const echoed = await handleAmazonSellerEcho(env, channel, {
+    headerFrom: normalized.headerFrom || normalized.from,
+    replyTo: normalized.replyTo || '',
+    envelopeFrom: normalized.envelopeFrom || '',
+    subject: normalized.subject,
+    text: normalized.text,
+    messageId: normalized.messageId,
+    date: normalized.date,
+    rawPayload: {
+      source: 'amazon_in_seller_seller_echo',
+      from: normalized.from,
+      to: parsed.address,
+      subject: normalized.subject,
+      messageId: normalized.messageId
+    },
+    ctx
+  });
+  if (echoed) {
+    return json({ ok: true, stored: false, channelId: channel.channelId });
+  }
+  if (!isAmazonIncomingSenderAllowed({
+    headerFrom: normalized.headerFrom || normalized.from,
+    replyTo: normalized.replyTo || '',
+    envelopeFrom: normalized.envelopeFrom || ''
+  }, env)) {
+    return json({ ok: false, error: 'You are not allowed to send email to this email id' }, 422);
+  }
+  const event = amazonInboundEventFromEmail({
+    from: normalized.from,
+    to: parsed.address,
+    subject: normalized.subject,
+    text: normalized.text,
+    messageId: normalized.messageId,
+    date: normalized.date,
+    orderId: normalized.orderId,
+    asin: normalized.asin
+  });
+  const stored = await storeInbound(env, channel, event, {
+    source: 'amazon_in_seller_email_http',
+    provider: normalized.provider,
+    from: normalized.from,
+    to: parsed.address,
+    subject: normalized.subject,
+    messageId: normalized.messageId
+  });
+  await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: event.timestamp || new Date().toISOString() });
+  console.log('amazon_in_seller_email_http_received', {
+    channelId: channel.channelId,
+    workspaceId: channel.workspaceId,
+    provider: normalized.provider,
+    from: normalized.from,
+    stored: Boolean(stored)
+  });
+  if (stored) {
+    afterInboundStored(ctx, env, channel, {
+      conversationId: stored.conversationId,
+      messageId: stored.messageId,
+      senderName: event.displayName,
+      preview: event.preview,
+      messageType: event.messageType,
+      message: { messageId: stored.messageId, timestamp: event.timestamp }
+    });
+  }
+  return json({ ok: true, stored: Boolean(stored), channelId: channel.channelId });
+}
+
+async function handleAmazonInSellerInboundEmail(message, env, ctx) {
+  const recipient = String(message?.to || '').trim().toLowerCase();
+  const parsed = parseAmazonInSellerRecipient(recipient, env);
+  if (!parsed) {
+    message.setReject('This email address is not configured to receive mail');
+    return;
+  }
+  const channel = await getChannel(env, parsed.channelId);
+  if (!channel || channel.connectorType !== 'amazon_in_seller') {
+    message.setReject('Unknown email address');
+    return;
+  }
+  const rawBuffer = await new Response(message.raw).arrayBuffer();
+  const rawMime = new TextDecoder().decode(rawBuffer);
+  const headerFrom = message.headers?.get?.('from') || extractMimeHeader(rawMime, 'from') || '';
+  const replyTo = message.headers?.get?.('reply-to') || extractMimeHeader(rawMime, 'reply-to') || '';
+  const subject = message.headers?.get?.('subject') || extractMimeHeader(rawMime, 'subject') || '';
+  const messageId = message.headers?.get?.('message-id') || extractMimeHeader(rawMime, 'message-id') || '';
+  const date = message.headers?.get?.('date') || extractMimeHeader(rawMime, 'date') || '';
+  const text = extractPlainTextFromMime(rawMime);
+  const metadata = extractAmazonEmailMetadata(rawMime);
+  const echoed = await handleAmazonSellerEcho(env, channel, {
+    headerFrom,
+    replyTo,
+    envelopeFrom: message.from,
+    subject,
+    text,
+    messageId,
+    date,
+    rawPayload: {
+      source: 'amazon_in_seller_seller_echo',
+      from: extractEmailLocalPart(headerFrom) || headerFrom,
+      headerFrom,
+      replyTo,
+      envelopeFrom: message.from,
+      to: recipient,
+      subject,
+      messageId
+    },
+    ctx
+  });
+  if (echoed) return;
+  if (!isAmazonIncomingSenderAllowed({ headerFrom, replyTo, envelopeFrom: message.from }, env)) {
+    message.setReject('You are not allowed to send email to this email id');
+    return;
+  }
+  const event = amazonInboundEventFromEmail({
+    from: message.from,
+    headerFrom,
+    replyTo,
+    to: recipient,
+    subject,
+    text,
+    messageId,
+    date,
+    orderId: metadata.orderId,
+    asin: metadata.asin
+  });
+  // Buyer relay addresses are stored on the amazon_in_seller identity platform.
+  const stored = await storeInbound(env, channel, event, {
+    source: 'amazon_in_seller_email',
+    from: event.channelProfileId,
+    headerFrom,
+    replyTo,
+    envelopeFrom: message.from,
+    to: recipient,
+    subject,
+    messageId,
+    ...(metadata.orderId ? { orderId: metadata.orderId } : {}),
+    ...(metadata.asin ? { asin: metadata.asin } : {})
+  });
+  await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: event.timestamp || new Date().toISOString() });
+  console.log('amazon_in_seller_email_received', {
+    channelId: channel.channelId,
+    workspaceId: channel.workspaceId,
+    from: event.channelProfileId,
+    displayName: event.displayName,
+    envelopeFrom: message.from,
+    stored: Boolean(stored)
+  });
+  if (stored) {
+    afterInboundStored(ctx, env, channel, {
+      conversationId: stored.conversationId,
+      messageId: stored.messageId,
+      senderName: event.displayName,
+      preview: event.preview,
+      messageType: event.messageType,
+      message: { messageId: stored.messageId, timestamp: event.timestamp }
+    });
+  }
+}
+
 async function storeInbound(env, channel, event, rawPayload) {
   if (!event.channelProfileId || (!event.text && !event.providerMessageId)) return false;
   const providerEventKey = String(event.dedupeKey || event.providerMessageId || await hashText(JSON.stringify(event)));
@@ -7664,12 +12841,21 @@ async function storeInbound(env, channel, event, rawPayload) {
   const timestamp = normalizeTimestamp(event.timestamp, now);
   const profileId = String(event.channelProfileId);
   const platform = platformForChannel(channel);
-  let identity = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
-    FROM channel_identity_bindings b
-    JOIN contact_identities ci ON ci.identity_id=b.identity_id AND ci.workspace_id=b.workspace_id
-    JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
-    WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
-    .bind(channel.workspaceId, channel.channelId, String(event.channelProfileId)).first();
+  let identity = null;
+  if (platform === 'whatsapp') {
+    identity = await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, profileId);
+    if (identity?.matchedBy === 'alias') {
+      identity = await canonicalizeWhatsAppIdentityProfile(env, channel.workspaceId, channel.channelId,
+        identity, profileId, now);
+    }
+  } else {
+    identity = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
+      FROM channel_identity_bindings b
+      JOIN contact_identities ci ON ci.identity_id=b.identity_id AND ci.workspace_id=b.workspace_id
+      JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+      WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
+      .bind(channel.workspaceId, channel.channelId, String(event.channelProfileId)).first();
+  }
   if (!identity) {
     const candidates = PORTABLE_IDENTITY_PLATFORMS.has(platform)
       ? await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
@@ -7687,11 +12873,13 @@ async function storeInbound(env, channel, event, rawPayload) {
           metadata: {}, channelId: channel.channelId
         }, now);
       } catch (error) {
-        const winner = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
-          FROM channel_identity_bindings b JOIN contact_identities ci ON ci.identity_id=b.identity_id
-          JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
-          WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
-          .bind(channel.workspaceId, channel.channelId, profileId).first();
+        const winner = platform === 'whatsapp'
+          ? await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, profileId)
+          : await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
+              FROM channel_identity_bindings b JOIN contact_identities ci ON ci.identity_id=b.identity_id
+              JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+              WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
+            .bind(channel.workspaceId, channel.channelId, profileId).first();
         if (!winner) throw error;
         identity = winner;
       }
@@ -7711,13 +12899,34 @@ async function storeInbound(env, channel, event, rawPayload) {
         await env.DB.prepare(`DELETE FROM contacts WHERE workspace_id=?1 AND contact_id=?2
           AND NOT EXISTS (SELECT 1 FROM conversations WHERE workspace_id=?1 AND contact_id=?2)`)
           .bind(channel.workspaceId, contactId).run().catch(() => {});
-        const winner = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
-          FROM channel_identity_bindings b JOIN contact_identities ci ON ci.identity_id=b.identity_id
-          JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
-          WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
-          .bind(channel.workspaceId, channel.channelId, profileId).first();
+        const winner = platform === 'whatsapp'
+          ? await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, profileId)
+          : await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
+              FROM channel_identity_bindings b JOIN contact_identities ci ON ci.identity_id=b.identity_id
+              JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+              WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.scoped_profile_id=?3 AND b.active=1 LIMIT 1`)
+            .bind(channel.workspaceId, channel.channelId, profileId).first();
         if (!winner) throw error;
         identity = winner;
+      }
+    }
+  }
+  if (platform === 'whatsapp' && identity?.identity_id) {
+    const activeRoute = await env.DB.prepare(`SELECT binding_id,scoped_profile_id FROM channel_identity_bindings
+      WHERE workspace_id=?1 AND identity_id=?2 AND channel_id=?3 AND active=1 LIMIT 1`)
+      .bind(channel.workspaceId, identity.identity_id, channel.channelId).first();
+    if (!activeRoute || (identity.matchedBy === 'alias'
+        && String(activeRoute.scoped_profile_id || '') !== profileId
+        && whatsappProfileIdsEquivalent(activeRoute.scoped_profile_id, profileId))) {
+      try {
+        await ensureIdentityBinding(env, channel.workspaceId, identity.contact_id, identity.identity_id, {
+          platform, profileId, scopedProfileId: profileId, username: '',
+          phoneNumber: /^\d{6,20}$/.test(profileId) ? profileId : '',
+          displayName: String(event.displayName || identity.contact_display_name || profileId).slice(0, 120),
+          metadata: {}, channelId: channel.channelId
+        }, now);
+      } catch {
+        // In-place canonicalize above is enough when history blocks a route replace.
       }
     }
   }
@@ -7738,10 +12947,11 @@ async function storeInbound(env, channel, event, rawPayload) {
   const messageId = crypto.randomUUID();
   const reply = await resolveInboundReply(env, channel.workspaceId, conversation.conversation_id,
     channel.channelId, event.reply);
-  const storedPayload = event.attachment || reply
+  const storedPayload = event.attachment || reply || event.referral
     ? {
         ...(event.attachment ? { attachment: event.attachment } : {}),
         ...(reply ? { reply } : {}),
+        ...(event.referral ? { referral: messageReferralView({ referral: event.referral }) } : {}),
         providerMessageId: String(event.providerMessageId || '')
       }
     : rawPayload;
@@ -7777,7 +12987,8 @@ async function storeInbound(env, channel, event, rawPayload) {
     channelMessageId: String(event.providerMessageId || ''), error: '', senderName,
     connectorType: channel.connectorType, channelName: channel.name || '', channelProfileId: profileId,
     attachment: messageAttachmentView(messageType, storedPayload, messageId),
-    reply: messageReplyView(storedPayload)
+    reply: messageReplyView(storedPayload),
+    referral: messageReferralView(storedPayload)
   };
   const conversationItem = await getConversationItem(env, channel.workspaceId, conversation.conversation_id);
   return {
@@ -7792,6 +13003,264 @@ async function storeInbound(env, channel, event, rawPayload) {
   };
   } catch (error) {
     // Let a provider retry process the event if storage failed after claiming its dedupe key.
+    await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(eventKey).run();
+    throw error;
+  }
+}
+
+export function isWhatsAppPlaceholderContactName(name, phoneDigits = '') {
+  const text = String(name || '').trim();
+  if (!text) return true;
+  const digits = whatsappPhoneDigits(text);
+  if (digits && phoneDigits && whatsappProfileIdsEquivalent(digits, phoneDigits)) return true;
+  if (/^\+?[\d\s().-]{8,22}$/.test(text) && digits.length >= 8) return true;
+  return false;
+}
+
+async function ingestWhatsAppCoexistenceContacts(env, channel, contactSyncs) {
+  if (!Array.isArray(contactSyncs) || !contactSyncs.length) return 0;
+  let changed = 0;
+  const now = new Date().toISOString();
+  for (const item of contactSyncs) {
+    if (item.action === 'remove') continue;
+    const phone = String(item.phoneNumber || '').replace(/\D/g, '');
+    if (!/^[1-9]\d{7,14}$/.test(phone)) continue;
+    const displayName = String(item.fullName || item.firstName || '').trim().slice(0, 120);
+    if (!displayName || isWhatsAppPlaceholderContactName(displayName, phone)) continue;
+
+    let identity = await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, phone);
+    if (identity?.matchedBy === 'alias') {
+      identity = await canonicalizeWhatsAppIdentityProfile(env, channel.workspaceId, channel.channelId,
+        identity, phone, now);
+    }
+    if (!identity) {
+      const contactId = crypto.randomUUID();
+      try {
+        await env.DB.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
+          VALUES (?1,?2,?3,?3,?4)`).bind(contactId, displayName, now, channel.workspaceId).run();
+        const created = await ensureContactIdentity(env, channel.workspaceId, contactId, {
+          platform: 'whatsapp',
+          profileId: phone,
+          phoneNumber: phone,
+          displayName,
+          channelId: channel.channelId,
+          scopedProfileId: phone,
+          isPrimary: true
+        }, now);
+        identity = { identity_id: created.identityId, contact_id: contactId, contact_display_name: displayName };
+        changed += 1;
+        await broadcast(env, channel.workspaceId, { type: 'contact.created', contactId });
+      } catch (error) {
+        await env.DB.prepare(`DELETE FROM contacts WHERE workspace_id=?1 AND contact_id=?2
+          AND NOT EXISTS (SELECT 1 FROM conversations WHERE workspace_id=?1 AND contact_id=?2)`)
+          .bind(channel.workspaceId, contactId).run().catch(() => {});
+        identity = await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, phone);
+        if (!identity) throw error;
+      }
+    }
+
+    const currentName = String(identity.contact_display_name || '').trim();
+    const shouldRename = isWhatsAppPlaceholderContactName(currentName, phone)
+      || currentName === phone
+      || !currentName;
+    if (shouldRename && currentName !== displayName) {
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE contacts SET display_name=?3,updated_at=?4
+          WHERE workspace_id=?1 AND contact_id=?2`)
+          .bind(channel.workspaceId, identity.contact_id, displayName, now),
+        env.DB.prepare(`UPDATE contact_identities SET display_name=?3,updated_at=?4
+          WHERE workspace_id=?1 AND identity_id=?2`)
+          .bind(channel.workspaceId, identity.identity_id, displayName, now),
+        env.DB.prepare(`UPDATE channel_identities SET display_name=?3
+          WHERE workspace_id=?1 AND contact_id=?2`)
+          .bind(channel.workspaceId, identity.contact_id, displayName),
+        env.DB.prepare(`UPDATE conversations SET subject=?3,updated_at=?4
+          WHERE workspace_id=?1 AND contact_id=?2`)
+          .bind(channel.workspaceId, identity.contact_id, displayName, now)
+      ]);
+      changed += 1;
+      await broadcast(env, channel.workspaceId, { type: 'contact.updated', contactId: identity.contact_id });
+    }
+
+    try {
+      await ensureIdentityBinding(env, channel.workspaceId, identity.contact_id, identity.identity_id, {
+        platform: 'whatsapp',
+        profileId: phone,
+        phoneNumber: phone,
+        displayName: shouldRename ? displayName : (currentName || displayName),
+        metadata: {},
+        channelId: channel.channelId,
+        scopedProfileId: phone
+      }, now);
+    } catch {
+      // Binding may already exist for this scoped profile.
+    }
+  }
+  return changed;
+}
+
+async function ingestWhatsAppCoexistenceHistory(env, channel, historyChunks, rawPayload) {
+  if (!Array.isArray(historyChunks) || !historyChunks.length) return 0;
+  const current = publicCoexistenceSync(channel.config?.coexistenceSync) || {
+    status: 'running', progress: 0, imported: 0, startedAt: new Date().toISOString(),
+    updatedAt: '', completedAt: '', cancelledAt: '', error: '', historyRequestId: '', contactsRequestId: ''
+  };
+  if (current.status === 'cancelled') return 0;
+
+  let imported = Number(current.imported || 0);
+  let progress = Number(current.progress || 0);
+  let failedMessage = '';
+  for (const chunk of historyChunks) {
+    if (chunk.errors?.length) {
+      const declined = chunk.errors.find(item => Number(item.code) === 2593109);
+      failedMessage = declined
+        ? 'The business declined sharing WhatsApp chat history with Helixcer.'
+        : (chunk.errors[0].message || `History sync failed (code ${chunk.errors[0].code || 'unknown'}).`);
+      continue;
+    }
+    for (const thread of chunk.threads || []) {
+      for (const event of thread.messages || []) {
+        if (!event.providerMessageId || !event.channelProfileId) continue;
+        const stored = event.direction === 'outbound'
+          ? await storeWhatsAppBusinessAppEcho(env, channel, event, rawPayload)
+          : await storeInbound(env, channel, event, rawPayload);
+        if (stored) imported += 1;
+      }
+    }
+    if (Number.isFinite(chunk.progress)) progress = Math.max(progress, Math.min(100, Number(chunk.progress)));
+  }
+
+  const now = new Date().toISOString();
+  let status = current.status === 'running' ? 'running' : current.status;
+  if (failedMessage) status = 'failed';
+  else if (progress >= 100) status = 'completed';
+  const sync = {
+    ...current,
+    status,
+    progress: status === 'completed' ? 100 : progress,
+    imported,
+    updatedAt: now,
+    completedAt: status === 'completed' || status === 'failed' ? now : '',
+    error: failedMessage
+  };
+  await updateChannelRuntimeConfig(env, channel, { coexistenceSync: sync });
+  await broadcast(env, channel.workspaceId, { type: 'channel.updated', channelId: channel.channelId });
+  return imported - Number(current.imported || 0);
+}
+
+async function storeWhatsAppBusinessAppEcho(env, channel, event, rawPayload) {
+  if (!event.channelProfileId || !event.providerMessageId) return false;
+  const providerEventKey = String(event.providerMessageId);
+  const eventKey = `${channel.workspaceId}:${channel.channelId}:echo:${providerEventKey}`;
+  const dedupe = await env.DB.prepare(`INSERT OR IGNORE INTO webhook_events (event_key,channel_id,event_type,received_at,workspace_id)
+    VALUES (?1,?2,'echo',?3,?4)`).bind(eventKey, channel.channelId, new Date().toISOString(), channel.workspaceId).run();
+  if (!dedupe.meta?.changes) return false;
+  try {
+    // If Helixcer already sent this wamid, keep the original outbound row.
+    const existing = await env.DB.prepare(`SELECT message_id FROM messages
+      WHERE workspace_id=?1 AND channel_id=?2 AND provider_message_id=?3 LIMIT 1`)
+      .bind(channel.workspaceId, channel.channelId, providerEventKey).first();
+    if (existing) return false;
+
+    const now = new Date().toISOString();
+    const timestamp = normalizeTimestamp(event.timestamp, now);
+    const profileId = String(event.channelProfileId);
+    let identity = await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, profileId);
+    if (identity?.matchedBy === 'alias') {
+      identity = await canonicalizeWhatsAppIdentityProfile(env, channel.workspaceId, channel.channelId,
+        identity, profileId, now);
+    }
+    if (!identity) {
+      const candidates = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name
+          FROM contact_identities ci JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+          WHERE ci.workspace_id=?1 AND ci.platform='whatsapp' AND ci.profile_id=?2
+          ORDER BY ci.created_at,ci.identity_id`).bind(channel.workspaceId, profileId).all();
+      if ((candidates.results || []).length === 1) {
+        identity = candidates.results[0];
+        try {
+          await ensureIdentityBinding(env, channel.workspaceId, identity.contact_id, identity.identity_id, {
+            platform: 'whatsapp', profileId, scopedProfileId: profileId, username: '',
+            phoneNumber: /^\d{6,20}$/.test(profileId) ? profileId : '',
+            displayName: String(event.displayName || identity.contact_display_name || profileId).slice(0, 120),
+            metadata: {}, channelId: channel.channelId
+          }, now);
+        } catch (error) {
+          const winner = await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, profileId);
+          if (!winner) throw error;
+          identity = winner;
+        }
+      } else {
+        const contactId = crypto.randomUUID();
+        const name = String(event.displayName || profileId).slice(0, 120);
+        try {
+          await env.DB.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
+            VALUES (?1,?2,?3,?3,?4)`).bind(contactId, name, now, channel.workspaceId).run();
+          const created = await ensureContactIdentity(env, channel.workspaceId, contactId, {
+            platform: 'whatsapp', profileId, channelId: channel.channelId, scopedProfileId: profileId,
+            phoneNumber: /^\d{6,20}$/.test(profileId) ? profileId : '',
+            displayName: name, isPrimary: true
+          }, now);
+          identity = { identity_id: created.identityId, contact_id: contactId, contact_display_name: name };
+        } catch (error) {
+          await env.DB.prepare(`DELETE FROM contacts WHERE workspace_id=?1 AND contact_id=?2
+            AND NOT EXISTS (SELECT 1 FROM conversations WHERE workspace_id=?1 AND contact_id=?2)`)
+            .bind(channel.workspaceId, contactId).run().catch(() => {});
+          const winner = await resolveWhatsAppIdentity(env, channel.workspaceId, channel.channelId, profileId);
+          if (!winner) throw error;
+          identity = winner;
+        }
+      }
+    }
+
+    identity = await upgradeInboundContactDisplayName(env, channel.workspaceId, identity, profileId,
+      event.displayName, now);
+    const conversationId = await ensureIdentityConversation(env, channel.workspaceId, identity.contact_id,
+      identity.identity_id, channel.channelId, '');
+    const messageId = crypto.randomUUID();
+    const reply = await resolveInboundReply(env, channel.workspaceId, conversationId,
+      channel.channelId, event.reply);
+    const sender = whatsappBusinessAppSenderAttribution();
+    const storedPayload = {
+      source: 'whatsapp_business_app',
+      senderName: sender.name,
+      providerMessageId: String(event.providerMessageId || ''),
+      ...(event.attachment ? { attachment: event.attachment } : {}),
+      ...(reply ? { reply } : {})
+    };
+    const messageType = String(event.messageType || 'text').slice(0, 40);
+    const text = String(event.text || '').slice(0, MAX_TEXT_LENGTH);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO messages (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+        provider_message_id,status,timestamp,payload_json,workspace_id,sender_login,sender_name)
+        VALUES (?1,?2,?3,?4,?5,'outbound',?6,?7,?8,'sent',?9,?10,?11,?12,?13)`)
+        .bind(messageId, conversationId, identity.contact_id, channel.channelId, identity.identity_id,
+          messageType, text, String(event.providerMessageId || ''), timestamp, truncateJson(storedPayload),
+          channel.workspaceId, sender.login, sender.name),
+      env.DB.prepare(`UPDATE conversations SET channel_id=?3,identity_id=?4,last_message_at=?5,updated_at=?6
+        WHERE conversation_id=?1 AND workspace_id=?2`)
+        .bind(conversationId, channel.workspaceId, channel.channelId, identity.identity_id, timestamp, now)
+    ]);
+    await touchIdentityBinding(env, channel.workspaceId, identity.identity_id, channel.channelId,
+      'outbound', conversationId, timestamp);
+    const conversationItem = await getConversationItem(env, channel.workspaceId, conversationId);
+    return {
+      messageId,
+      conversationId,
+      senderName: sender.name,
+      preview: text,
+      messageType,
+      message: {
+        messageId, conversationId, channelId: channel.channelId,
+        contactIdentityId: identity.identity_id, identityId: identity.identity_id,
+        direction: 'outbound', messageType, text, status: 'sent', timestamp,
+        channelMessageId: String(event.providerMessageId || ''), error: '', senderName: sender.name,
+        connectorType: channel.connectorType, channelName: channel.name || '', channelProfileId: profileId,
+        attachment: messageAttachmentView(messageType, storedPayload, messageId),
+        reply: messageReplyView(storedPayload)
+      },
+      conversation: conversationItem
+    };
+  } catch (error) {
     await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(eventKey).run();
     throw error;
   }
@@ -8129,11 +13598,26 @@ async function getCampaignDetail(env, workspaceId, campaignId, principal, { pend
   return { item: serializeCampaign(row, counts), recipients: items };
 }
 
+function parseCampaignScheduledAt(value) {
+  if (value === undefined || value === null || value === '') return '';
+  const raw = String(value).trim();
+  if (!raw || raw.length > 64) throw httpError(400, 'Schedule time is invalid.');
+  const when = new Date(raw);
+  if (Number.isNaN(when.getTime())) throw httpError(400, 'Schedule time is invalid.');
+  const iso = when.toISOString();
+  const min = Date.now() + 30 * 1000;
+  if (when.getTime() < min) throw httpError(400, 'Schedule time must be at least 30 seconds from now.');
+  const max = Date.now() + 366 * 24 * 60 * 60 * 1000;
+  if (when.getTime() > max) throw httpError(400, 'Schedule time must be within one year.');
+  return iso;
+}
+
 function validateCampaignPayload(payload) {
   if (!isPlainObject(payload)) throw httpError(400, 'Campaign must be a JSON object.');
   rejectUnknownKeys(payload, new Set([
     'name', 'channelId', 'audienceSource', 'recipients', 'fieldMapping',
-    'messageType', 'template', 'variableMappings', 'text', 'textVariables', 'previewText', 'mediaPreview', 'uploading'
+    'messageType', 'template', 'variableMappings', 'text', 'textVariables', 'previewText', 'mediaPreview',
+    'uploading', 'scheduledAt'
   ]), 'campaign');
   const name = cleanRequired(payload.name, 'Campaign name', 120);
   const channelId = cleanId(payload.channelId, 'Channel ID');
@@ -8175,6 +13659,7 @@ function validateCampaignPayload(payload) {
     ? ''
     : cleanOptionalText(payload.previewText, 'Preview text', MAX_TEMPLATE_PREVIEW_LENGTH);
   const mediaPreview = payload.mediaPreview === undefined ? null : validateTemplateMediaPreview(payload.mediaPreview);
+  const scheduledAt = parseCampaignScheduledAt(payload.scheduledAt);
   return {
     uploading: payload.uploading === true,
     name,
@@ -8188,7 +13673,8 @@ function validateCampaignPayload(payload) {
     template,
     text,
     previewText,
-    mediaPreview
+    mediaPreview,
+    scheduledAt
   };
 }
 
@@ -8251,14 +13737,17 @@ async function createCampaign(env, workspaceId, payload, principal) {
   const now = new Date().toISOString();
   const campaignId = crypto.randomUUID();
   const recipientRows = await prepareCampaignRecipientRows(env, workspaceId, input);
+  const scheduledAt = input.scheduledAt || '';
+  const campaignStatus = scheduledAt ? 'scheduled' : 'queued';
+  const jobState = input.uploading ? 'uploading' : (scheduledAt ? 'scheduled' : 'active');
 
   const counts = campaignCountsFromRows(recipientRows.map(() => ({ status: 'pending' })));
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO campaigns
         (campaign_id,workspace_id,name,channel_id,audience_source,message_type,template_name,template_language,
          message_body,variable_mapping_json,field_mapping_json,status,total_count,pending_count,sent_count,
-         delivered_count,read_count,failed_count,created_by,created_at,updated_at,completed_at)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,0,0,0,0,?14,?15,?15,'')`)
+         delivered_count,read_count,failed_count,created_by,created_at,updated_at,completed_at,scheduled_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?16,?12,?13,0,0,0,0,?14,?15,?15,'',?17)`)
       .bind(
         campaignId, workspaceId, input.name, channel.channelId, input.audienceSource, input.messageType,
         input.template?.name || '', input.template?.language?.code || '', input.text || '',
@@ -8270,10 +13759,11 @@ async function createCampaign(env, workspaceId, payload, principal) {
         }),
         JSON.stringify(input.fieldMapping || {}),
         counts.totalCount, counts.pendingCount,
-        principal?.user?.email || principal?.user?.displayName || '', now
+        principal?.user?.email || principal?.user?.displayName || '', now,
+        campaignStatus, scheduledAt
       ),
     env.DB.prepare("INSERT INTO campaign_jobs (campaign_id,workspace_id,principal_json,state,lease_until,created_at) VALUES (?1,?2,?3,?5,'',?4)")
-      .bind(campaignId, workspaceId, JSON.stringify({ user: { userId: principal?.user?.userId, email: principal?.user?.email, displayName: principal?.user?.displayName }, membership: principal?.membership, workspace: principal?.workspace, permissions: principal?.permissions, authType: principal?.authType }), now, input.uploading ? 'uploading' : 'active'),
+      .bind(campaignId, workspaceId, JSON.stringify({ user: { userId: principal?.user?.userId, email: principal?.user?.email, displayName: principal?.user?.displayName }, membership: principal?.membership, workspace: principal?.workspace, permissions: principal?.permissions, authType: principal?.authType }), now, jobState),
     ...recipientRows.map((recipient) => env.DB.prepare(`INSERT INTO campaign_recipients
         (recipient_id,campaign_id,workspace_id,contact_id,conversation_id,message_id,display_name,profile_id,
          row_json,status,error,created_at,updated_at)
@@ -8284,10 +13774,11 @@ async function createCampaign(env, workspaceId, payload, principal) {
       ))
   ]);
   await audit(env, principal, 'create', 'campaign', campaignId, {
-    channelId: channel.channelId, totalCount: counts.totalCount, messageType: input.messageType
+    channelId: channel.channelId, totalCount: counts.totalCount, messageType: input.messageType,
+    scheduledAt: scheduledAt || undefined
   });
   const item = (await getCampaignDetail(env, workspaceId, campaignId, principal)).item;
-  return { ok: true, campaignId, item, uploading: input.uploading };
+  return { ok: true, campaignId, item, uploading: input.uploading, scheduled: Boolean(scheduledAt) };
 }
 
 function mapUploadRecipient(row, fieldMapping, index) {
@@ -8369,14 +13860,35 @@ async function wakeCampaignRunner(env, campaignId) {
   if (!response.ok) throw new Error('Campaign runner could not be scheduled.');
 }
 
+async function promoteDueScheduledCampaigns(env) {
+  const now = new Date().toISOString();
+  const due = await env.DB.prepare(`SELECT workspace_id,campaign_id FROM campaigns
+    WHERE status='scheduled' AND scheduled_at<>'' AND scheduled_at<=?1
+    ORDER BY scheduled_at ASC LIMIT 50`).bind(now).all();
+  const promoted = [];
+  for (const row of due.results || []) {
+    const changed = await env.DB.prepare(`UPDATE campaigns SET status='queued',updated_at=?3
+      WHERE workspace_id=?1 AND campaign_id=?2 AND status='scheduled' AND scheduled_at<>'' AND scheduled_at<=?3`)
+      .bind(row.workspace_id, row.campaign_id, now).run();
+    if (!changed.meta?.changes) continue;
+    await env.DB.prepare(`UPDATE campaign_jobs SET state='active'
+      WHERE workspace_id=?1 AND campaign_id=?2 AND state IN ('scheduled','done')`)
+      .bind(row.workspace_id, row.campaign_id).run();
+    promoted.push(row.campaign_id);
+  }
+  return promoted;
+}
+
 async function wakeCampaignRunners(env) {
+  const promoted = await promoteDueScheduledCampaigns(env);
   const jobs = await env.DB.prepare(`SELECT j.campaign_id FROM campaign_jobs j JOIN campaigns c
     ON c.workspace_id=j.workspace_id AND c.campaign_id=j.campaign_id
     WHERE j.state IN ('active','done') AND c.status IN ('queued','sending')
       AND (j.state='active' OR EXISTS (SELECT 1 FROM outbox o JOIN campaign_recipients r ON r.message_id=o.message_id
         WHERE r.campaign_id=j.campaign_id AND r.workspace_id=j.workspace_id AND o.status IN ('pending','processing')))
     ORDER BY j.created_at LIMIT 50`).all();
-  await runCampaignConcurrent(jobs.results || [], 3, (job) => wakeCampaignRunner(env, job.campaign_id));
+  const campaignIds = [...new Set([...(promoted || []), ...((jobs.results || []).map((job) => job.campaign_id))])];
+  await runCampaignConcurrent(campaignIds.map((campaignId) => ({ campaign_id: campaignId })), 3, (job) => wakeCampaignRunner(env, job.campaign_id));
 }
 
 async function runCampaignAlarm(env, campaignId) {
@@ -8427,7 +13939,7 @@ async function appendCampaignRecipients(env, workspaceId, campaignId, payload, p
     return {ok:true,campaignId,item:serializeCampaign(campaign),uploading:payload.finalize !== true};
   }
   const job = await env.DB.prepare('SELECT state FROM campaign_jobs WHERE workspace_id=?1 AND campaign_id=?2').bind(workspaceId,campaignId).first();
-  if (job?.state !== 'uploading' || campaign.status !== 'queued') throw httpError(409,'This campaign is no longer accepting recipients.');
+  if (job?.state !== 'uploading' || !['queued','scheduled'].includes(campaign.status)) throw httpError(409,'This campaign is no longer accepting recipients.');
   if (!Array.isArray(payload.recipients)) throw httpError(400,'Recipients must be an array.');
   const rows = await prepareCampaignRecipientRows(env,workspaceId,{audienceSource:campaign.audience_source,fieldMapping:safeJsonParse(campaign.field_mapping_json,{}),recipients:payload.recipients});
   const now = new Date().toISOString();
@@ -8443,11 +13955,16 @@ async function appendCampaignRecipients(env, workspaceId, campaignId, payload, p
   }
   statements.push(env.DB.prepare(`UPDATE campaigns SET total_count=(SELECT COUNT(*) FROM campaign_recipients WHERE campaign_id=?2 AND workspace_id=?1),
     pending_count=(SELECT COUNT(*) FROM campaign_recipients WHERE campaign_id=?2 AND workspace_id=?1 AND status='pending'),updated_at=?3
-    WHERE workspace_id=?1 AND campaign_id=?2 AND status='queued'`).bind(workspaceId,campaignId,now));
-  if (payload.finalize === true) statements.push(env.DB.prepare(`UPDATE campaign_jobs SET state='active' WHERE workspace_id=?1 AND campaign_id=?2 AND state='uploading'
-    AND EXISTS (SELECT 1 FROM campaigns WHERE campaign_id=?2 AND workspace_id=?1 AND status='queued')`).bind(workspaceId,campaignId));
+    WHERE workspace_id=?1 AND campaign_id=?2 AND status IN ('queued','scheduled')`).bind(workspaceId,campaignId,now));
+  if (payload.finalize === true) {
+    const nextJobState = campaign.status === 'scheduled' ? 'scheduled' : 'active';
+    statements.push(env.DB.prepare(`UPDATE campaign_jobs SET state=?4 WHERE workspace_id=?1 AND campaign_id=?2 AND state='uploading'
+      AND EXISTS (SELECT 1 FROM campaigns WHERE campaign_id=?2 AND workspace_id=?1 AND status IN ('queued','scheduled'))`)
+      .bind(workspaceId, campaignId, now, nextJobState));
+  }
   await env.DB.batch(statements);
-  return {ok:true,campaignId,uploading:payload.finalize !== true,item:serializeCampaign(await env.DB.prepare('SELECT * FROM campaigns WHERE workspace_id=?1 AND campaign_id=?2').bind(workspaceId,campaignId).first())};
+  const item = serializeCampaign(await env.DB.prepare('SELECT * FROM campaigns WHERE workspace_id=?1 AND campaign_id=?2').bind(workspaceId,campaignId).first());
+  return {ok:true,campaignId,uploading:payload.finalize !== true,item,scheduled:item.status === 'scheduled'};
 }
 
 async function runCampaignQueue(env) {
@@ -8486,7 +14003,7 @@ async function runCampaignQueue(env) {
 async function processCampaign(env, workspaceId, campaignId, principal, batchSize = 10) {
   const detail = await getCampaignDetail(env, workspaceId, campaignId, principal, {pendingLimit:batchSize});
   const campaign = detail.item;
-  if (['paused', 'cancelled'].includes(campaign.status)) return campaign;
+  if (['paused', 'cancelled', 'scheduled'].includes(campaign.status)) return campaign;
   const now = new Date().toISOString();
   await env.DB.prepare(`UPDATE campaigns SET status='sending',updated_at=?3
     WHERE workspace_id=?1 AND campaign_id=?2 AND status IN ('queued','sending')`).bind(workspaceId, campaignId, now).run();
@@ -8503,6 +14020,20 @@ async function processCampaign(env, workspaceId, campaignId, principal, batchSiz
   const textVariables = Array.isArray(mappingPayload.textVariables) ? mappingPayload.textVariables : [];
   const previewTextBase = String(mappingPayload.previewText || '');
   const mediaPreview = mappingPayload.mediaPreview || null;
+  let workspaceName = '';
+  try {
+    const workspaceRow = await env.DB.prepare('SELECT name FROM workspaces WHERE workspace_id=?1 LIMIT 1')
+      .bind(workspaceId).first();
+    workspaceName = String(workspaceRow?.name || '').trim();
+  } catch { /* ignore missing workspace name */ }
+  const sharedVariableContext = {
+    channel: { name: channel.name || channel.displayName || '', channelName: channel.name || '' },
+    workspace: { name: workspaceName, displayName: workspaceName },
+    agent: {
+      displayName: principal?.user?.displayName || principal?.user?.name || '',
+      email: principal?.user?.email || ''
+    }
+  };
 
   const pending = detail.recipients.filter(item => !item.messageId && item.status === 'pending').slice(0, batchSize);
   await runCampaignConcurrent(pending, 3, async (recipient) => {
@@ -8519,7 +14050,8 @@ async function processCampaign(env, workspaceId, campaignId, principal, batchSiz
       const context = {
         contact: prepared.contact,
         row: recipient.row || {},
-        profileId: prepared.profileId
+        profileId: prepared.profileId,
+        ...sharedVariableContext
       };
       let sendResult;
       if (campaign.messageType === 'template') {
@@ -8609,27 +14141,49 @@ async function prepareCampaignRecipientTarget(env, workspaceId, channel, platfor
   }
 
   const mapped = recipient.row?.__mapped || mapUploadRecipient(recipient.row || {}, campaign.fieldMapping, 0);
-  const profileId = normalizeIdentityProfileValue(platform, mapped.profileId || recipient.profileId, 'Messaging ID');
+  let profileId = normalizeIdentityProfileValue(platform, mapped.profileId || recipient.profileId, 'Messaging ID');
+  if (platform === 'whatsapp') {
+    try {
+      profileId = expandWhatsAppRecipientForBusiness(profileId, channel.config?.verifiedPhoneNumber || '');
+    } catch {
+      // keep normalized profileId when business phone is unavailable/invalid
+    }
+  }
   const displayName = String(mapped.displayName || recipient.displayName || profileId).slice(0, 120);
   const company = String(mapped.company || '').slice(0, 160);
   const tags = Array.isArray(mapped.tags) ? mapped.tags : [];
 
-  let identity = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,ci.display_name,c.display_name AS contact_name,
-      c.company,c.tags_json
-    FROM contact_identities ci
-    JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
-    WHERE ci.workspace_id=?1 AND ci.platform=?2 AND ci.profile_id=?3
-    ORDER BY ci.created_at,ci.identity_id LIMIT 1`).bind(workspaceId, platform, profileId).first();
+  let identity = platform === 'whatsapp'
+    ? await resolveWhatsAppIdentity(env, workspaceId, channel.channelId, profileId)
+    : await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,ci.display_name,c.display_name AS contact_name,
+        c.company,c.tags_json
+      FROM contact_identities ci
+      JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+      WHERE ci.workspace_id=?1 AND ci.platform=?2 AND ci.profile_id=?3
+      ORDER BY ci.created_at,ci.identity_id LIMIT 1`).bind(workspaceId, platform, profileId).first();
+  if (platform === 'whatsapp' && identity?.matchedBy === 'alias') {
+    identity = await canonicalizeWhatsAppIdentityProfile(env, workspaceId, channel.channelId,
+      identity, profileId, now);
+  }
 
   let contactId;
   let identityId;
   if (identity) {
     contactId = identity.contact_id;
     identityId = identity.identity_id;
+    const activeRoute = await env.DB.prepare(`SELECT scoped_profile_id FROM channel_identity_bindings
+      WHERE workspace_id=?1 AND identity_id=?2 AND channel_id=?3 AND active=1 LIMIT 1`)
+      .bind(workspaceId, identityId, channel.channelId).first();
+    const routeProfileId = platform === 'whatsapp'
+      && activeRoute?.scoped_profile_id
+      && whatsappProfileIdsEquivalent(activeRoute.scoped_profile_id, profileId)
+      ? String(activeRoute.scoped_profile_id)
+      : profileId;
     await ensureIdentityBinding(env, workspaceId, contactId, identityId, {
-      platform, profileId, channelId: channel.channelId, scopedProfileId: profileId,
+      platform, profileId: routeProfileId, channelId: channel.channelId, scopedProfileId: routeProfileId,
       displayName, metadata: {}
     }, now);
+    profileId = routeProfileId;
   } else {
     contactId = crypto.randomUUID();
     await env.DB.prepare(`INSERT INTO contacts
@@ -9070,6 +14624,9 @@ async function importInteraktConversation(env, workspaceId, channel, conversatio
 
 export function normalizeWhatsApp(payload) {
   const messages = [];
+  const echoes = [];
+  const historyChunks = [];
+  const contactSyncs = [];
   const statuses = [];
   const phoneNumberIds = new Set();
   for (const entry of payload?.entry || []) {
@@ -9077,18 +14634,112 @@ export function normalizeWhatsApp(payload) {
       const value = change?.value || {};
       if (value.metadata?.phone_number_id) phoneNumberIds.add(String(value.metadata.phone_number_id));
       const contacts = value.contacts || [];
+      const businessPhone = String(value.metadata?.display_phone_number || '').replace(/\D+/g, '');
+      for (const sync of value.state_sync || []) {
+        if (String(sync?.type || '').toLowerCase() !== 'contact') continue;
+        const contact = sync?.contact || {};
+        const phoneNumber = String(contact.phone_number || '').replace(/\D/g, '');
+        contactSyncs.push({
+          action: String(sync?.action || '').toLowerCase() === 'remove' ? 'remove' : 'add',
+          phoneNumber,
+          fullName: String(contact.full_name || '').trim(),
+          firstName: String(contact.first_name || '').trim(),
+          username: String(contact.username || '').trim(),
+          userId: String(contact.user_id || '').trim(),
+          timestamp: sync?.metadata?.timestamp
+            ? new Date(Number(sync.metadata.timestamp) * 1000).toISOString()
+            : ''
+        });
+      }
       for (const message of value.messages || []) {
         const contact = contacts.find(item => String(item.wa_id) === String(message.from)) || {};
         const text = whatsappInboundText(message);
         const attachment = whatsappInboundAttachment(message);
         const reply = whatsappInboundReply(message);
+        const referral = whatsappInboundReferral(message);
         messages.push({
           channelProfileId: String(message.from || ''), displayName: contact.profile?.name || String(message.from || ''),
           text, providerMessageId: String(message.id || ''),
           timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : '',
           messageType: attachment?.type || String(message.type || 'text'),
           ...(attachment ? { attachment } : {}),
+          ...(reply ? { reply } : {}),
+          ...(referral ? { referral } : {})
+        });
+      }
+      // Coexistence: WhatsApp Business app → customer messages arrive as smb_message_echoes.
+      for (const echo of value.message_echoes || []) {
+        const echoType = String(echo?.type || '').toLowerCase();
+        if (echoType === 'edit' || echoType === 'revoke') continue;
+        const customerId = String(echo?.to || '').trim();
+        const contact = contacts.find(item => String(item.wa_id) === customerId)
+          || contacts.find(item => String(item.user_id || '') === String(echo?.to_user_id || ''))
+          || {};
+        const text = whatsappInboundText(echo);
+        const attachment = whatsappInboundAttachment(echo);
+        const reply = whatsappInboundReply(echo);
+        echoes.push({
+          channelProfileId: customerId,
+          displayName: contact.profile?.name || contact.profile?.username || customerId,
+          text,
+          providerMessageId: String(echo.id || ''),
+          timestamp: echo.timestamp ? new Date(Number(echo.timestamp) * 1000).toISOString() : '',
+          messageType: attachment?.type || String(echo.type || 'text'),
+          ...(attachment ? { attachment } : {}),
           ...(reply ? { reply } : {})
+        });
+      }
+      for (const chunk of value.history || []) {
+        const errors = Array.isArray(chunk?.errors) ? chunk.errors : [];
+        const meta = chunk?.metadata || {};
+        const threads = [];
+        for (const thread of chunk?.threads || []) {
+          const customerId = String(thread?.id || thread?.context?.wa_id || '').trim();
+          const displayName = String(thread?.context?.username || customerId || '').trim();
+          const threadMessages = [];
+          for (const message of thread?.messages || []) {
+            const messageType = String(message?.type || '').toLowerCase();
+            if (messageType === 'edit' || messageType === 'revoke') continue;
+            const from = String(message?.from || '').replace(/\D+/g, '');
+            const to = String(message?.to || '').replace(/\D+/g, '');
+            const customerDigits = customerId.replace(/\D+/g, '');
+            const outbound = Boolean(to)
+              || (businessPhone && from && from === businessPhone)
+              || (customerDigits && from && from !== customerDigits);
+            if (!customerId && !outbound) continue;
+            const attachment = messageType === 'media_placeholder' ? null : whatsappInboundAttachment(message);
+            const text = messageType === 'media_placeholder'
+              ? '[WhatsApp media from chat history]'
+              : whatsappInboundText(message);
+            const reply = whatsappInboundReply(message);
+            const referral = whatsappInboundReferral(message);
+            threadMessages.push({
+              direction: outbound ? 'outbound' : 'inbound',
+              channelProfileId: customerId,
+              displayName: displayName || customerId,
+              text,
+              providerMessageId: String(message.id || ''),
+              timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : '',
+              messageType: attachment?.type || (messageType === 'media_placeholder' ? 'document' : String(message.type || 'text')),
+              historyStatus: String(message?.history_context?.status || '').toLowerCase(),
+              ...(attachment ? { attachment } : {}),
+              ...(reply ? { reply } : {}),
+              ...(referral ? { referral } : {})
+            });
+          }
+          if (customerId && threadMessages.length) {
+            threads.push({ customerId, displayName, messages: threadMessages });
+          }
+        }
+        historyChunks.push({
+          phase: Number(meta.phase),
+          chunkOrder: Number(meta.chunk_order),
+          progress: Number(meta.progress),
+          errors: errors.map(item => ({
+            code: Number(item?.code || 0),
+            message: String(item?.message || item?.title || '').slice(0, 240)
+          })).filter(item => item.code || item.message),
+          threads
         });
       }
       for (const status of value.statuses || []) {
@@ -9103,6 +14754,9 @@ export function normalizeWhatsApp(payload) {
   }
   return {
     messages: messages.filter(item => item.channelProfileId),
+    echoes: echoes.filter(item => item.channelProfileId && item.providerMessageId),
+    historyChunks,
+    contactSyncs: contactSyncs.filter(item => item.phoneNumber || item.userId || item.action === 'remove'),
     statuses: statuses.filter(item => item.providerMessageId || item.internalMessageId),
     phoneNumberIds: [...phoneNumberIds]
   };
@@ -9162,6 +14816,26 @@ function whatsappInboundReply(message) {
   return channelMessageId ? { channelMessageId } : null;
 }
 
+function whatsappInboundReferral(message) {
+  const referral = isPlainObject(message?.referral) ? message.referral : null;
+  if (!referral) return null;
+  const value = {
+    sourceType: String(referral.source_type || '').toLocaleLowerCase() === 'post' ? 'post' : 'ad',
+    sourceId: providerText(referral.source_id, 120),
+    sourceUrl: providerText(referral.source_url, 2048),
+    headline: providerText(referral.headline, 240),
+    body: providerMultilineText(referral.body, 1000),
+    mediaType: String(referral.media_type || '').toLocaleLowerCase() === 'video' ? 'video' : 'image',
+    imageUrl: providerText(referral.image_url, 2048),
+    videoUrl: providerText(referral.video_url, 2048),
+    thumbnailUrl: providerText(referral.thumbnail_url, 2048),
+    ctwaClid: providerText(referral.ctwa_clid, 512),
+    welcomeMessage: providerText(isPlainObject(referral.welcome_message) ? referral.welcome_message.text : '', 1000)
+  };
+  return [value.headline, value.body, value.sourceId, value.imageUrl, value.videoUrl, value.thumbnailUrl]
+    .some(Boolean) ? value : null;
+}
+
 export {
   INTERAKT_SOURCE,
   CONTACT_TARGET_FIELDS,
@@ -9189,6 +14863,154 @@ export function normalizeWhatsAppRecipient(value) {
     throw error;
   }
   return digits;
+}
+
+export function whatsappPhoneDigits(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+/** True when two WhatsApp profile ids are the same number with/without a 1–3 digit country code. */
+export function whatsappProfileIdsEquivalent(left, right) {
+  const a = whatsappPhoneDigits(left);
+  const b = whatsappPhoneDigits(right);
+  if (!a || !b || !/^[1-9]\d{7,14}$/.test(a) || !/^[1-9]\d{7,14}$/.test(b)) return false;
+  if (a === b) return true;
+  const [longer, shorter] = a.length >= b.length ? [a, b] : [b, a];
+  if (shorter.length < 8) return false;
+  const ccLen = longer.length - shorter.length;
+  return ccLen >= 1 && ccLen <= 3 && longer.endsWith(shorter);
+}
+
+/**
+ * Prefer the contact that already has campaign/outbound history when Excel used a
+ * local number and WhatsApp webhooks later arrive with the country-coded wa_id.
+ */
+function preferWhatsAppIdentityMatch(matches = []) {
+  if (!matches.length) return null;
+  if (matches.length === 1) return matches[0];
+  const score = (row) => (Number(row.campaign_count || 0) > 0 ? 1000 : 0)
+    + (Number(row.outbound_count || 0) > 0 ? 100 : 0)
+    + (row.matched_exact ? 10 : 0);
+  return [...matches].sort((left, right) => {
+    const diff = score(right) - score(left);
+    if (diff) return diff;
+    return String(left.contact_created_at || '').localeCompare(String(right.contact_created_at || ''))
+      || String(left.identity_id || '').localeCompare(String(right.identity_id || ''));
+  })[0];
+}
+
+async function listWhatsAppBindingMatches(env, workspaceId, channelId, profileId) {
+  const digits = whatsappPhoneDigits(profileId);
+  if (!digits) return [];
+  const suffix = digits.length >= 10 ? digits.slice(-10) : digits.slice(-Math.min(8, digits.length));
+  const rows = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name,
+      b.scoped_profile_id,ci.profile_id,b.binding_id,c.created_at AS contact_created_at,
+      (SELECT COUNT(*) FROM messages m
+        WHERE m.workspace_id=ci.workspace_id AND m.contact_id=ci.contact_id AND m.direction='outbound') AS outbound_count,
+      (SELECT COUNT(*) FROM campaign_recipients r
+        WHERE r.workspace_id=ci.workspace_id AND r.contact_id=ci.contact_id) AS campaign_count
+    FROM channel_identity_bindings b
+    JOIN contact_identities ci ON ci.identity_id=b.identity_id AND ci.workspace_id=b.workspace_id
+    JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+    WHERE b.workspace_id=?1 AND b.channel_id=?2 AND b.active=1
+      AND (b.scoped_profile_id=?3 OR b.scoped_profile_id LIKE ?4)
+    ORDER BY c.created_at,ci.identity_id LIMIT 40`)
+    .bind(workspaceId, channelId, digits, `%${suffix}`).all();
+  return (rows.results || [])
+    .filter((row) => String(row.scoped_profile_id || '') === digits
+      || whatsappProfileIdsEquivalent(row.scoped_profile_id || row.profile_id, digits))
+    .map((row) => ({
+      ...row,
+      matched_exact: String(row.scoped_profile_id || '') === digits
+    }));
+}
+
+async function listWhatsAppIdentityMatches(env, workspaceId, profileId) {
+  const digits = whatsappPhoneDigits(profileId);
+  if (!digits) return [];
+  const suffix = digits.length >= 10 ? digits.slice(-10) : digits.slice(-Math.min(8, digits.length));
+  const rows = await env.DB.prepare(`SELECT ci.identity_id,ci.contact_id,c.display_name AS contact_display_name,
+      ci.profile_id,c.created_at AS contact_created_at,
+      (SELECT COUNT(*) FROM messages m
+        WHERE m.workspace_id=ci.workspace_id AND m.contact_id=ci.contact_id AND m.direction='outbound') AS outbound_count,
+      (SELECT COUNT(*) FROM campaign_recipients r
+        WHERE r.workspace_id=ci.workspace_id AND r.contact_id=ci.contact_id) AS campaign_count
+    FROM contact_identities ci
+    JOIN contacts c ON c.contact_id=ci.contact_id AND c.workspace_id=ci.workspace_id
+    WHERE ci.workspace_id=?1 AND ci.platform='whatsapp'
+      AND (ci.profile_id=?2 OR ci.profile_id LIKE ?3)
+    ORDER BY c.created_at,ci.identity_id LIMIT 40`)
+    .bind(workspaceId, digits, `%${suffix}`).all();
+  return (rows.results || [])
+    .filter((row) => String(row.profile_id || '') === digits
+      || whatsappProfileIdsEquivalent(row.profile_id, digits))
+    .map((row) => ({
+      ...row,
+      scoped_profile_id: row.profile_id,
+      matched_exact: String(row.profile_id || '') === digits
+    }));
+}
+
+async function resolveWhatsAppIdentity(env, workspaceId, channelId, profileId) {
+  const bindingMatch = preferWhatsAppIdentityMatch(
+    await listWhatsAppBindingMatches(env, workspaceId, channelId, profileId));
+  if (bindingMatch) {
+    return { ...bindingMatch, matchedBy: bindingMatch.matched_exact ? 'exact' : 'alias' };
+  }
+  const identityMatch = preferWhatsAppIdentityMatch(
+    await listWhatsAppIdentityMatches(env, workspaceId, profileId));
+  if (!identityMatch) return null;
+  return { ...identityMatch, matchedBy: identityMatch.matched_exact ? 'exact' : 'alias' };
+}
+
+async function canonicalizeWhatsAppIdentityProfile(env, workspaceId, channelId, identity, canonicalProfileId, now) {
+  if (!identity?.identity_id || !identity?.contact_id) return identity;
+  const canonical = whatsappPhoneDigits(canonicalProfileId);
+  const current = whatsappPhoneDigits(identity.scoped_profile_id || identity.profile_id || '');
+  if (!canonical || !current || canonical === current) return identity;
+  if (!whatsappProfileIdsEquivalent(current, canonical)) return identity;
+  // Keep the longer (country-coded) form WhatsApp returns on webhooks.
+  if (canonical.length < current.length) return identity;
+  const conflict = await env.DB.prepare(`SELECT binding_id,identity_id FROM channel_identity_bindings
+    WHERE workspace_id=?1 AND channel_id=?2 AND scoped_profile_id=?3 AND active=1 LIMIT 1`)
+    .bind(workspaceId, channelId, canonical).first();
+  if (conflict && conflict.identity_id !== identity.identity_id) return identity;
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE channel_identity_bindings SET scoped_profile_id=?4,updated_at=?5
+        WHERE workspace_id=?1 AND channel_id=?2 AND identity_id=?3 AND active=1`)
+        .bind(workspaceId, channelId, identity.identity_id, canonical, now),
+      env.DB.prepare(`UPDATE contact_identities SET profile_id=?3,phone_number=?3,updated_at=?4
+        WHERE workspace_id=?1 AND identity_id=?2`)
+        .bind(workspaceId, identity.identity_id, canonical, now),
+      env.DB.prepare(`UPDATE contact_platform_ids SET profile_id=?4,updated_at=?5
+        WHERE workspace_id=?1 AND contact_id=?2 AND platform='whatsapp' AND identity_id=?3`)
+        .bind(workspaceId, identity.contact_id, identity.identity_id, canonical, now)
+    ]);
+  } catch {
+    return identity;
+  }
+  return { ...identity, scoped_profile_id: canonical, profile_id: canonical };
+}
+
+/** When Excel omits the country code, store the form Meta will deliver (business CC + national). */
+export function expandWhatsAppRecipientForBusiness(recipient, businessPhone) {
+  const digits = normalizeWhatsAppRecipient(recipient);
+  const business = whatsappPhoneDigits(businessPhone);
+  if (!business) return digits;
+  let countryCode = '';
+  for (const len of [1, 2, 3]) {
+    const rest = business.length - len;
+    if (rest >= 8 && rest <= 10 && /^[1-9]\d*$/.test(business.slice(0, len))) {
+      countryCode = business.slice(0, len);
+      break;
+    }
+  }
+  if (!countryCode) return digits;
+  if (digits.startsWith(countryCode) && digits.length > countryCode.length) return digits;
+  if (digits.length !== business.length - countryCode.length) return digits;
+  const expanded = `${countryCode}${digits}`;
+  return /^[1-9]\d{7,14}$/.test(expanded) ? expanded : digits;
 }
 
 export function isRetryableWhatsAppStatus(status) {
@@ -9370,7 +15192,8 @@ export async function fetchInstagramProfileName(channel, credentials, igsid, fet
   const token = String(credentials?.accessToken || '');
   if (!profileId || !token) return '';
   const version = metaApiVersion(channel?.config?.apiVersion);
-  const endpoint = new URL(`https://graph.instagram.com/${encodeURIComponent(version)}/${encodeURIComponent(profileId)}`);
+  const graphHost = instagramGraphApiHost(channel);
+  const endpoint = new URL(`${graphHost}/${encodeURIComponent(version)}/${encodeURIComponent(profileId)}`);
   endpoint.searchParams.set('fields', 'name,username');
   const response = await fetchImpl(endpoint, {
     headers: { Authorization: `Bearer ${token}` }
@@ -9526,6 +15349,19 @@ export function facebookMessengerProfileNameFromGraph(data) {
   return composed.slice(0, 120);
 }
 
+export function facebookMessengerNameFromMessageGraph(data) {
+  if (!data?.from || typeof data.from !== 'object') return '';
+  return facebookMessengerProfileNameFromGraph(data.from);
+}
+
+function facebookMessengerGraphMessageId(value) {
+  const mid = String(value || '').trim();
+  if (!mid || mid.length > 256) return '';
+  // Synthetic normalize fallbacks look like "pageId:timestamp:psid".
+  if (mid.includes(':') && !/^m[_./]/i.test(mid)) return '';
+  return mid;
+}
+
 export async function fetchFacebookMessengerProfileName(channel, credentials, psid, fetchImpl = fetch) {
   const profileId = String(psid || '').trim();
   const token = String(credentials?.accessToken || '');
@@ -9533,12 +15369,52 @@ export async function fetchFacebookMessengerProfileName(channel, credentials, ps
   const version = metaApiVersion(channel?.config?.apiVersion);
   const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(profileId)}`);
   endpoint.searchParams.set('fields', 'name,first_name,last_name');
-  const response = await fetchImpl(endpoint, {
-    headers: { Authorization: `Bearer ${token}` }
-  });
+  // Page tokens are conventionally passed as access_token (Meta User Profile API docs).
+  endpoint.searchParams.set('access_token', token);
+  const response = await fetchImpl(endpoint);
   const data = safeJsonParse(await response.text(), {});
-  if (!response.ok) return '';
+  if (!response.ok) {
+    console.warn('facebook_messenger_profile_lookup_failed', {
+      psid: profileId,
+      status: response.status,
+      code: data?.error?.code || null,
+      message: String(data?.error?.message || '').slice(0, 240)
+    });
+    return '';
+  }
   return facebookMessengerProfileNameFromGraph(data);
+}
+
+export async function fetchFacebookMessengerNameFromMessage(channel, credentials, messageId, fetchImpl = fetch) {
+  const mid = facebookMessengerGraphMessageId(messageId);
+  const token = String(credentials?.accessToken || '');
+  if (!mid || !token) return '';
+  const version = metaApiVersion(channel?.config?.apiVersion);
+  const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(mid)}`);
+  endpoint.searchParams.set('fields', 'from');
+  endpoint.searchParams.set('access_token', token);
+  const response = await fetchImpl(endpoint);
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok) {
+    console.warn('facebook_messenger_message_from_lookup_failed', {
+      mid,
+      status: response.status,
+      code: data?.error?.code || null,
+      message: String(data?.error?.message || '').slice(0, 240)
+    });
+    return '';
+  }
+  return facebookMessengerNameFromMessageGraph(data);
+}
+
+async function resolveFacebookMessengerDisplayName(channel, credentials, psid, messageId = '', fetchImpl = fetch) {
+  const profileId = String(psid || '').trim();
+  if (!profileId) return '';
+  const fromProfile = await fetchFacebookMessengerProfileName(channel, credentials, profileId, fetchImpl).catch(() => '');
+  if (fromProfile) return fromProfile;
+  // User Profile API often needs Advanced Access for Business Asset User Profile Access.
+  // Message `from` still returns the sender name with a Page token when profile reads fail.
+  return fetchFacebookMessengerNameFromMessage(channel, credentials, messageId, fetchImpl).catch(() => '');
 }
 
 async function enrichFacebookMessengerDisplayNames(env, channel, credentials, messages, fetchImpl = fetch) {
@@ -9549,9 +15425,11 @@ async function enrichFacebookMessengerDisplayNames(env, channel, credentials, me
     if (!psid) continue;
     const current = String(event.displayName || '').trim();
     if (current && current !== psid) continue;
-    if (!cache.has(psid)) {
-      const name = await fetchFacebookMessengerProfileName(channel, credentials, psid, fetchImpl).catch(() => '');
-      cache.set(psid, name);
+    if (!cache.has(psid) || !cache.get(psid)) {
+      const name = await resolveFacebookMessengerDisplayName(
+        channel, credentials, psid, event?.providerMessageId, fetchImpl
+      );
+      if (name || !cache.has(psid)) cache.set(psid, name);
     }
     const resolved = cache.get(psid);
     if (resolved) event.displayName = resolved;
@@ -9626,7 +15504,21 @@ async function refreshFacebookMessengerPlaceholderProfiles(env, channel, credent
     const profileId = String(row.profile_id || '');
     const current = String(row.contact_display_name || '');
     if (!profileId || (current && current !== profileId)) continue;
-    const name = await fetchFacebookMessengerProfileName(channel, credentials, profileId, fetchImpl).catch(() => '');
+    const latestInbound = await env.DB.prepare(`SELECT m.provider_message_id
+      FROM messages m
+      JOIN conversations c ON c.conversation_id=m.conversation_id AND c.workspace_id=m.workspace_id
+      WHERE m.workspace_id=?1 AND m.channel_id=?2 AND m.direction='inbound'
+        AND m.provider_message_id<>''
+        AND c.contact_id=?3 AND c.identity_id=?4
+      ORDER BY m.timestamp DESC LIMIT 1`)
+      .bind(workspaceId, channelId, row.contact_id, row.identity_id).first().catch(() => null);
+    const name = await resolveFacebookMessengerDisplayName(
+      channel,
+      credentials,
+      profileId,
+      latestInbound?.provider_message_id || '',
+      fetchImpl
+    );
     if (!name) continue;
     await upgradeInboundContactDisplayName(env, workspaceId, {
       identity_id: row.identity_id,
@@ -9720,6 +15612,9 @@ export function timingSafeEqual(left, right) {
 }
 
 async function audit(env, principal, action, targetType, targetId, details) {
+  if (principal?.apiKeyId) {
+    return auditApiKey(env, principal, action, targetType, targetId, details);
+  }
   await env.DB.prepare(`INSERT INTO audit_log
       (audit_id,actor,action,target_type,target_id,details_json,timestamp,workspace_id,actor_user_id,actor_email)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?2)`)
@@ -9799,6 +15694,7 @@ async function cleanupExpiredAuth(env) {
     env.DB.prepare('DELETE FROM oauth_states WHERE expires_at<=?1').bind(now),
     env.DB.prepare('DELETE FROM google_business_oauth_states WHERE expires_at<=?1').bind(now),
     env.DB.prepare('DELETE FROM google_business_pending WHERE expires_at<=?1').bind(now),
+    env.DB.prepare('DELETE FROM instagram_login_oauth_states WHERE expires_at<=?1').bind(now),
     env.DB.prepare('DELETE FROM mobile_auth_challenges WHERE expires_at<=?1 OR consumed_at IS NOT NULL').bind(now),
     env.DB.prepare('DELETE FROM sessions WHERE expires_at<=?1 OR revoked_at IS NOT NULL').bind(now),
     env.DB.prepare('DELETE FROM password_reset_tokens WHERE expires_at<=?1 OR consumed_at IS NOT NULL').bind(now),
@@ -9826,6 +15722,47 @@ function cookieHeaderForSession(token, maxAge) {
 async function cleanupExpiredExternalRequests(env) {
   await env.DB.prepare('DELETE FROM external_api_requests WHERE expires_at<=?1')
     .bind(new Date().toISOString()).run();
+}
+
+async function servePublicDownload(request, env, rawKey) {
+  if (!env.PUBLIC_DOWNLOADS) return json({ ok: false, error: 'Downloads are unavailable.' }, 503);
+  let objectKey = '';
+  try { objectKey = decodeURIComponent(String(rawKey || '')); }
+  catch { return json({ ok: false, error: 'Not found.' }, 404); }
+  objectKey = objectKey.replace(/^\/+/, '').replace(/\/+/g, '/');
+  if (!objectKey
+    || objectKey.includes('\\')
+    || objectKey.split('/').some((part) => !part || part === '.' || part === '..')
+    || !/^[A-Za-z0-9._/-]+$/.test(objectKey)
+    || objectKey.length > 500) {
+    return json({ ok: false, error: 'Not found.' }, 404);
+  }
+  const object = request.method === 'HEAD'
+    ? await env.PUBLIC_DOWNLOADS.head(objectKey)
+    : await env.PUBLIC_DOWNLOADS.get(objectKey, {
+      onlyIf: request.headers,
+      range: request.headers
+    });
+  if (object === null) return json({ ok: false, error: 'Not found.' }, 404);
+  const headers = new Headers();
+  object.writeHttpMetadata?.(headers);
+  if (object.httpEtag) headers.set('etag', object.httpEtag);
+  if (Number.isFinite(object.size)) headers.set('Content-Length', String(object.size));
+  const filename = safeAttachmentFilename(objectKey.split('/').pop() || 'download');
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/octet-stream');
+  headers.set('Content-Disposition', `attachment; filename="${filename}"`);
+  headers.set('Cache-Control', 'public, max-age=3600');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  if (object.range) {
+    const { offset, length } = object.range;
+    if (Number.isFinite(offset) && Number.isFinite(length) && Number.isFinite(object.size)) {
+      headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${object.size}`);
+    }
+    headers.set('Accept-Ranges', 'bytes');
+  }
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
+  if (!('body' in object)) return new Response(undefined, { status: 412, headers });
+  return new Response(object.body, { status: object.range ? 206 : 200, headers });
 }
 
 function withCors(response, headers) {
@@ -9944,9 +15881,29 @@ function cleanError(error) {
   return String(error?.message || error || 'Unknown provider error').slice(0, 500);
 }
 
-function providerError(data, status) {
-  return String(data?.error?.message || data?.description || data?.error_description || `HTTP ${status}`)
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 240);
+export function providerError(data, status) {
+  const err = data?.error && typeof data.error === 'object' ? data.error : null;
+  const message = String(err?.message || data?.description || data?.error_description || '').trim();
+  const details = String(err?.error_data?.details || '').trim();
+  const userMsg = String(err?.error_user_msg || '').trim();
+  const userTitle = String(err?.error_user_title || '').trim();
+  // Meta often returns a generic "(#100) Invalid parameter" and puts the real
+  // reason in error_user_* / error_data.details (duplicate name, missing example, etc.).
+  const extras = [];
+  for (const part of [userTitle, userMsg, details]) {
+    if (!part) continue;
+    const lower = part.toLowerCase();
+    if (message && message.toLowerCase().includes(lower)) continue;
+    if (extras.some((existing) => {
+      const existingLower = existing.toLowerCase();
+      return existingLower === lower || existingLower.includes(lower) || lower.includes(existingLower);
+    })) continue;
+    extras.push(part);
+  }
+  const combined = [message || (extras.length ? extras.shift() : `HTTP ${status}`), ...extras]
+    .filter(Boolean)
+    .join(' — ');
+  return combined.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 320);
 }
 
 function isMetaObjectVisibilityError(data) {

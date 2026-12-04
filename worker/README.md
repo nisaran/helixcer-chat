@@ -6,7 +6,7 @@ The backend uses Cloudflare Workers, D1, a scheduled D1 outbox, and a Durable Ob
 
 - D1 stores workspaces, verified users, workspace memberships, server-side sessions, invitations, channels, contacts, conversations, messages, retries, webhook deduplication, and audit events.
 - Google OAuth uses Authorization Code + PKCE + state + nonce. Google ID-token signatures are verified against Google's rotating JWK set with Web Crypto; issuer, audience, expiry, nonce, stable `sub`, and verified email are checked.
-- Email/password sign-in stores only a PBKDF2-SHA-256 password hash on `users`. Invited emails may set a password from the invite link or a Forgot password reset; existing Google accounts can add a password the same way or from Profile while signed in. Forgot-password emails send through Resend when `RESEND_API_KEY` (and optional `EMAIL_FROM`) are configured.
+- Email/password sign-in stores only a PBKDF2-SHA-256 password hash on `users`. Invited emails may set a password from the invite link or a Forgot password reset; existing Google accounts can add a password the same way or from Profile while signed in. Forgot-password emails send through the Cloudflare Email Service `EMAIL` binding (no SMTP). Optionally fall back to Resend when `RESEND_API_KEY` is set and the binding is unavailable.
 - The browser receives only a random `__Host-helixcer_session` cookie. It is host-only, `HttpOnly`, `Secure`, and `SameSite=Lax`; D1 stores only its SHA-256 hash.
 - Durable Object instances and broadcasts are keyed by `workspace_id`. Each socket carries only server-internal session metadata and is revalidated before events or keepalive replies; logout, disablement, and role changes disconnect affected sockets.
 - WhatsApp, Telegram, Instagram, and Facebook Messenger webhooks retain independent signature/token verification and do not depend on an agent session.
@@ -27,13 +27,14 @@ The initial migration seeds one empty workspace, never an administrator. On the 
 Public Worker variables in `wrangler.toml`:
 
 - `APP_ORIGIN`: dashboard origin used for safe post-login redirects.
-- `ALLOWED_ORIGINS`: exact comma-separated browser origins; wildcards are not accepted. Include both the client dashboard and the admin panel, for example `https://chat.helixcer.com,https://admin.chat.helixcer.com`.
+- `ALLOWED_ORIGINS`: exact comma-separated browser origins; wildcards are not accepted. Include the client dashboard and the admin panel, for example `https://app.chat.helixcer.com,https://chat.helixcer.com,https://admin.chat.helixcer.com`.
 - No workspace ID variable is required. The single workspace is resolved from D1 by its `default` slug (or as the only workspace), and its internal ID is a generated UUID.
 - `SESSION_TTL_SECONDS`: defaults to seven days and is capped at 30 days.
 - `RECOVERY_MODE`: leave `false`; set to `true` only for a short, supervised recovery window.
 - `OAUTH_RATE_LIMIT_WINDOW_SECONDS`, `OAUTH_RATE_LIMIT_PER_CLIENT`, and `OAUTH_RATE_LIMIT_GLOBAL`: bound anonymous login starts in the existing Durable Object before D1 is written.
 - `EXTERNAL_API_RATE_LIMIT_WINDOW_SECONDS`, `EXTERNAL_API_RATE_LIMIT_PER_KEY`, and `EXTERNAL_API_RATE_LIMIT_PER_WORKSPACE`: bound server-to-server API traffic in the workspace Durable Object. The checked-in defaults are 60 requests/minute/key and 300 requests/minute/workspace.
 - `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`: the public half of one stable P-256 VAPID key pair and a `mailto:` or HTTPS contact URI. The public key is returned only to authenticated dashboard sessions.
+- `PUBLIC_DOWNLOADS`: R2 binding to the `helixcer-public-downloads` bucket. Public installer packages are served from `GET /downloads/*` on `api.chat.helixcer.com` (for example the TallyPrime connector).
 
 Configure these as Worker secrets/environment variables; never commit real values:
 
@@ -42,6 +43,11 @@ npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_ANDROID_CLIENT_IDS
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GOOGLE_REDIRECT_URI
+npx wrangler secret put META_APP_ID
+npx wrangler secret put META_APP_SECRET
+npx wrangler secret put META_EMBEDDED_SIGNUP_CONFIG_ID
+npx wrangler secret put META_INSTAGRAM_LOGIN_CONFIG_ID
+npx wrangler secret put META_MESSENGER_LOGIN_CONFIG_ID
 npx wrangler secret put BOOTSTRAP_OWNER_EMAIL
 npx wrangler secret put CHANNEL_CREDENTIALS_KEY
 npx wrangler secret put VAPID_PRIVATE_KEY
@@ -51,10 +57,43 @@ npx wrangler secret put FIREBASE_PRIVATE_KEY
 npx wrangler secret put RESEND_API_KEY
 ```
 
-Optional password-reset delivery secrets:
+Optional Meta WhatsApp Embedded Signup (`Login with Facebook` on WhatsApp channel setup):
 
-- `RESEND_API_KEY`: sends Forgot password emails through [Resend](https://resend.com). Without it, invite links and in-profile password set/change still work; reset emails are skipped.
-- `EMAIL_FROM`: optional From header, for example `Helixcer Chat <noreply@helixcer.com>`.
+- `META_APP_ID`: Meta app ID shown in the App Dashboard (also returned to the browser for the Facebook JS SDK).
+- `META_APP_SECRET`: Meta App Secret used to exchange Embedded Signup codes and to verify per-channel WhatsApp webhook signatures after signup.
+- `META_EMBEDDED_SIGNUP_CONFIG_ID`: Facebook Login for Business configuration ID created from the WhatsApp Embedded Signup template.
+- `META_GRAPH_API_VERSION`: optional Graph API version override (defaults to `v22.0`).
+- `META_WEBHOOK_VERIFY_TOKEN`: **required** shared verify token for Meta app webhooks (WhatsApp `/webhooks/whatsapp-app` and Instagram `/webhooks/instagram-app`). Set it as a Cloudflare Worker variable or secret (one value for WA + IG). Prefer a long random string; do not commit it to git. There is no code-derived fallback. After changing this value, re-run **Register Webhook** on WhatsApp channels (pushes the new token to Meta) and update the Instagram product Verify token in the App Dashboard to match.
+
+Optional Instagram Unified Login (`Login with Instagram` on Instagram channel setup):
+
+- `META_APP_ID` / `META_APP_SECRET`: Meta app credentials used for Facebook Login for Business code exchange and webhook signature verification.
+- `META_INSTAGRAM_LOGIN_CONFIG_ID`: Facebook Login for Business configuration ID from App Dashboard → Instagram → API setup with Unified login (the `config_id` in the Login URL).
+- `META_INSTAGRAM_OAUTH_REDIRECT_URI`: optional override for the OAuth callback (defaults to `https://api.chat.helixcer.com/auth/meta/callback`). Register this exact URI under the configuration’s Redirect URL list.
+
+Optional Messenger Login with Facebook (`Continue with Facebook` on Messenger channel setup):
+
+- `META_APP_ID` / `META_APP_SECRET`: Meta app credentials used for Facebook Login for Business code exchange and webhook signature verification.
+- `META_MESSENGER_LOGIN_CONFIG_ID`: Facebook Login for Business configuration ID from App Dashboard → Messenger → API setup (the `config_id` in the Login URL).
+- `META_MESSENGER_OAUTH_REDIRECT_URI`: optional override for the OAuth callback (defaults to the shared `https://api.chat.helixcer.com/auth/meta/callback`, same as Instagram). Keep that URI on Meta → Facebook Login → Valid OAuth Redirect URIs so Messenger does not need a second redirect entry.
+- Shared Messenger callback: paste `https://api.chat.helixcer.com/webhooks/facebook-messenger-app` into Meta → Messenger → Webhooks (same `META_WEBHOOK_VERIFY_TOKEN` as WhatsApp/Instagram). Custom Meta apps can still use `/webhooks/facebook-messenger-app/{appId}`. Helixcer stores Page access tokens from `/me/accounts` and calls `subscribed_apps` on connect.
+
+In Meta, allow Helixcer app domains under Facebook Login for Business → Settings (Allowed domains / Valid OAuth redirect URIs). Helixcer auto-configures the app-level WhatsApp webhook (`/webhooks/whatsapp-app`) and then sets each WABA’s `override_callback_uri` to `https://api.chat.helixcer.com/webhooks/whatsapp/{channelId}` during Embedded Signup / Register Webhook. For Instagram, configure the Meta App Dashboard callback once to `https://api.chat.helixcer.com/webhooks/instagram-app` (Instagram cannot set this via Graph API); Helixcer then subscribes each connected Instagram account with `subscribed_apps`.
+
+Password-reset email delivery:
+
+- `[[send_email]]` binding named `EMAIL` in `wrangler.toml` — preferred path via [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Onboard subdomain **`mail.helixcer.com`** under **Email Sending** (keeps Google Workspace MX on the apex; do not enable Email Routing on `@helixcer.com`).
+- `EMAIL_FROM`: From header, for example `Helixcer Chat <noreply@mail.helixcer.com>` (must use the Email Sending–onboarded subdomain).
+- `RESEND_API_KEY`: optional [Resend](https://resend.com) fallback when the Email binding is missing (local/tests). Without Email/Resend, invite links and in-profile password set/change still work; reset emails are skipped.
+
+Amazon India Seller messaging (email relay):
+
+- `AMAZON_IN_SELLER_OUTGOING_DOMAIN`: required — Helixcer's mailbox/From domain (replaces the old `AMAZON_IN_SELLER_EMAIL_DOMAIN`), e.g. `helixcer.win`. There is no hardcoded fallback; Amazon mailboxes are `{channelId}@{domain}`.
+- `AMAZON_IN_SELLER_INCOMING_DOMAIN`: comma-separated sender domains; only accept inbound mail whose sender domain matches one of them, default `marketplace.amazon.in` (Amazon's buyer relay domain). Checked against the MIME `From:`/`Reply-To:` and the SMTP envelope `MAIL FROM`. For temporary testing you can add a domain (e.g. `marketplace.amazon.in,helixcer.com`) in the Worker variable and remove it when done.
+- Keep this separate from Workspace MX (`@helixcer.com`) and from app transactional mail (`mail.helixcer.com`). Never enable Email Routing on the apex while Google Workspace remains the inbox.
+- Worker `email()` handler accepts mail for `{channelId}@helixcer.win`, looks up the enabled `amazon_in_seller` channel, and stores the message under the `amazon_in_seller` contact platform.
+- Cloudflare dashboard (required once): add the dedicated **`helixcer.win`** zone to Cloudflare (no Google Workspace MX on this domain), then **Email Service → Email Routing → helixcer.win → Enable**. Then **Routing Rules** → catch-all / Worker → `helixcer-chat-api`, or a custom address rule per channel. No subdomain is needed — mailboxes are `{channelId}@helixcer.win` on the apex. Optionally onboard **Email Sending** for `helixcer.win` later for seller replies.
+- If Email Routing for the subdomain is unavailable (no **Settings → Subdomains** in your account), use an email-parse provider instead. Amazon never polls a webhook — it pushes an email to `{channelId}@helixcer.win`. Point that hostname's MX at Mailgun / SendGrid Parse / Postmark, and have the provider POST parsed mail to `POST /webhooks/amazon-in-seller/inbound` with the `AMAZON_IN_SELLER_INBOUND_SECRET` (header `X-Amazon-Inbound-Secret`, `Authorization: Bearer`, or `?secret=`). The handler accepts Mailgun form fields, SendGrid Parse form fields, Postmark JSON, and generic JSON, then stores the message via the same `storeInbound` path as the Worker `email()` handler. Set the secret with `npx wrangler secret put AMAZON_IN_SELLER_INBOUND_SECRET`; the endpoint returns 503 until it is set. Do not enable Email Routing on the apex while Google Workspace holds `@helixcer.com` MX.
 
 If Google includes the Android OAuth client as the ID token's `azp` claim, set
 `GOOGLE_ANDROID_CLIENT_IDS` to that client ID (or a comma-separated allowlist).
@@ -82,7 +121,23 @@ https://api.chat.helixcer.com/auth/google/callback
 
 No Google refresh token is requested or stored for sign-in; Google is used only to verify identity during login. Callback failures clear stale OAuth state and return the browser to the configured app origin with a safe error code and message. If no app origin is configured, the Worker renders a small branded fallback page instead of exposing a raw exception.
 
-Google Reviews channel connect is a separate OAuth flow. Register an additional authorized redirect URI for `GOOGLE_BUSINESS_REDIRECT_URI` (default `/auth/google-business/callback`) on the same Web OAuth client, enable the Google Business Profile APIs (Account Management, Business Information, and My Business), and request the `https://www.googleapis.com/auth/business.manage` scope. Clients connect with Google sign-in and pick a Business location; Helixcer stores the refresh token in the encrypted channel credentials vault. No Place ID or API key is pasted by the client.
+Google Reviews channel connect is a separate OAuth flow. Register an additional authorized redirect URI for `GOOGLE_BUSINESS_REDIRECT_URI` (default `/auth/google-business/callback`) on the same Web OAuth client, enable the Google Business Profile APIs (Account Management, Business Information, My Business, and My Business Notifications), and request the `https://www.googleapis.com/auth/business.manage` scope. Clients connect with Google sign-in and pick a Business location; Helixcer stores the refresh token in the encrypted channel credentials vault. No Place ID or API key is pasted by the client.
+
+### Google Reviews sync + realtime Pub/Sub
+
+After connect, Helixcer:
+
+1. Pulls existing reviews into the inbox (`POST /api/channels/:id/sync-reviews`, also on confirm and via the minute cron).
+2. Registers `NEW_REVIEW` / `UPDATED_REVIEW` notifications when `GOOGLE_BUSINESS_PUBSUB_TOPIC` is set.
+3. Accepts Pub/Sub push at `POST /webhooks/google-reviews-pubsub` (optionally protected by `GOOGLE_REVIEWS_WEBHOOK_TOKEN`).
+
+Cloud setup:
+
+1. Enable **My Business Notifications API** and **Cloud Pub/Sub API**.
+2. Create topic `GOOGLE_BUSINESS_PUBSUB_TOPIC` in the same GCP project as the OAuth client.
+3. Grant `mybusiness-api-pubsub@system.gserviceaccount.com` Pub/Sub Publisher on that topic.
+4. Create a **push** subscription to `https://api.chat.helixcer.com/webhooks/google-reviews-pubsub?token=<GOOGLE_REVIEWS_WEBHOOK_TOKEN>`.
+5. Ensure Business Profile API quota is approved for the project (Basic API Access if quota is zero).
 
 ## Database and deployment
 
@@ -196,6 +251,10 @@ Browser requests must use `credentials: "include"`. Cookie-authenticated mutatio
 - `GET /auth/google-business/callback` (Google Business OAuth callback; not an `/api` route)
 - `GET /api/channels/oauth/google-reviews/pending`
 - `POST /api/channels/oauth/google-reviews/confirm`
+- `GET /api/channels/oauth/instagram/config` (owner/admin; whether Login with Instagram is configured)
+- `GET /api/channels/oauth/instagram/start` (owner/admin; redirects to Instagram Business Login)
+- `GET /auth/meta/callback` (Instagram Unified Login OAuth callback; creates/updates the Instagram channel)
+- `GET /auth/instagram/callback` (alias for the same Instagram OAuth callback)
 - `GET /api/conversations`
 - `POST /api/conversations` (opens or reuses one conversation for an exact contact identity and connected channel)
 - `PATCH /api/conversations/:id`
@@ -215,12 +274,15 @@ Browser requests must use `credentials: "include"`. Cookie-authenticated mutatio
 - `GET /api/realtime` (WebSocket)
 - `POST /api/v1/whatsapp/template-messages` (server-to-server API key)
 - `GET /api/v1/messages/:messageId` (server-to-server API key)
+- `POST /api/v1/messages/status` (server-to-server API key; bulk status for up to 100 message IDs)
 - `GET|POST /webhooks/whatsapp/:channelId`
 - `POST /webhooks/telegram/:channelId`
 - `GET|POST /webhooks/instagram/:channelId`
-- `GET|POST /webhooks/instagram-app/:appId`
+- `GET|POST /webhooks/instagram-app` (Helixcer Meta app shared callback; same pattern as `/webhooks/whatsapp-app`)
+- `GET|POST /webhooks/instagram-app/:appId` (custom Meta App ID)
 - `GET|POST /webhooks/facebook-messenger/:channelId`
-- `GET|POST /webhooks/facebook-messenger-app/:appId`
+- `GET|POST /webhooks/facebook-messenger-app` (Helixcer Meta app shared callback; same pattern as `/webhooks/instagram-app`)
+- `GET|POST /webhooks/facebook-messenger-app/:appId` (custom Meta App ID)
 - `POST /webhooks/generic/:channelId`
 
 Every authenticated business-data query includes the session's `workspace_id`. Provider webhook routing resolves a globally unique channel and carries its workspace through storage and realtime delivery.
@@ -241,7 +303,7 @@ Provider payloads use these fields:
 - Instagram Messaging with Instagram Login: `config` contains `instagramAccountId` and may contain `username`, `appId`, `apiVersion`, and `authMode` (`instagram_login`); `credentials` contains `accessToken`, `appSecret`, and `verifyToken`. A Facebook Page ID is not required.
 - Facebook Messenger: `config` contains `pageId` and may contain `pageName`, `appId`, and `apiVersion`; `credentials` contains a Page `accessToken`, `appSecret`, and `verifyToken`. Rows are stored as `generic_http` in `connector_type` for the legacy CHECK constraint; runtime routing uses `provider_type='facebook_messenger'`. Contact identities map to the existing `facebook` platform (Page-scoped IDs).
 
-Meta connections default to Graph API `v26.0`. `GET /api/channels` returns the provider callback as `setup.callbackPath`. WhatsApp and Telegram use channel-specific paths. Instagram connections with an `appId` share `/webhooks/instagram-app/:appId`, matching Meta's app-level webhook model; connections without an `appId` retain `/webhooks/instagram/:channelId` for backward compatibility. Facebook Messenger connections with an `appId` share `/webhooks/facebook-messenger-app/:appId` and route by `pageId`; connections without an `appId` use `/webhooks/facebook-messenger/:channelId`. Shared handlers resolve every entry by app plus account/Page ID, reject missing or ambiguous mappings before storage, and validate the signature with each resolved connection's stored App Secret. Verification GET matches the supplied verify token across enabled connections for that app and marks every match verified. WhatsApp, Instagram, and Messenger validate `X-Hub-Signature-256`; Telegram validates `X-Telegram-Bot-Api-Secret-Token`.
+Meta connections default to Graph API `v26.0`. `GET /api/channels` returns the provider callback as `setup.callbackPath`. WhatsApp Embedded Signup uses the shared app callback `/webhooks/whatsapp-app` plus per-channel overrides. Instagram connections that use Helixcer's `META_APP_ID` share the fixed callback `/webhooks/instagram-app` (paste into Meta → Instagram → Webhooks, with the same `META_WEBHOOK_VERIFY_TOKEN`); other `appId` values keep `/webhooks/instagram-app/:appId`. Connections without an `appId` retain `/webhooks/instagram/:channelId`. Login with Instagram also calls `POST /{ig-user-id}/subscribed_apps` on connect / Verify / Register Webhook. Facebook Messenger connections that use Helixcer's `META_APP_ID` share the fixed callback `/webhooks/facebook-messenger-app`; other `appId` values keep `/webhooks/facebook-messenger-app/:appId`. Connections without an `appId` use `/webhooks/facebook-messenger/:channelId`. Shared handlers resolve every entry by app plus account/Page ID, reject missing or ambiguous mappings before storage, and validate the signature with each resolved connection's stored App Secret (or the Helixcer app secret on the fixed Instagram path). App-level verification GET uses only `META_WEBHOOK_VERIFY_TOKEN`; per-appId Instagram/Messenger paths still match channel verify tokens. WhatsApp, Instagram, and Messenger validate `X-Hub-Signature-256`; Telegram validates `X-Telegram-Bot-Api-Secret-Token`.
 
 Credential rows are encrypted independently with a random nonce and authenticated workspace/channel/field context. Listing channels checks only which credential field rows exist and does not decrypt them. Audit entries contain only the names of credential fields changed, never their values.
 

@@ -4,7 +4,8 @@
   const RECOVERY_TOKEN_KEY = "helixcer_recovery_token";
   const NOTIFICATION_PREFERENCE_KEY = "helixcer_browser_notifications";
   const PUSH_DEVICE_KEY = "helixcer_push_device_id";
-  const SERVICE_WORKER_URL = "/sw.js?v=20261104-contacts-platforms-column";
+  const SERVICE_WORKER_URL = "/sw.js?v=20261110-reply-highlight-duration";
+  const PROVIDER_SETUP_CHOOSERS = new Set(["whatsapp_cloud", "instagram", "facebook_messenger"]);
   const CAMPAIGN_CONTACT_PAGE_SIZE = 100;
   const CAMPAIGN_CATALOGUE_PAGE_SIZE = 200;
   const DEFAULT_WORKSPACE = "Helixcer workspace";
@@ -58,6 +59,14 @@
     pendingAttachments: new Map(),
     templatesByConversation: new Map(),
     templateConversationId: null,
+    paymentAutoBodyText: "",
+    paymentChannelSettings: null,
+    paymentChannelSettingsChannelId: "",
+    paymentChannelSettingsLoading: false,
+    paymentChannelSettingsError: "",
+    paymentChannelConfigurations: [],
+    paymentChannelConfigurationsChannelId: "",
+    paymentRequestView: null,
     whatsappTemplates: [],
     whatsappTemplateErrors: [],
     whatsappTemplateTruncatedChannels: [],
@@ -65,6 +74,12 @@
     whatsappTemplatesLoaded: false,
     whatsappTemplatesLoading: false,
     whatsappTemplatesError: "",
+    whatsappTemplateEditor: null,
+    whatsappTemplateMappings: new Map(),
+    whatsappTemplateMappingSources: [],
+    whatsappTemplateMappingsLoaded: false,
+    whatsappTemplateMappingsLoading: false,
+    mapTemplatesKey: "",
     whatsappTemplateSearch: "",
     whatsappTemplateFilters: {
       channel: new Set(), category: new Set(), status: new Set(), language: new Set(),
@@ -150,6 +165,11 @@
     composerRoutes: new Map(),
     composerDrafts: new Map(),
     recentVerifyTokens: new Map(),
+    providerSetupMode: "",
+    whatsappEmbeddedSignup: { available: false },
+    whatsappEmbeddedSignupPending: null,
+    instagramLogin: { available: false },
+    messengerLogin: { available: false },
     selectedConversationId: null,
     selectedContactId: null,
     contactCreateIdentityDrafts: [],
@@ -163,6 +183,9 @@
     workspace: { name: DEFAULT_WORKSPACE, workspaceId: "default", slug: "helixcer" },
     workspaceProfile: null,
     workspaceProfileLoaded: false,
+    automationSettings: null,
+    automationSettingsLoaded: false,
+    automationSettingsLoading: false,
     workspaceProfileLoading: false,
     team: { members: [], invitations: [] },
     roles: { items: [], catalog: [], selectedKey: "", draft: null, dirty: false, loading: false, saving: false },
@@ -186,7 +209,14 @@
     pushPaused: false,
     pushConfigError: false,
     lastNotificationAt: new Map(),
+    platformNotifications: [],
+    platformNotificationUnread: 0,
+    platformNotificationsOpen: false,
+    platformNotificationsLoading: false,
     confirmationResolve: null,
+    confirmationKeepOpen: false,
+    confirmationBusy: false,
+    confirmationLabel: "Delete",
     loading: true,
   };
   let whatsappReplyCountdownTimer = null;
@@ -208,6 +238,9 @@
     messenger: { label: "Facebook", short: "FB", color: "#2768b2", soft: "#eaf2fb" },
     google_reviews: { label: "Google Reviews", short: "GR", color: "#4285f4", soft: "#e8f0fe" },
     google: { label: "Google Reviews", short: "GR", color: "#4285f4", soft: "#e8f0fe" },
+    amazon_in_seller: { label: "Amazon India Seller", short: "IN", color: "#ff9900", soft: "#fff4e5" },
+    amazon_seller: { label: "Amazon India Seller", short: "IN", color: "#ff9900", soft: "#fff4e5" },
+    amazon: { label: "Amazon India Seller", short: "IN", color: "#ff9900", soft: "#fff4e5" },
     generic: { label: "Custom", short: "API", color: "#5e6c69", soft: "#edf0ef" },
   };
 
@@ -223,14 +256,33 @@
     messenger: "./assets/provider-facebook.svg",
     google_reviews: "./assets/provider-google.svg",
     google: "./assets/provider-google.svg",
+    amazon_in_seller: "./assets/provider-amazon.png",
+    amazon_seller: "./assets/provider-amazon.png",
+    amazon: "./assets/provider-amazon.png",
   };
+
+  function whatsAppManagerUrl(channel) {
+    const businessId = String(channel?.config?.businessId || channel?.setup?.businessId || "").trim();
+    const assetId = String(channel?.config?.wabaId || channel?.setup?.wabaId || "").trim();
+    const url = new URL("https://business.facebook.com/latest/whatsapp_manager/phone_numbers/");
+    if (businessId) url.searchParams.set("business_id", businessId);
+    url.searchParams.set("tab", "phone-numbers");
+    url.searchParams.set("nav_ref", "whatsapp_manager");
+    if (assetId) url.searchParams.set("asset_id", assetId);
+    return url.toString();
+  }
+
+  function channelProviderSetupUrl(channel, profile) {
+    if (channel?.connectorType === "whatsapp_cloud") return whatsAppManagerUrl(channel);
+    return profile?.setupUrl || "#";
+  }
 
   const providerProfiles = {
     whatsapp_cloud: {
       label: "WhatsApp", noun: "WhatsApp number", placeholder: "919876543210",
       help: "Include the country code. Spaces, +, brackets and hyphens are accepted.",
       description: "Send and receive WhatsApp Cloud API conversations.",
-      setupUrl: "https://developers.facebook.com/apps/", setupLabel: "Open Meta",
+      setupUrl: "https://business.facebook.com/latest/whatsapp_manager/phone_numbers/", setupLabel: "Open Meta",
     },
     telegram: {
       label: "Telegram", noun: "Telegram chat ID", placeholder: "123456789",
@@ -256,6 +308,12 @@
       description: "Pull Google Business Profile reviews through Google sign-in. No API keys to paste.",
       setupUrl: "https://business.google.com/", setupLabel: "Open Business Profile",
     },
+    amazon_in_seller: {
+      label: "Amazon India Seller", noun: "Amazon.in buyer email", placeholder: "buyer@marketplace.amazon.in",
+      help: "Buyers message through Amazon.in’s email relay. Paste the Helixcer mailbox into Amazon.in Seller Central.",
+      description: "Receive and reply to Amazon.in Buyer-Seller messages through a Helixcer channel mailbox.",
+      setupUrl: "https://sellercentral.amazon.in/notifications/preferences", setupLabel: "Open Seller Central",
+    },
   };
 
   const identityPlatforms = {
@@ -264,6 +322,8 @@
     instagram: { label: "Instagram", profileLabel: "Instagram ID", profilePlaceholder: "Instagram profile ID or username" },
     facebook: { label: "Facebook", profileLabel: "Facebook ID", profilePlaceholder: "Facebook profile ID or username" },
     email: { label: "Email", profileLabel: "Email Address", profilePlaceholder: "name@example.com" },
+    google: { label: "Google", profileLabel: "Google Review ID", profilePlaceholder: "review:AbCdEf..." },
+    amazon_in_seller: { label: "Amazon India Seller", profileLabel: "Amazon India Seller ID", profilePlaceholder: "buyer@marketplace.amazon.in" },
   };
 
   const avatarPalettes = [
@@ -277,14 +337,14 @@
   const ROLE_PERMISSION_CATALOG = [
     {
       key: "chats",
-      label: "Chats / Inbox",
+      label: "Inbox",
       fields: [
-        { key: "view", label: "View chats", type: "scope", options: [
+        { key: "view", label: "View conversations", type: "scope", options: [
           { value: "all", label: "All conversations" },
           { value: "assigned", label: "Assigned to me only" },
           { value: "none", label: "No access" },
         ]},
-        { key: "reply", label: "Reply to chats", type: "scope", options: [
+        { key: "reply", label: "Reply to conversations", type: "scope", options: [
           { value: "all", label: "Reply to all" },
           { value: "assigned", label: "Reply to assigned only" },
           { value: "none", label: "Cannot reply" },
@@ -314,7 +374,17 @@
     {
       key: "channels",
       label: "Channels",
-      fields: [{ key: "manage", label: "Manage channels, templates, and imports", type: "boolean" }],
+      fields: [
+        { key: "manage", label: "Manage channels", type: "boolean" },
+        { key: "templates", label: "Manage WhatsApp templates", type: "boolean" },
+        { key: "payments", label: "Manage WhatsApp payments", type: "boolean" },
+        { key: "import", label: "Import chat history", type: "boolean" },
+      ],
+    },
+    {
+      key: "integrations",
+      label: "Integration",
+      fields: [{ key: "manage", label: "View and manage integrations", type: "boolean" }],
     },
     {
       key: "developer",
@@ -328,13 +398,31 @@
     },
     {
       key: "roles",
-      label: "User roles",
+      label: "Roles",
       fields: [{ key: "manage", label: "Create and edit roles and permissions", type: "boolean" }],
     },
     {
       key: "workspace",
       label: "Workspace",
-      fields: [{ key: "edit", label: "Edit workspace profile", type: "boolean" }],
+      fields: [
+        { key: "view", label: "View workspace profile", type: "boolean" },
+        { key: "edit", label: "Edit workspace profile", type: "boolean" },
+      ],
+    },
+    {
+      key: "automation",
+      label: "Automation",
+      fields: [{ key: "manage", label: "Manage greeting and out of office", type: "boolean" }],
+    },
+    {
+      key: "settings",
+      label: "Settings",
+      fields: [{ key: "view", label: "Access settings", type: "boolean" }],
+    },
+    {
+      key: "support",
+      label: "Support",
+      fields: [{ key: "view", label: "Access support", type: "boolean" }],
     },
   ];
 
@@ -344,22 +432,30 @@
         chats: { view: "all", reply: "all", assign: true, delete: true },
         contacts: { view: true, create: true, edit: true, delete: true },
         campaigns: { view: true, manage: true },
-        channels: { manage: true },
+        channels: { manage: true, templates: true, payments: true, import: true },
+        integrations: { manage: true },
         developer: { manage: true },
         team: { manage: true },
         roles: { manage: true },
-        workspace: { edit: true },
+        workspace: { view: true, edit: true },
+        automation: { manage: true },
+        settings: { view: true },
+        support: { view: true },
       };
     }
     return {
       chats: { view: "all", reply: "all", assign: true, delete: false },
       contacts: { view: true, create: true, edit: true, delete: false },
       campaigns: { view: true, manage: true },
-      channels: { manage: false },
+      channels: { manage: false, templates: false, payments: false, import: false },
+      integrations: { manage: false },
       developer: { manage: false },
       team: { manage: false },
       roles: { manage: false },
-      workspace: { edit: false },
+      workspace: { view: true, edit: false },
+      automation: { manage: false },
+      settings: { view: true },
+      support: { view: true },
     };
   }
 
@@ -370,16 +466,25 @@
     const contacts = source.contacts && typeof source.contacts === "object" ? source.contacts : {};
     const campaigns = source.campaigns && typeof source.campaigns === "object" ? source.campaigns : {};
     const channels = source.channels && typeof source.channels === "object" ? source.channels : {};
+    const integrations = source.integrations && typeof source.integrations === "object" ? source.integrations : null;
     const developer = source.developer && typeof source.developer === "object" ? source.developer : {};
     const team = source.team && typeof source.team === "object" ? source.team : {};
     const roles = source.roles && typeof source.roles === "object" ? source.roles : {};
     const workspace = source.workspace && typeof source.workspace === "object" ? source.workspace : {};
+    const automation = source.automation && typeof source.automation === "object" ? source.automation : null;
+    const settings = source.settings && typeof source.settings === "object" ? source.settings : null;
+    const support = source.support && typeof source.support === "object" ? source.support : null;
     const scopes = new Set(["all", "assigned", "none"]);
     const view = scopes.has(chats.view) ? chats.view : defaults.chats.view;
     let reply = scopes.has(chats.reply) ? chats.reply : defaults.chats.reply;
     if (view === "none") reply = "none";
     else if (view === "assigned" && reply === "all") reply = "assigned";
     const asBool = (value, fallback) => (typeof value === "boolean" ? value : Boolean(fallback));
+    const channelManage = asBool(channels.manage, defaults.channels.manage);
+    const workspaceEdit = asBool(workspace.edit, defaults.workspace.edit);
+    const workspaceView = Object.prototype.hasOwnProperty.call(workspace, "view")
+      ? asBool(workspace.view, defaults.workspace.view)
+      : true;
     return {
       chats: {
         view,
@@ -397,11 +502,41 @@
         view: asBool(campaigns.view, defaults.campaigns.view),
         manage: asBool(campaigns.manage, defaults.campaigns.manage),
       },
-      channels: { manage: asBool(channels.manage, defaults.channels.manage) },
+      channels: {
+        manage: channelManage,
+        templates: Object.prototype.hasOwnProperty.call(channels, "templates")
+          ? asBool(channels.templates, defaults.channels.templates)
+          : channelManage,
+        payments: Object.prototype.hasOwnProperty.call(channels, "payments")
+          ? asBool(channels.payments, defaults.channels.payments)
+          : channelManage,
+        import: Object.prototype.hasOwnProperty.call(channels, "import")
+          ? asBool(channels.import, defaults.channels.import)
+          : channelManage,
+      },
+      integrations: {
+        manage: integrations
+          ? asBool(integrations.manage, defaults.integrations.manage)
+          : defaults.integrations.manage,
+      },
       developer: { manage: asBool(developer.manage, defaults.developer.manage) },
       team: { manage: asBool(team.manage, defaults.team.manage) },
       roles: { manage: asBool(roles.manage, defaults.roles.manage) },
-      workspace: { edit: asBool(workspace.edit, defaults.workspace.edit) },
+      workspace: {
+        view: workspaceView || workspaceEdit,
+        edit: workspaceEdit,
+      },
+      automation: {
+        manage: automation
+          ? asBool(automation.manage, defaults.automation.manage)
+          : workspaceEdit,
+      },
+      settings: {
+        view: settings ? asBool(settings.view, defaults.settings.view) : defaults.settings.view,
+      },
+      support: {
+        view: support ? asBool(support.view, defaults.support.view) : defaults.support.view,
+      },
     };
   }
 
@@ -462,13 +597,13 @@
         ],
       },
       apiKeys: [
-        { apiKeyId: "demo-api-key", name: "Order notifications", keyPrefix: "hxc_live_demo…", scopes: ["whatsapp:template:send", "messages:read"], status: "active", createdAt: ago(1440), lastUsedAt: ago(8), expiresAt: "" },
+        { apiKeyId: "demo-api-key", name: "Order notifications", keyPrefix: "hxc_live_demo…", scopes: ["whatsapp:template:send", "messages:read", "contacts:write"], status: "active", createdAt: ago(1440), lastUsedAt: ago(8), expiresAt: "" },
       ],
       channels: [
-        { channelId: "wa-sales", name: "Sales WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012345", phoneNumberId: "123456789012346" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(120), webhookVerifiedAt: ago(118), lastWebhookAt: ago(3), verifiedName: "Helixcer Sales", verifiedPhoneNumber: "+91 98765 43210" } },
-        { channelId: "wa-service", name: "Service WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012347", phoneNumberId: "123456789012348" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(95), webhookVerifiedAt: ago(94), lastWebhookAt: ago(11), verifiedName: "Helixcer Service", verifiedPhoneNumber: "+91 91234 56780" } },
+        { channelId: "wa-sales", name: "Sales WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012345", phoneNumberId: "123456789012346", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", currency: "INR", messageTemplate: "Hi {{contact.name}}, please pay {{payment.total}} for {{payment.item_name}}. Order {{payment.order_id}}.", defaultProductId: "service_charge", products: [{ id: "service_charge", label: "Service Charge", amount: "100.00", quantity: 1, tax: "0.00" }, { id: "consultation", label: "Consultation", amount: "250.00", quantity: 1, tax: "18.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(120), webhookVerifiedAt: ago(118), lastWebhookAt: ago(3), verifiedName: "Helixcer Sales", verifiedPhoneNumber: "+91 98765 43210" } },
+        { channelId: "wa-service", name: "Service WhatsApp", connectorType: "whatsapp_cloud", enabled: true, health: "connected", config: { wabaId: "123456789012347", phoneNumberId: "123456789012348", paymentSettings: { defaultConfigurationName: "Federal_3250_UPI", currency: "INR", messageTemplate: "Please pay {{payment.total}} for {{payment.item_name}}.", defaultProductId: "repair", products: [{ id: "repair", label: "Repair Service", amount: "420.00", quantity: 1, tax: "0.00" }] } }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(95), webhookVerifiedAt: ago(94), lastWebhookAt: ago(11), verifiedName: "Helixcer Service", verifiedPhoneNumber: "+91 91234 56780" } },
         { channelId: "telegram-support", name: "Support Bot", connectorType: "telegram", enabled: true, health: "connected", config: {}, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(160), webhookVerifiedAt: ago(158), lastWebhookAt: ago(18), verifiedName: "helixcer_support_bot" } },
-        { channelId: "instagram-main", name: "Helixcer Instagram", connectorType: "instagram", enabled: true, health: "connected", config: { instagramAccountId: "17841400000000000", appId: "123456789012345", username: "helixcer", authMode: "instagram_login" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(200), webhookVerifiedAt: ago(198), lastWebhookAt: ago(57), verifiedName: "helixcer" } },
+        { channelId: "instagram-main", name: "Helixcer Instagram", connectorType: "instagram", enabled: true, health: "connected", config: { instagramAccountId: "17841400000000000", appId: "123456789012345", username: "helixcer", authMode: "unified_login" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(200), webhookVerifiedAt: ago(198), subscribedAppsAt: ago(198), lastWebhookAt: ago(57), verifiedName: "helixcer", verifiedUsername: "helixcer", verifiedProviderId: "17841400000000000", authMode: "unified_login", callbackPath: "/webhooks/instagram-app" } },
         { channelId: "messenger-main", name: "Helixcer Messenger", connectorType: "facebook_messenger", enabled: true, health: "connected", config: { pageId: "109876543210987", appId: "123456789012345", pageName: "Helixcer", apiVersion: "v26.0" }, setup: { credentialsPresent: true, credentialsVerifiedAt: ago(190), webhookVerifiedAt: ago(188), lastWebhookAt: ago(42), verifiedName: "Helixcer" } },
       ],
       contacts: [
@@ -734,6 +869,36 @@
       return { ok: true, item: clone(this.data.workspaceProfile) };
     }
 
+    async getAutomation() {
+      await smallDelay(80);
+      if (!this.data.automationSettings) {
+        this.data.automationSettings = {
+          greetingEnabled: false,
+          greetingMessage: "Hi {{name}}, thanks for reaching out. How can we help?",
+          greetingIntervalHours: 24,
+          greetingChannelIds: [],
+          oooEnabled: false,
+          oooMessage: "Hi {{name}}, we are currently away and will reply soon.",
+          oooTimezone: "Asia/Kolkata",
+          oooStartTime: "18:00",
+          oooEndTime: "09:00",
+          oooChannelIds: [],
+        };
+      }
+      return { item: clone(this.data.automationSettings) };
+    }
+
+    async updateAutomation(payload) {
+      await smallDelay(120);
+      this.data.automationSettings = {
+        ...(this.data.automationSettings || {}),
+        ...payload,
+        greetingChannelIds: normalizeAllowedChannelIds(payload?.greetingChannelIds),
+        oooChannelIds: normalizeAllowedChannelIds(payload?.oooChannelIds),
+      };
+      return { ok: true, item: clone(this.data.automationSettings) };
+    }
+
     async logout() {
       await smallDelay(80);
       return { ok: true };
@@ -778,11 +943,25 @@
       const item = this.data.roles.find((role) => role.roleKey === roleKey);
       if (!item) throw new Error("Role not found.");
       if (item.isLocked || item.roleKey === "owner") throw new Error("The owner role permissions cannot be changed.");
+      const previousPermissions = JSON.stringify(normalizeRolePermissions(item.permissions, item.roleKey));
       if (payload.name !== undefined) item.name = String(payload.name || "").trim() || item.name;
       if (payload.description !== undefined) item.description = String(payload.description || "").trim();
       if (payload.permissions !== undefined) item.permissions = normalizeRolePermissions(payload.permissions, item.roleKey);
       item.updatedAt = new Date().toISOString();
-      return { ok: true, item: clone(item) };
+      const permissionsChanged = previousPermissions !== JSON.stringify(item.permissions);
+      const membershipIds = permissionsChanged
+        ? this.data.team.members
+          .filter((member) => member.role === roleKey && member.status !== "disabled")
+          .map((member) => member.membershipId)
+          .filter(Boolean)
+        : [];
+      return {
+        ok: true,
+        permissionsChanged,
+        signedOutCount: membershipIds.length,
+        membershipIds,
+        item: clone(item),
+      };
     }
 
     async deleteRole(roleKey) {
@@ -810,7 +989,7 @@
         apiKeyId: `key-${suffix}`,
         name: payload.name,
         keyPrefix: `hxc_live_${suffix.slice(-8)}…`,
-        scopes: ["whatsapp:template:send", "messages:read"],
+        scopes: ["whatsapp:template:send", "messages:read", "contacts:write"],
         status: "active",
         createdAt: new Date().toISOString(),
         lastUsedAt: "",
@@ -916,6 +1095,28 @@
       return { items: items.slice(0, Math.max(1, Number(limit) || 50)) };
     }
 
+    async addNote(conversationId, text) {
+      await smallDelay(80);
+      const noteText = String(text || "").trim();
+      if (!noteText) throw new Error("Note text is required.");
+      const senderName = String(this.data.me?.displayName || this.data.me?.email || "You").trim() || "You";
+      const senderLogin = String(this.data.me?.email || "").trim();
+      const item = {
+        messageId: `demo-note-${Date.now()}`,
+        direction: "internal",
+        messageType: "note",
+        text: noteText,
+        timestamp: new Date().toISOString(),
+        status: "recorded",
+        senderName,
+        senderLogin,
+        event: { type: "note", actor: senderLogin, actorName: senderName },
+      };
+      this.data.messages[conversationId] ||= [];
+      this.data.messages[conversationId].push(item);
+      return { ok: true, message: clone(item) };
+    }
+
     async sendMessage(conversationId, text, replyToMessageId = "", route = {}) {
       const replyTarget = (this.data.messages[conversationId] || []).find((message) => message.messageId === replyToMessageId);
       const senderName = String(this.data.me?.displayName || this.data.me?.email || "You").trim() || "You";
@@ -1013,6 +1214,317 @@
       ]) };
     }
 
+    async uploadWhatsAppTemplateSampleMedia(formData) {
+      await smallDelay(120);
+      const file = formData.get("file");
+      const format = String(formData.get("format") || "IMAGE").toUpperCase();
+      if (!file) throw Object.assign(new Error("A sample media file is required."), { status: 400 });
+      return {
+        ok: true,
+        channelId: String(formData.get("channelId") || "wa-sales"),
+        format,
+        headerHandle: `demo-handle-${format.toLowerCase()}-${Date.now()}`,
+        filename: file.name || "sample",
+        mimeType: file.type || "application/octet-stream",
+        size: Number(file.size || 0),
+      };
+    }
+
+    async createWhatsAppTemplate(payload) {
+      await smallDelay(160);
+      const name = String(payload?.name || "").trim().toLowerCase();
+      const language = String(payload?.language || "en_US").trim();
+      const channelId = String(payload?.channelId || "wa-sales");
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId)
+        || { channelId, name: "Sales WhatsApp", setup: { verifiedName: "Helixcer Sales" } };
+      if (!/^[a-z0-9_]+$/.test(name)) throw Object.assign(new Error("Template name may only use lowercase letters, numbers, and underscores."), { status: 400 });
+      if (!payload?.body?.text) throw Object.assign(new Error("Body text is required."), { status: 400 });
+      const mediaFormats = new Set(["IMAGE", "VIDEO", "DOCUMENT"]);
+      const headerFormat = String(payload.header?.format || "NONE").toUpperCase();
+      if (mediaFormats.has(headerFormat) && !payload.header?.headerHandle) {
+        throw Object.assign(new Error("Upload a sample media file for the media header."), { status: 400 });
+      }
+      return {
+        ok: true,
+        channelId,
+        item: {
+          templateId: `demo-${name}-${language}`,
+          id: `demo-${name}-${language}`,
+          name,
+          language: { code: language },
+          status: "PENDING",
+          category: String(payload.category || "UTILITY").toUpperCase(),
+          components: [
+            headerFormat === "TEXT" ? { type: "HEADER", format: "TEXT", text: payload.header.text }
+              : mediaFormats.has(headerFormat) ? { type: "HEADER", format: headerFormat } : null,
+            { type: "BODY", text: payload.body.text },
+            payload.footer?.text ? { type: "FOOTER", text: payload.footer.text } : null,
+            Array.isArray(payload.buttons) && payload.buttons.length
+              ? { type: "BUTTONS", buttons: payload.buttons.map((button) => ({
+                type: button.type,
+                text: button.text,
+                url: button.url,
+                phoneNumber: button.phoneNumber || button.phone_number,
+              })) }
+              : null,
+          ].filter(Boolean),
+          variables: [],
+          channelId,
+          channelName: channel.name,
+          channelEnabled: true,
+          providerDisplayName: channel.setup?.verifiedName || channel.name,
+        },
+      };
+    }
+
+    async updateWhatsAppTemplate(payload) {
+      await smallDelay(160);
+      const templateId = String(payload?.templateId || "").trim();
+      const name = String(payload?.name || "").trim().toLowerCase();
+      const language = String(payload?.language || "en_US").trim();
+      const channelId = String(payload?.channelId || "wa-sales");
+      if (!templateId) throw Object.assign(new Error("Template ID is required."), { status: 400 });
+      if (!payload?.body?.text) throw Object.assign(new Error("Body text is required."), { status: 400 });
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId)
+        || { channelId, name: "Sales WhatsApp", setup: { verifiedName: "Helixcer Sales" } };
+      const headerFormat = String(payload.header?.format || "NONE").toUpperCase();
+      const mediaFormats = new Set(["IMAGE", "VIDEO", "DOCUMENT"]);
+      return {
+        ok: true,
+        channelId,
+        item: {
+          templateId,
+          id: templateId,
+          name,
+          language: { code: language },
+          status: "PENDING",
+          category: String(payload.category || "UTILITY").toUpperCase(),
+          components: [
+            headerFormat === "TEXT" ? { type: "HEADER", format: "TEXT", text: payload.header.text }
+              : mediaFormats.has(headerFormat) ? { type: "HEADER", format: headerFormat } : null,
+            { type: "BODY", text: payload.body.text },
+            payload.footer?.text ? { type: "FOOTER", text: payload.footer.text } : null,
+            Array.isArray(payload.buttons) && payload.buttons.length
+              ? { type: "BUTTONS", buttons: payload.buttons.map((button) => ({
+                type: button.type,
+                text: button.text,
+                url: button.url,
+                phoneNumber: button.phoneNumber || button.phone_number,
+              })) }
+              : null,
+          ].filter(Boolean),
+          variables: [],
+          channelId,
+          channelName: channel.name,
+          channelEnabled: true,
+          providerDisplayName: channel.setup?.verifiedName || channel.name,
+        },
+      };
+    }
+
+    async deleteWhatsAppTemplate(payload) {
+      await smallDelay(120);
+      const templateId = String(payload?.templateId || "").trim();
+      const name = String(payload?.name || "").trim().toLowerCase();
+      const channelId = String(payload?.channelId || "").trim();
+      if (!templateId || !name || !channelId) {
+        throw Object.assign(new Error("Template channel, name, and ID are required."), { status: 400 });
+      }
+      return { ok: true, channelId, templateId, name, language: String(payload?.language || "") };
+    }
+
+    async getWhatsAppTemplateMappings() {
+      await smallDelay(80);
+      return {
+        items: clone(this.data.whatsappTemplateMappings || []),
+        sources: [
+          { value: "contact.displayName", label: "Contact name" },
+          { value: "contact.company", label: "Company" },
+          { value: "contact.tags", label: "Tags" },
+          { value: "contact.profileId", label: "Messaging ID" },
+          { value: "contact.email", label: "Email" },
+          { value: "contact.phone", label: "Phone" },
+          { value: "channel.name", label: "Channel name" },
+          { value: "workspace.name", label: "Workspace name" },
+          { value: "agent.displayName", label: "Agent name" },
+          { value: "constant", label: "Constant value" },
+        ],
+      };
+    }
+
+    async saveWhatsAppTemplateMappings(payload) {
+      await smallDelay(100);
+      const channelId = String(payload?.channelId || "").trim();
+      const templateName = String(payload?.templateName || "").trim().toLowerCase();
+      const templateLanguage = String(payload?.templateLanguage || "").trim();
+      const mappings = Array.isArray(payload?.mappings) ? payload.mappings : [];
+      if (!channelId || !templateName || !templateLanguage) {
+        throw Object.assign(new Error("Channel, template name, and language are required."), { status: 400 });
+      }
+      if (!this.data.whatsappTemplateMappings) this.data.whatsappTemplateMappings = [];
+      const keyMatch = (item) => item.channelId === channelId
+        && item.templateName === templateName
+        && item.templateLanguage === templateLanguage;
+      this.data.whatsappTemplateMappings = this.data.whatsappTemplateMappings.filter((item) => !keyMatch(item));
+      const item = {
+        channelId,
+        templateName,
+        templateLanguage,
+        mappings: clone(mappings),
+        updatedAt: new Date().toISOString(),
+        updatedBy: this.data.me?.email || "demo",
+      };
+      this.data.whatsappTemplateMappings.push(item);
+      return { item, sources: (await this.getWhatsAppTemplateMappings()).sources };
+    }
+
+    async getWhatsAppPaymentSettings(channelId) {
+      await smallDelay(80);
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      return {
+        channelId,
+        item: clone(channel.config?.paymentSettings || {
+          channelId,
+          defaultConfigurationName: "",
+          currency: "INR",
+          messageTemplate: "Please pay {{payment.total}} for {{payment.item_name}}.",
+          defaultProductId: "",
+          products: [],
+        }),
+      };
+    }
+
+    async updateWhatsAppPaymentSettings(payload) {
+      await smallDelay(120);
+      const channelId = String(payload?.channelId || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      channel.config ||= {};
+      channel.config.paymentSettings = clone({
+        channelId,
+        defaultConfigurationName: String(payload?.defaultConfigurationName || "").trim(),
+        currency: String(payload?.currency || "INR").trim().toUpperCase() || "INR",
+        messageTemplate: String(payload?.messageTemplate || "").trim() || "Please pay {{payment.total}} for {{payment.item_name}}.",
+        defaultProductId: String(payload?.defaultProductId || "").trim(),
+        products: asItems(payload?.products).map((item, index) => ({
+          id: String(item?.id || `product_${index + 1}`),
+          label: String(item?.label || "").trim(),
+          amount: String(item?.amount || "0.00").trim(),
+          quantity: Number(item?.quantity) || 1,
+          tax: String(item?.tax || "0.00").trim(),
+        })),
+      });
+      return { ok: true, channelId, item: clone(channel.config.paymentSettings) };
+    }
+
+    async getWhatsAppBusinessProfile(channelId) {
+      await smallDelay(80);
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      const profile = channel.config?.businessProfile || {
+        about: "",
+        address: "Demo Street 1",
+        description: "Demo WhatsApp business profile",
+        email: "hello@helixcer.demo",
+        profilePictureUrl: "",
+        websites: ["https://helixcer.demo"],
+        website: "https://helixcer.demo",
+        vertical: "RETAIL",
+        messagingProduct: "whatsapp",
+      };
+      return {
+        channelId,
+        item: clone(profile),
+        verticals: [
+          { value: "", label: "Not set" },
+          { value: "OTHER", label: "Other" },
+          { value: "RETAIL", label: "Shopping and Retail" },
+          { value: "PROF_SERVICES", label: "Professional Services" },
+        ],
+      };
+    }
+
+    async updateWhatsAppBusinessProfile(payload) {
+      await smallDelay(120);
+      const channelId = String(payload?.channelId || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      channel.config ||= {};
+      const website = String(payload?.website || "").trim();
+      channel.config.businessProfile = {
+        about: String(channel.config.businessProfile?.about || ""),
+        address: String(payload?.address || "").trim(),
+        description: String(payload?.description || "").trim(),
+        email: String(payload?.email || "").trim(),
+        profilePictureUrl: String(channel.config.businessProfile?.profilePictureUrl || ""),
+        websites: website ? [website] : [],
+        website,
+        vertical: String(payload?.vertical || "").trim().toUpperCase(),
+        messagingProduct: "whatsapp",
+      };
+      return {
+        ok: true,
+        channelId,
+        item: clone(channel.config.businessProfile),
+        updatedFields: ["description", "address", "email", "website", "vertical"],
+        verticals: (await this.getWhatsAppBusinessProfile(channelId)).verticals,
+      };
+    }
+
+    async uploadWhatsAppBusinessProfilePicture(formData) {
+      await smallDelay(140);
+      const channelId = String(formData?.get?.("channelId") || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      channel.config ||= {};
+      channel.config.businessProfile ||= {
+        about: "",
+        address: "",
+        description: "",
+        email: "",
+        profilePictureUrl: "",
+        websites: [],
+        website: "",
+        vertical: "",
+        messagingProduct: "whatsapp",
+      };
+      const file = formData?.get?.("file");
+      if (file && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        channel.config.businessProfile.profilePictureUrl = URL.createObjectURL(file);
+      }
+      return {
+        ok: true,
+        channelId,
+        profilePictureHandle: "demo-handle",
+        mimeType: String(file?.type || "image/jpeg"),
+        size: Number(file?.size || 0),
+        filename: String(file?.name || "profile.jpg"),
+        item: clone(channel.config.businessProfile),
+      };
+    }
+
+    async listWhatsAppPaymentConfigurations(channelId) {
+      await smallDelay(80);
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      return {
+        channelId,
+        items: [
+          { configurationName: "Federal_3250_UPI", providerType: "upi_vpa", providerName: "upi_vpa", status: "Active", merchantVpa: "helixcer1@fbl" },
+          { configurationName: "Razorpay", providerType: "razorpay", providerName: "razorpay", status: "Needs_Testing", merchantVpa: "" },
+        ].filter((item) => item.status === "Active"),
+        allCount: 2,
+        activeCount: 1,
+      };
+    }
+
     async getWhatsAppTemplates() {
       await smallDelay(180);
       const items = [
@@ -1097,6 +1609,7 @@
       const recipients = Array.isArray(payload.recipients) ? payload.recipients : [];
       const campaignId = `campaign-${Date.now().toString(36)}`;
       const now = new Date().toISOString();
+      const scheduledAt = String(payload.scheduledAt || "").trim();
       const item = {
         campaignId,
         name: payload.name || "Campaign",
@@ -1108,17 +1621,18 @@
         templateName: payload.template?.name || "",
         templateLanguage: payload.template?.language?.code || "",
         messageBody: payload.text || "",
-        status: "completed",
+        status: scheduledAt ? "scheduled" : "completed",
+        scheduledAt,
         totalCount: recipients.length,
-        pendingCount: 0,
-        sentCount: recipients.length,
-        deliveredCount: recipients.length,
+        pendingCount: scheduledAt ? recipients.length : 0,
+        sentCount: scheduledAt ? 0 : recipients.length,
+        deliveredCount: scheduledAt ? 0 : recipients.length,
         readCount: 0,
         failedCount: 0,
         createdBy: "Demo",
         createdAt: now,
         updatedAt: now,
-        completedAt: now,
+        completedAt: scheduledAt ? "" : now,
       };
       this.data.campaigns = [item, ...(this.data.campaigns || [])];
       this.data.campaignRecipients = this.data.campaignRecipients || {};
@@ -1389,16 +1903,103 @@
       return { ok: true, deleted: true, item: clone(item) };
     }
 
+    async mergeContacts({ contactIds = [], primaryContactId = "", displayName = "" } = {}) {
+      await smallDelay(120);
+      const ids = [...new Set(asItems(contactIds).map(String).filter(Boolean))];
+      if (ids.length < 2) throw new Error("Select at least two contacts to merge.");
+      const contacts = ids.map((contactId) => this.data.contacts.find((contact) => contact.contactId === contactId));
+      if (contacts.some((contact) => !contact)) throw new Error("One or more contacts were not found.");
+      const survivorId = primaryContactId && ids.includes(primaryContactId) ? primaryContactId : ids[0];
+      const survivor = contacts.find((contact) => contact.contactId === survivorId);
+      const losers = contacts.filter((contact) => contact.contactId !== survivorId);
+      const mergedTags = [...new Set(contacts.flatMap((contact) => asItems(contact.tags).map(String)))].slice(0, 20);
+      survivor.displayName = displayName || survivor.displayName;
+      survivor.company = survivor.company || losers.map((contact) => contact.company).find(Boolean) || "";
+      survivor.tags = mergedTags;
+      survivor.platformIds = { ...(survivor.platformIds || {}) };
+      survivor.identities = asItems(survivor.identities);
+      for (const loser of losers) {
+        for (const [platform, profileId] of Object.entries(loser.platformIds || {})) {
+          if (!survivor.platformIds[platform] && profileId) survivor.platformIds[platform] = profileId;
+        }
+        for (const identity of asItems(loser.identities)) {
+          if (!survivor.identities.some((item) => item.identityId === identity.identityId
+            || (item.platform === identity.platform && item.profileId === identity.profileId))) {
+            survivor.identities.push(clone(identity));
+          }
+        }
+      }
+      const removedConversationIds = [];
+      const removedConversationIdsByContact = {};
+      let conversationId = "";
+      const survivorConversation = this.data.conversations.find((conversation) => conversation.contactId === survivorId);
+      if (survivorConversation) conversationId = survivorConversation.conversationId;
+      for (const loser of losers) {
+        removedConversationIdsByContact[loser.contactId] = [];
+        const loserConversations = this.data.conversations.filter((conversation) => conversation.contactId === loser.contactId);
+        for (const conversation of loserConversations) {
+          if (!conversationId) {
+            conversation.contactId = survivorId;
+            conversationId = conversation.conversationId;
+            continue;
+          }
+          const messages = this.data.messages[conversation.conversationId] || [];
+          this.data.messages[conversationId] = [...(this.data.messages[conversationId] || []), ...messages]
+            .sort((left, right) => String(left.timestamp).localeCompare(String(right.timestamp)));
+          delete this.data.messages[conversation.conversationId];
+          removedConversationIds.push(conversation.conversationId);
+          removedConversationIdsByContact[loser.contactId].push(conversation.conversationId);
+          this.data.conversations = this.data.conversations.filter((item) => item.conversationId !== conversation.conversationId);
+        }
+        this.data.contacts = this.data.contacts.filter((contact) => contact.contactId !== loser.contactId);
+      }
+      if (conversationId) {
+        const conversation = this.data.conversations.find((item) => item.conversationId === conversationId);
+        if (conversation) {
+          conversation.contactId = survivorId;
+          conversation.subject = survivor.displayName;
+          this.emit({ type: "conversation.updated", conversationId, conversation: clone(conversation) });
+        }
+      }
+      this.emit({ type: "contact.updated", contactId: survivorId, item: clone(survivor) });
+      return {
+        ok: true,
+        contactId: survivorId,
+        mergedContactIds: losers.map((contact) => contact.contactId),
+        conversationId,
+        removedConversationIds,
+        removedConversationIdsByContact,
+        item: clone(survivor),
+      };
+    }
+
     async createChannel(payload) {
       await smallDelay(140);
+      const channelId = `channel-${Date.now().toString(36)}`;
+      const isAmazonInSeller = payload.connectorType === "amazon_in_seller";
+      const inboundEmail = isAmazonInSeller ? `${channelId}@helixcer.win` : "";
       const channel = {
-        channelId: `channel-${Date.now().toString(36)}`,
+        channelId,
         name: payload.name,
         connectorType: payload.connectorType,
         enabled: payload.enabled !== false,
-        config: clone(payload.config || {}),
-        setup: { credentialsPresent: Object.values(payload.credentials || {}).some(Boolean) },
-        health: Object.values(payload.credentials || {}).some(Boolean) ? "configured" : "setup_required",
+        config: {
+          ...clone(payload.config || {}),
+          ...(isAmazonInSeller ? { authMode: "amazon_in_seller_email", inboundEmail } : {}),
+        },
+        setup: isAmazonInSeller
+          ? {
+              credentialsPresent: true,
+              credentialsVerifiedAt: new Date().toISOString(),
+              authMode: "amazon_in_seller_email",
+              inboundEmail,
+              verifiedName: payload.name,
+              callbackPath: "",
+            }
+          : { credentialsPresent: Object.values(payload.credentials || {}).some(Boolean) },
+        health: isAmazonInSeller
+          ? "connected"
+          : (Object.values(payload.credentials || {}).some(Boolean) ? "configured" : "setup_required"),
       };
       this.data.channels.push(channel);
       if (payload.credentials?.verifyToken) this.verifyTokens.set(channel.channelId, payload.credentials.verifyToken);
@@ -1489,12 +2090,27 @@
     }
 
     async request(path, options = {}) {
-      const headers = new Headers(options.headers || {});
+      const { timeoutMs, ...fetchOptions } = options;
+      const headers = new Headers(fetchOptions.headers || {});
       if (!headers.has("Accept")) headers.set("Accept", "application/json");
-      const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
-      if (options.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const isFormData = typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
+      if (fetchOptions.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
       if (this.recoveryToken) headers.set("Authorization", `Bearer ${this.recoveryToken}`);
-      const response = await fetch(`${this.base}${path}`, { ...options, headers, credentials: "include" });
+      const signal = fetchOptions.signal
+        || (Number.isFinite(timeoutMs) && timeoutMs > 0 && typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(timeoutMs)
+          : undefined);
+      let response;
+      try {
+        response = await fetch(`${this.base}${path}`, { ...fetchOptions, headers, credentials: "include", signal });
+      } catch (error) {
+        if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+          const timeout = new Error("The request timed out. Check your connection and try again.");
+          timeout.status = 504;
+          throw timeout;
+        }
+        throw error;
+      }
       const contentType = response.headers.get("content-type") || "";
       const payload = contentType.includes("application/json") ? await response.json() : await response.text();
       if (!response.ok) {
@@ -1529,6 +2145,40 @@
       if (name) url.searchParams.set("name", name);
       if (channelId) url.searchParams.set("channelId", channelId);
       return url.toString();
+    }
+
+    instagramLoginConnectUrl({ name = "", channelId = "" } = {}) {
+      if (this.isDemo) return "#";
+      const url = new URL("/api/channels/oauth/instagram/start", this.base);
+      const returnTo = new URL(location.pathname || "/", location.origin);
+      returnTo.hash = "#channels";
+      url.searchParams.set("return_to", returnTo.toString());
+      if (name) url.searchParams.set("name", name);
+      if (channelId) url.searchParams.set("channelId", channelId);
+      return url.toString();
+    }
+
+    getInstagramLoginConfig() {
+      return this.isDemo
+        ? Promise.resolve({ available: false, provider: "instagram" })
+        : this.request("/api/channels/oauth/instagram/config");
+    }
+
+    messengerLoginConnectUrl({ name = "", channelId = "" } = {}) {
+      if (this.isDemo) return "#";
+      const url = new URL("/api/channels/oauth/messenger/start", this.base);
+      const returnTo = new URL(location.pathname || "/", location.origin);
+      returnTo.hash = "#channels";
+      url.searchParams.set("return_to", returnTo.toString());
+      if (name) url.searchParams.set("name", name);
+      if (channelId) url.searchParams.set("channelId", channelId);
+      return url.toString();
+    }
+
+    getMessengerLoginConfig() {
+      return this.isDemo
+        ? Promise.resolve({ available: false, provider: "facebook_messenger" })
+        : this.request("/api/channels/oauth/messenger/config");
     }
 
     getGoogleReviewsPending(token) {
@@ -1587,6 +2237,23 @@
       return this.isDemo ? this.demo.me() : this.request("/api/me");
     }
 
+    listPlatformNotifications() {
+      if (this.isDemo) {
+        return Promise.resolve({ ok: true, unreadCount: 0, items: state.platformNotifications || [] });
+      }
+      return this.request("/api/notifications");
+    }
+
+    markPlatformNotificationRead(notificationId) {
+      if (this.isDemo) return Promise.resolve({ ok: true, updated: true });
+      return this.request(`/api/notifications/${encodeURIComponent(notificationId)}/read`, { method: "POST" });
+    }
+
+    markAllPlatformNotificationsRead() {
+      if (this.isDemo) return Promise.resolve({ ok: true, updated: 0 });
+      return this.request("/api/notifications/read-all", { method: "POST" });
+    }
+
     updateProfile(payload) {
       return this.isDemo
         ? this.demo.updateProfile(payload)
@@ -1638,6 +2305,16 @@
         : this.request("/api/workspace", { method: "PATCH", body: JSON.stringify(payload) });
     }
 
+    getAutomation() {
+      return this.isDemo ? this.demo.getAutomation() : this.request("/api/automation");
+    }
+
+    updateAutomation(payload) {
+      return this.isDemo
+        ? this.demo.updateAutomation(payload)
+        : this.request("/api/automation", { method: "PATCH", body: JSON.stringify(payload) });
+    }
+
     getMessages(conversationId, { before = "", limit = 100 } = {}) {
       if (this.isDemo) return this.demo.getMessages(conversationId, { before, limit });
       const query = new URLSearchParams();
@@ -1664,6 +2341,15 @@
           body: JSON.stringify({ text, ...(replyToMessageId ? { replyToMessageId } : {}),
             ...(route.channelId ? { channelId: route.channelId } : {}),
             ...(route.identityId ? { identityId: route.identityId } : {}) }),
+        });
+    }
+
+    addNote(conversationId, text) {
+      return this.isDemo
+        ? this.demo.addNote(conversationId, text)
+        : this.request(`/api/conversations/${encodeURIComponent(conversationId)}/notes`, {
+          method: "POST",
+          body: JSON.stringify({ text }),
         });
     }
 
@@ -1698,10 +2384,139 @@
         })()}`);
     }
 
-    getWhatsAppTemplates() {
+    getPaymentConfigurations(conversationId, route = {}) {
+      return this.isDemo
+        ? this.demo.getPaymentConfigurations?.(conversationId) || Promise.resolve({ items: [] })
+        : this.request(`/api/conversations/${encodeURIComponent(conversationId)}/payment-configurations${(() => {
+          const query = new URLSearchParams();
+          if (route.channelId) query.set("channelId", route.channelId);
+          if (route.identityId) query.set("identityId", route.identityId);
+          return query.size ? `?${query}` : "";
+        })()}`);
+    }
+
+    sendPaymentRequest(conversationId, payload, route = {}) {
+      return this.isDemo
+        ? this.demo.sendPaymentRequest?.(conversationId, payload, route)
+          || Promise.reject(new Error("Payment requests are unavailable in demo mode."))
+        : this.request(`/api/conversations/${encodeURIComponent(conversationId)}/payment-request`, {
+          method: "POST",
+          body: JSON.stringify({
+            ...payload,
+            ...(route.channelId ? { channelId: route.channelId } : {}),
+            ...(route.identityId ? { identityId: route.identityId } : {}),
+          }),
+        });
+    }
+
+    getWhatsAppTemplates({ refresh = false } = {}) {
+      const query = refresh ? "?refresh=1" : "";
       return this.isDemo
         ? this.demo.getWhatsAppTemplates()
-        : this.request("/api/channel-data/whatsapp-templates");
+        : this.request(`/api/channel-data/whatsapp-templates${query}`);
+    }
+
+    createWhatsAppTemplate(payload) {
+      return this.isDemo
+        ? this.demo.createWhatsAppTemplate(payload)
+        : this.request("/api/channel-data/whatsapp-templates", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          timeoutMs: 90000,
+        });
+    }
+
+    updateWhatsAppTemplate(payload) {
+      return this.isDemo
+        ? this.demo.updateWhatsAppTemplate(payload)
+        : this.request("/api/channel-data/whatsapp-templates", {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+          timeoutMs: 120000,
+        });
+    }
+
+    deleteWhatsAppTemplate(payload) {
+      return this.isDemo
+        ? this.demo.deleteWhatsAppTemplate(payload)
+        : this.request("/api/channel-data/whatsapp-templates", {
+          method: "DELETE",
+          body: JSON.stringify(payload),
+          timeoutMs: 90000,
+        });
+    }
+
+    uploadWhatsAppTemplateSampleMedia(formData) {
+      return this.isDemo
+        ? this.demo.uploadWhatsAppTemplateSampleMedia(formData)
+        : this.request("/api/channel-data/whatsapp-templates/sample-media", {
+          method: "POST",
+          body: formData,
+          timeoutMs: 120000,
+        });
+    }
+
+    getWhatsAppTemplateMappings() {
+      return this.isDemo
+        ? this.demo.getWhatsAppTemplateMappings()
+        : this.request("/api/channel-data/whatsapp-template-mappings");
+    }
+
+    saveWhatsAppTemplateMappings(payload) {
+      return this.isDemo
+        ? this.demo.saveWhatsAppTemplateMappings(payload)
+        : this.request("/api/channel-data/whatsapp-template-mappings", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
+    getWhatsAppPaymentSettings(channelId) {
+      const query = new URLSearchParams({ channelId: String(channelId || "") });
+      return this.isDemo
+        ? this.demo.getWhatsAppPaymentSettings(channelId)
+        : this.request(`/api/channel-data/whatsapp-payments?${query}`);
+    }
+
+    updateWhatsAppPaymentSettings(payload) {
+      return this.isDemo
+        ? this.demo.updateWhatsAppPaymentSettings(payload)
+        : this.request("/api/channel-data/whatsapp-payments", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
+    listWhatsAppPaymentConfigurations(channelId) {
+      const query = new URLSearchParams({ channelId: String(channelId || "") });
+      return this.isDemo
+        ? this.demo.listWhatsAppPaymentConfigurations(channelId)
+        : this.request(`/api/channel-data/whatsapp-payments/configurations?${query}`);
+    }
+
+    getWhatsAppBusinessProfile(channelId) {
+      const query = new URLSearchParams({ channelId: String(channelId || "") });
+      return this.isDemo
+        ? this.demo.getWhatsAppBusinessProfile(channelId)
+        : this.request(`/api/channel-data/whatsapp-business-profile?${query}`);
+    }
+
+    updateWhatsAppBusinessProfile(payload) {
+      return this.isDemo
+        ? this.demo.updateWhatsAppBusinessProfile(payload)
+        : this.request("/api/channel-data/whatsapp-business-profile", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
+    uploadWhatsAppBusinessProfilePicture(formData) {
+      return this.isDemo
+        ? this.demo.uploadWhatsAppBusinessProfilePicture(formData)
+        : this.request("/api/channel-data/whatsapp-business-profile/picture", {
+          method: "POST",
+          body: formData,
+        });
     }
 
     importChat(payload, { signal } = {}) {
@@ -1814,13 +2629,13 @@
 
     exportContacts() {
       if (this.isDemo) {
-        const headers = ["Contact ID", "Name", "Company", "Tags", "WhatsApp ID", "Telegram ID", "Instagram ID", "Facebook ID", "Email ID"];
+        const headers = ["Contact ID", "Name", "Company", "Tags", "WhatsApp ID", "Telegram ID", "Instagram ID", "Facebook ID", "Email ID", "Google ID", "Amazon India Seller ID"];
         const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
         const rows = this.demo.data.contacts.map((raw) => {
           const contact = normalizeContact(raw);
           const ids = contactPlatformIds(contact);
           return [contact.contactId, contact.displayName, contact.company, contact.tags.join(", "), ids.whatsapp,
-            ids.telegram, ids.instagram, ids.facebook, ids.email].map(escape).join(",");
+            ids.telegram, ids.instagram, ids.facebook, ids.email, ids.google, ids.amazon_in_seller].map(escape).join(",");
         });
         return Promise.resolve([headers.map(escape).join(","), ...rows].join("\r\n"));
       }
@@ -1859,6 +2674,12 @@
       return this.isDemo
         ? this.demo.deleteContact(contactId)
         : this.request(`/api/contacts/${encodeURIComponent(contactId)}`, { method: "DELETE" });
+    }
+
+    mergeContacts(payload) {
+      return this.isDemo
+        ? this.demo.mergeContacts(payload)
+        : this.request("/api/contacts/merge", { method: "POST", body: JSON.stringify(payload) });
     }
 
     getPushConfig() {
@@ -1903,10 +2724,92 @@
         : this.request(`/api/channels/${encodeURIComponent(channelId)}/verify`, { method: "POST" });
     }
 
+    registerWhatsAppWebhook(channelId) {
+      return this.isDemo
+        ? Promise.resolve({
+          ok: true,
+          channelId,
+          health: "connected",
+          webhookVerifiedAt: new Date().toISOString(),
+        })
+        : this.request(`/api/channels/${encodeURIComponent(channelId)}/register-webhook`, { method: "POST" });
+    }
+
+    syncWhatsAppCoexistenceHistory(channelId) {
+      return this.isDemo
+        ? Promise.resolve({
+          ok: true,
+          channelId,
+          coexistence: true,
+          coexistenceSync: {
+            status: "running",
+            progress: 0,
+            imported: 0,
+            startedAt: new Date().toISOString(),
+          },
+        })
+        : this.request(`/api/channels/${encodeURIComponent(channelId)}/sync-coexistence-history`, { method: "POST" });
+    }
+
+    cancelWhatsAppCoexistenceSync(channelId) {
+      return this.isDemo
+        ? Promise.resolve({
+          ok: true,
+          channelId,
+          coexistenceSync: {
+            status: "cancelled",
+            progress: 0,
+            imported: 0,
+            cancelledAt: new Date().toISOString(),
+          },
+        })
+        : this.request(`/api/channels/${encodeURIComponent(channelId)}/cancel-coexistence-sync`, { method: "POST" });
+    }
+
+    syncGoogleReviews(channelId) {
+      return this.isDemo
+        ? Promise.resolve({
+          ok: true,
+          channelId,
+          imported: 2,
+          updated: 0,
+          reviewsSync: {
+            status: "idle",
+            imported: 2,
+            updated: 0,
+            lastSyncAt: new Date().toISOString(),
+          },
+        })
+        : this.request(`/api/channels/${encodeURIComponent(channelId)}/sync-reviews`, { method: "POST" });
+    }
+
     getVerifyToken(channelId) {
       return this.isDemo
         ? this.demo.getVerifyToken(channelId)
         : this.request(`/api/channels/${encodeURIComponent(channelId)}/verify-token`);
+    }
+
+    getWhatsAppEmbeddedSignupConfig() {
+      return this.isDemo
+        ? Promise.resolve({ available: false, provider: "whatsapp_cloud" })
+        : this.request("/api/channels/meta/embedded-signup/config");
+    }
+
+    completeWhatsAppEmbeddedSignup(payload) {
+      return this.isDemo
+        ? Promise.resolve({
+          ok: true,
+          created: true,
+          channelId: "demo-whatsapp-embedded",
+          name: payload.name || "WhatsApp",
+          health: "webhook_required",
+          authMode: "embedded_signup",
+          phoneRegistered: true,
+        })
+        : this.request("/api/channels/oauth/whatsapp-embedded/complete", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
     }
 
     webhookUrl(channel) {
@@ -1918,6 +2821,7 @@
             : connectorType === "facebook_messenger" ? "facebook-messenger"
               : connectorType;
       const base = this.isDemo ? "https://api.chat.helixcer.com" : this.base;
+      // Prefer setup.callbackPath from the API (fixed /webhooks/instagram-app for Helixcer Meta app).
       const sharedInstagramPath = connectorType === "instagram" && channel?.config?.appId
         ? `/webhooks/instagram-app/${encodeURIComponent(channel.config.appId)}`
         : "";
@@ -2172,10 +3076,12 @@
 
   function canAdmin() {
     return hasPermission("team.manage")
-      || hasPermission("channels.manage")
+      || hasAnyChannelPermission()
+      || hasPermission("integrations.manage")
       || hasPermission("developer.manage")
       || hasPermission("roles.manage")
-      || hasPermission("workspace.edit");
+      || hasPermission("workspace.edit")
+      || hasPermission("automation.manage");
   }
 
   function isOwner() {
@@ -2189,11 +3095,27 @@
     const value = state.currentUser.permissions?.[group]?.[field];
     if (typeof value === "boolean") return value;
     if (typeof value === "string") return value !== "none";
-    if (["channels.manage", "developer.manage", "team.manage", "roles.manage", "workspace.edit",
+    if (["channels.manage", "channels.templates", "channels.payments", "channels.import", "integrations.manage",
+      "developer.manage", "team.manage", "roles.manage", "workspace.edit", "automation.manage",
       "contacts.delete", "chats.delete"].includes(path)) {
       return ["owner", "admin"].includes(state.currentUser.role);
     }
     return true;
+  }
+
+  function hasAnyChannelPermission() {
+    return hasPermission("channels.manage")
+      || hasPermission("channels.templates")
+      || hasPermission("channels.payments")
+      || hasPermission("channels.import");
+  }
+
+  function permissionFallbackRoute() {
+    if (hasPermission("settings.view")) return "settings";
+    if (hasPermission("support.view")) return "support";
+    if (hasPermission("workspace.view")) return "workspace";
+    if (hasPermission("contacts.view")) return "contacts";
+    return "settings";
   }
 
   function chatPermissionScope(action = "view") {
@@ -2314,6 +3236,224 @@
     }
   }
 
+  function defaultAutomationSettings() {
+    return {
+      greetingEnabled: false,
+      greetingMessage: "",
+      greetingIntervalHours: 24,
+      greetingChannelIds: [],
+      oooEnabled: false,
+      oooMessage: "",
+      oooTimezone: "Asia/Kolkata",
+      oooStartTime: "18:00",
+      oooEndTime: "09:00",
+      oooChannelIds: [],
+    };
+  }
+
+  function normalizeAutomationSettings(raw = {}) {
+    const item = raw && typeof raw === "object" ? raw : {};
+    const interval = Number(item.greetingIntervalHours);
+    return {
+      ...defaultAutomationSettings(),
+      greetingEnabled: Boolean(item.greetingEnabled),
+      greetingMessage: String(item.greetingMessage || ""),
+      greetingIntervalHours: Number.isFinite(interval) ? interval : 24,
+      greetingChannelIds: normalizeAllowedChannelIds(item.greetingChannelIds ?? item.greeting_channel_ids),
+      oooEnabled: Boolean(item.oooEnabled),
+      oooMessage: String(item.oooMessage || ""),
+      oooTimezone: String(item.oooTimezone || "Asia/Kolkata"),
+      oooStartTime: String(item.oooStartTime || "18:00"),
+      oooEndTime: String(item.oooEndTime || "09:00"),
+      oooChannelIds: normalizeAllowedChannelIds(item.oooChannelIds ?? item.ooo_channel_ids),
+    };
+  }
+
+  function automationChannelHostIds(kind) {
+    return kind === "ooo"
+      ? {
+          options: "automationOooChannelOptions",
+          empty: "automationOooChannelEmpty",
+          selectAll: "automationOooSelectAll",
+          checkboxName: "oooChannelIds",
+        }
+      : {
+          options: "automationGreetingChannelOptions",
+          empty: "automationGreetingChannelEmpty",
+          selectAll: "automationGreetingSelectAll",
+          checkboxName: "greetingChannelIds",
+        };
+  }
+
+  function selectedAutomationChannelIds(kind) {
+    const { options, checkboxName } = automationChannelHostIds(kind);
+    return [...document.querySelectorAll(`#${options} input[name="${checkboxName}"]:checked`)]
+      .map((input) => input.value)
+      .filter(Boolean);
+  }
+
+  function updateAutomationSelectAllLabel(kind) {
+    const { options, selectAll, checkboxName } = automationChannelHostIds(kind);
+    const button = $(selectAll);
+    const boxes = [...document.querySelectorAll(`#${options} input[name="${checkboxName}"]`)];
+    if (!button) return;
+    const allSelected = boxes.length > 0 && boxes.every((input) => input.checked);
+    button.textContent = allSelected ? "Clear all" : "Select all";
+  }
+
+  function toggleAutomationSelectAllChannels(kind = "greeting") {
+    const { options, checkboxName } = automationChannelHostIds(kind);
+    const boxes = [...document.querySelectorAll(`#${options} input[name="${checkboxName}"]`)];
+    if (!boxes.length) return;
+    const allSelected = boxes.every((input) => input.checked);
+    boxes.forEach((input) => { input.checked = !allSelected; });
+    updateAutomationSelectAllLabel(kind);
+  }
+
+  function renderAutomationChannelOptions(kind, selectedIds = null) {
+    const ids = automationChannelHostIds(kind);
+    const host = $(ids.options);
+    const empty = $(ids.empty);
+    const selectAll = $(ids.selectAll);
+    if (!host || !empty || !selectAll) return;
+    const selected = selectedIds === null
+      ? new Set(selectedAutomationChannelIds(kind))
+      : new Set(normalizeAllowedChannelIds(selectedIds));
+    host.replaceChildren();
+    const channels = asItems(state.channels).slice().sort((left, right) =>
+      String(left.name || "").localeCompare(String(right.name || ""), undefined, { sensitivity: "base" }));
+    empty.hidden = channels.length > 0;
+    selectAll.disabled = channels.length === 0;
+    channels.forEach((channel) => {
+      const option = element("label", "invite-channel-option");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.name = ids.checkboxName;
+      checkbox.value = channel.channelId;
+      checkbox.checked = selected.has(channel.channelId);
+      const copy = document.createElement("span");
+      copy.append(document.createTextNode(channel.name || channel.channelId));
+      const meta = document.createElement("small");
+      meta.textContent = channelStyles[channel.connectorType]?.label || channel.connectorType || "Channel";
+      copy.append(meta);
+      option.append(checkbox, copy);
+      host.append(option);
+    });
+    updateAutomationSelectAllLabel(kind);
+  }
+
+  function setAutomationFormBusy(busy) {
+    state.automationSettingsLoading = busy;
+    const editable = hasPermission("automation.manage") && state.automationSettingsLoaded && !busy;
+    const form = $("automationForm");
+    if (!form) return;
+    form.querySelectorAll("input, textarea, select, button").forEach((field) => {
+      field.disabled = !editable;
+    });
+    if ($("automationSaveButton")) $("automationSaveButton").disabled = !editable;
+    ["automationGreetingSelectAll", "automationOooSelectAll"].forEach((id) => {
+      const button = $(id);
+      if (!button) return;
+      if (!editable) button.disabled = true;
+      else {
+        const kind = id.includes("Ooo") ? "ooo" : "greeting";
+        const { options, checkboxName } = automationChannelHostIds(kind);
+        button.disabled = !document.querySelector(`#${options} input[name="${checkboxName}"]`);
+      }
+    });
+  }
+
+  function renderAutomationSettings(settings = state.automationSettings) {
+    const form = $("automationForm");
+    if (!form) return;
+    const item = normalizeAutomationSettings(settings || defaultAutomationSettings());
+    state.automationSettings = item;
+    $("automationGreetingEnabled").checked = item.greetingEnabled;
+    $("automationGreetingMessage").value = item.greetingMessage;
+    $("automationGreetingInterval").value = String(item.greetingIntervalHours);
+    $("automationOooEnabled").checked = item.oooEnabled;
+    $("automationOooMessage").value = item.oooMessage;
+    $("automationOooTimezone").value = item.oooTimezone;
+    $("automationOooStart").value = item.oooStartTime;
+    $("automationOooEnd").value = item.oooEndTime;
+    renderAutomationChannelOptions("greeting", item.greetingChannelIds);
+    renderAutomationChannelOptions("ooo", item.oooChannelIds);
+    setAutomationFormBusy(false);
+  }
+
+  async function loadAutomationSettings({ force = false } = {}) {
+    if (!state.api || state.authStatus !== "authenticated") return;
+    if (state.automationSettingsLoading || (state.automationSettingsLoaded && !force)) {
+      if (state.automationSettingsLoaded) renderAutomationSettings();
+      return;
+    }
+    $("automationSaveState").textContent = "Loading…";
+    setAutomationFormBusy(true);
+    try {
+      const response = await state.api.getAutomation();
+      state.automationSettings = normalizeAutomationSettings(response?.item || response);
+      state.automationSettingsLoaded = true;
+      renderAutomationSettings();
+      $("automationSaveState").textContent = "";
+    } catch (error) {
+      $("automationSaveState").textContent = "Unable to load automation settings";
+      setAutomationFormBusy(false);
+      if (state.route === "automation") showToast("Automation settings were not loaded", error.message, true);
+    }
+  }
+
+  async function saveAutomationSettings(form) {
+    if (!hasPermission("automation.manage") || state.automationSettingsLoading) return;
+    if (!form.reportValidity()) return;
+    const data = new FormData(form);
+    const payload = {
+      greetingEnabled: $("automationGreetingEnabled").checked,
+      greetingMessage: String(data.get("greetingMessage") || "").trim(),
+      greetingIntervalHours: Number(data.get("greetingIntervalHours")),
+      greetingChannelIds: selectedAutomationChannelIds("greeting"),
+      oooEnabled: $("automationOooEnabled").checked,
+      oooMessage: String(data.get("oooMessage") || "").trim(),
+      oooTimezone: String(data.get("oooTimezone") || "").trim(),
+      oooStartTime: String(data.get("oooStartTime") || "").trim(),
+      oooEndTime: String(data.get("oooEndTime") || "").trim(),
+      oooChannelIds: selectedAutomationChannelIds("ooo"),
+    };
+    if (payload.greetingEnabled && !payload.greetingMessage) {
+      $("automationGreetingMessage").setCustomValidity("Enter a greeting message before enabling greeting automation.");
+      form.reportValidity();
+      $("automationGreetingMessage").setCustomValidity("");
+      return;
+    }
+    if (payload.oooEnabled && !payload.oooMessage) {
+      $("automationOooMessage").setCustomValidity("Enter an out of office message before enabling it.");
+      form.reportValidity();
+      $("automationOooMessage").setCustomValidity("");
+      return;
+    }
+    if (payload.greetingEnabled && !payload.greetingChannelIds.length) {
+      showToast("Select greeting channels", "Choose at least one channel before enabling greeting automation.", true);
+      return;
+    }
+    if (payload.oooEnabled && !payload.oooChannelIds.length) {
+      showToast("Select out of office channels", "Choose at least one channel before enabling out of office automation.", true);
+      return;
+    }
+    $("automationSaveState").textContent = "Saving…";
+    setAutomationFormBusy(true);
+    try {
+      const response = await state.api.updateAutomation(payload);
+      state.automationSettings = normalizeAutomationSettings(response?.item || { ...state.automationSettings, ...payload });
+      state.automationSettingsLoaded = true;
+      renderAutomationSettings();
+      $("automationSaveState").textContent = "Saved";
+      showToast("Automation saved", "Greeting and out of office settings are up to date.");
+    } catch (error) {
+      $("automationSaveState").textContent = "Changes not saved";
+      setAutomationFormBusy(false);
+      showToast("Automation was not updated", error.message, true);
+    }
+  }
+
   function showAuthChecking() {
     state.authStatus = "checking";
     $("sessionSplash").hidden = false;
@@ -2326,6 +3466,9 @@
     state.currentUser = null;
     state.workspaceProfile = null;
     state.workspaceProfileLoaded = false;
+    state.automationSettings = null;
+    state.automationSettingsLoaded = false;
+    state.automationSettingsLoading = false;
     state.recentVerifyTokens.clear();
     if (state.disconnectRealtime) state.disconnectRealtime();
     state.disconnectRealtime = null;
@@ -2375,6 +3518,7 @@
     renderCurrentUser();
     applyPermissions();
     startRealtime();
+    loadPlatformNotifications().catch(() => {});
   }
 
   function renderCurrentUser() {
@@ -2403,17 +3547,32 @@
       node.hidden = !hasPermission(node.dataset.permission);
     });
     document.querySelectorAll("[data-owner-only]").forEach((node) => { node.hidden = !isOwner(); node.disabled = !isOwner(); });
+    if ($("channelNavGroup")) $("channelNavGroup").hidden = !hasAnyChannelPermission();
+    if ($("channelDataNavToggle")) {
+      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.payments") || hasPermission("channels.import"));
+    }
     setWorkspaceFormBusy(state.workspaceProfileLoading);
+    if (state.automationSettingsLoaded) setAutomationFormBusy(state.automationSettingsLoading);
     if (!state.currentUser) return;
     const blockedRoutes = [];
     if (!hasPermission("contacts.view")) blockedRoutes.push("contacts");
     if (!hasPermission("campaigns.view")) blockedRoutes.push("campaigns");
-    if (!hasPermission("channels.manage")) blockedRoutes.push("channels", "whatsapp-templates", "import-chat");
+    if (!hasPermission("channels.manage")) blockedRoutes.push("channels");
+    if (!hasPermission("channels.templates")) blockedRoutes.push("whatsapp-templates");
+    if (!hasPermission("channels.payments")) blockedRoutes.push("whatsapp-payments");
+    if (!hasPermission("channels.import")) blockedRoutes.push("import-chat");
+    if (!hasPermission("integrations.manage")) blockedRoutes.push("integrations");
     if (!hasPermission("developer.manage")) blockedRoutes.push("developer");
     if (!hasPermission("team.manage")) blockedRoutes.push("team");
     if (!hasPermission("roles.manage")) blockedRoutes.push("roles");
+    if (!hasPermission("workspace.view")) blockedRoutes.push("workspace");
+    if (!hasPermission("automation.manage")) blockedRoutes.push("automation");
+    if (!hasPermission("settings.view")) blockedRoutes.push("settings");
+    if (!hasPermission("support.view")) blockedRoutes.push("support");
     if (chatPermissionScope("view") === "none") blockedRoutes.push("inbox");
-    if (blockedRoutes.includes(state.route)) setRoute(chatPermissionScope("view") === "none" ? "settings" : "inbox");
+    if (blockedRoutes.includes(state.route)) {
+      setRoute(chatPermissionScope("view") === "none" ? permissionFallbackRoute() : "inbox");
+    }
   }
 
   async function initializeSession() {
@@ -2470,6 +3629,8 @@
       ]);
       await applyLocationRoute();
       await consumeGoogleReviewsOAuthReturn();
+      await consumeInstagramOAuthReturn();
+      await consumeMessengerOAuthReturn();
     } catch (error) {
       const message = error.status === 403
         ? "Your account does not currently have access to this workspace."
@@ -2539,6 +3700,8 @@
     ]);
     await applyLocationRoute();
     await consumeGoogleReviewsOAuthReturn();
+    await consumeInstagramOAuthReturn();
+    await consumeMessengerOAuthReturn();
   }
 
   async function submitPasswordLogin(form) {
@@ -2652,6 +3815,10 @@
     if (["instagram", "instagram_messaging", "ig"].includes(normalized)) return "instagram";
     if (["facebook", "facebook_messenger", "messenger", "fb"].includes(normalized)) return "facebook";
     if (["email", "gmail", "outlook", "mail"].includes(normalized)) return "email";
+    if (["google", "google_reviews", "google_business", "gbp"].includes(normalized)) return "google";
+    if (["amazon", "amazon_seller", "amazon_seller_email", "amazon_in", "amazon_in_seller", "amazon_in_seller_email"].includes(normalized)) {
+      return "amazon_in_seller";
+    }
     return identityPlatforms[normalized] ? normalized : "";
   }
 
@@ -3027,6 +4194,73 @@
     };
   }
 
+  function normalizePaymentRequest(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const referenceId = String(raw.referenceId || "").trim().slice(0, 35);
+    const amountValue = Number(raw.amountValue);
+    if (!referenceId || !Number.isFinite(amountValue) || amountValue <= 0) return null;
+    const quantity = Math.max(1, Math.floor(Number(raw.quantity) || 1));
+    const taxValue = Math.max(0, Math.floor(Number(raw.taxValue) || 0));
+    const currency = String(raw.currency || "INR").trim().slice(0, 8) || "INR";
+    const totalRaw = Number(raw.totalValue);
+    const totalValue = Number.isFinite(totalRaw)
+      ? Math.floor(totalRaw)
+      : (Math.floor(amountValue) * quantity) + taxValue;
+    const itemName = String(raw.itemName || "Service Charge").trim().slice(0, 60) || "Service Charge";
+    const amountLabel = String(raw.amountLabel || "").trim()
+      || formatPaymentCurrency(totalValue / 100, currency);
+    const bodyText = String(raw.bodyText || "").trim().slice(0, 1024)
+      || `Please pay ${amountLabel} for ${itemName}.`;
+    return {
+      configurationName: String(raw.configurationName || "").trim().slice(0, 60),
+      referenceId,
+      amountValue: Math.floor(amountValue),
+      quantity,
+      taxValue,
+      totalValue,
+      amountLabel,
+      itemName,
+      bodyText,
+      providerType: String(raw.providerType || "").trim().slice(0, 40),
+      currency,
+    };
+  }
+
+  function normalizeReferral(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const safeUrl = (value) => {
+      try {
+        const parsed = new URL(String(value || ""));
+        return parsed.protocol === "https:" ? parsed.toString() : "";
+      } catch {
+        return "";
+      }
+    };
+    const headline = String(raw.headline || "").trim().slice(0, 240);
+    const body = String(raw.body || "").trim().slice(0, 1000);
+    const sourceId = String(raw.sourceId || raw.source_id || "").trim().slice(0, 120);
+    const imageUrl = safeUrl(raw.imageUrl || raw.image_url);
+    const videoUrl = safeUrl(raw.videoUrl || raw.video_url);
+    const thumbnailUrl = safeUrl(raw.thumbnailUrl || raw.thumbnail_url);
+    if (![headline, body, sourceId, imageUrl, videoUrl, thumbnailUrl].some(Boolean)) return null;
+    const welcome = raw.welcomeMessage && typeof raw.welcomeMessage === "object"
+      ? String(raw.welcomeMessage.text || "")
+      : String(raw.welcomeMessage || "");
+    return {
+      sourceType: String(raw.sourceType || raw.source_type || "ad").toLocaleLowerCase() === "post" ? "post" : "ad",
+      sourceId,
+      sourceUrl: safeUrl(raw.sourceUrl || raw.source_url),
+      headline,
+      body,
+      mediaType: String(raw.mediaType || raw.media_type || "image").toLocaleLowerCase() === "video" ? "video" : "image",
+      imageUrl,
+      videoUrl,
+      thumbnailUrl,
+      ctwaClid: String(raw.ctwaClid || raw.ctwa_clid || "").trim().slice(0, 512),
+      welcomeMessage: welcome.trim().slice(0, 1000),
+    };
+  }
+
   function normalizeMessage(raw) {
     const replySource = raw?.reply && typeof raw.reply === "object" ? raw.reply : null;
     const templateSource = raw?.template && typeof raw.template === "object" ? raw.template : null;
@@ -3062,6 +4296,8 @@
         ? "internal"
         : "inbound";
     const eventSource = raw.event && typeof raw.event === "object" ? raw.event : null;
+    const paymentRequest = normalizePaymentRequest(raw?.paymentRequest);
+    const referral = normalizeReferral(raw?.referral);
     return {
       ...raw,
       messageId: String(raw.messageId || raw.id || `message-${Date.now()}-${Math.random().toString(36).slice(2)}`),
@@ -3080,6 +4316,8 @@
       error: String(raw.error || ""),
       statusHistory: normalizeMessageStatusHistory(raw.statusHistory || raw.delivery || null),
       template,
+      paymentRequest,
+      referral,
       reply,
       event: direction === "internal" ? {
         type: String(eventSource?.type || eventSource?.event || raw.messageType || "event"),
@@ -3331,6 +4569,15 @@
         else updateWorkspaceIdentity(state.workspaceProfile);
       }
       state.channels = asItems(data.channels).map(normalizeChannel);
+      if (data.whatsappEmbeddedSignup && typeof data.whatsappEmbeddedSignup === "object") {
+        state.whatsappEmbeddedSignup = data.whatsappEmbeddedSignup;
+      }
+      if (data.instagramLogin && typeof data.instagramLogin === "object") {
+        state.instagramLogin = data.instagramLogin;
+      }
+      if (data.messengerLogin && typeof data.messengerLogin === "object") {
+        state.messengerLogin = data.messengerLogin;
+      }
       if (data.tags) state.workspaceTags = normalizeWorkspaceTags(data.tags);
       const searchQuery = state.search.trim();
       state.conversationSearchActive = Boolean(searchQuery);
@@ -3404,6 +4651,15 @@
         else updateWorkspaceIdentity(state.workspaceProfile);
       }
       state.channels = asItems(data.channels).map(normalizeChannel);
+      if (data.whatsappEmbeddedSignup && typeof data.whatsappEmbeddedSignup === "object") {
+        state.whatsappEmbeddedSignup = data.whatsappEmbeddedSignup;
+      }
+      if (data.instagramLogin && typeof data.instagramLogin === "object") {
+        state.instagramLogin = data.instagramLogin;
+      }
+      if (data.messengerLogin && typeof data.messengerLogin === "object") {
+        state.messengerLogin = data.messengerLogin;
+      }
       if (data.tags) state.workspaceTags = normalizeWorkspaceTags(data.tags);
       // Bootstrap has no search `q`. Never merge that unfiltered first page over an
       // active conversation search — that is what reintroduces unrelated chats.
@@ -4110,6 +5366,8 @@
       hideConversationStatusToast();
       closeConversationActionMenu();
       closeComposerRouteMenu();
+      closeEmojiPicker();
+      closeComposerMoreMenu();
       state.unreadMarker = markRead && unreadCount > 0 ? { conversationId, count: unreadCount } : null;
     }
     // In-app navigation leaves deep-link solo-list mode; hash-driven opens keep it.
@@ -4171,6 +5429,13 @@
     const style = channelStyle(channel);
     $("chatTitle").textContent = conversation.subject;
     $("chatAvatar").textContent = initials(conversation.subject);
+    const companyName = String(contact?.company || "").trim();
+    const chatCompany = $("chatCompany");
+    if (chatCompany) {
+      chatCompany.textContent = companyName;
+      chatCompany.hidden = !companyName;
+      chatCompany.title = companyName;
+    }
     $("chatChannel").textContent = channel?.name || style.label;
     $("chatChannelBadge").title = style.label;
     const channelProfileId = conversation.channelProfileId || activeIdentity?.profileId || contact?.channelProfileId || "";
@@ -4188,6 +5453,7 @@
     $("chatPresence").textContent = `Active ${relativeTime(conversation.lastMessageAt)}`;
     $("conversationStatus").value = conversation.status;
     populateAssigneeSelect(conversation);
+    syncChatHeaderPills();
 
     $("detailsAvatar").textContent = initials(conversation.subject);
     $("detailsName").textContent = conversation.subject;
@@ -4226,7 +5492,12 @@
     if (attachment.localPreview === true || rawUrl.startsWith("blob:") || rawUrl.startsWith("data:")) {
       return rawUrl.startsWith("blob:") || rawUrl.startsWith("data:") ? rawUrl : "";
     }
+    // Prefer Helixcer's authenticated proxy for PDF preview. Direct CDN links
+    // often fail browser fetch with CORS ("Failed to fetch") even when Download works.
     if (attachment.external === true) {
+      if (message?.messageId && state.api?.attachmentUrl && isPdfAttachment(attachment)) {
+        return state.api.attachmentUrl(message.messageId, { download });
+      }
       try {
         const url = new URL(rawUrl);
         return url.protocol === "https:" && !url.username && !url.password ? url.toString() : "";
@@ -4385,12 +5656,70 @@
 
   function conversationMessagePreview(message) {
     if (!message) return "";
-    if (message.direction === "internal" || message.messageType === "event") return "";
+    if (message.direction === "internal" || message.messageType === "event" || message.messageType === "note") return "";
     const attachment = message.attachment && typeof message.attachment === "object" ? message.attachment : null;
     const text = String(attachment?.caption || message.text || "").trim();
     const generatedType = generatedMediaPreviewMatch(text);
     if (text && !generatedType) return text;
     return attachmentPreviewLabel(message.messageType || generatedType, attachment || { type: generatedType || "" });
+  }
+
+  function safeMessageHttpUrl(value) {
+    try {
+      const parsed = new URL(String(value || "").trim());
+      if (!["http:", "https:"].includes(parsed.protocol)) return "";
+      return parsed.href;
+    } catch {
+      return "";
+    }
+  }
+
+  function splitTrailingUrlPunctuation(raw) {
+    let url = String(raw || "");
+    let trailing = "";
+    while (url.length > 8 && /[.,;:!?]$/.test(url)) {
+      trailing = url.slice(-1) + trailing;
+      url = url.slice(0, -1);
+    }
+    while (url.endsWith(")") && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) {
+      trailing = `)${trailing}`;
+      url = url.slice(0, -1);
+    }
+    while (url.endsWith("]") && (url.match(/\[/g) || []).length < (url.match(/\]/g) || []).length) {
+      trailing = `]${trailing}`;
+      url = url.slice(0, -1);
+    }
+    return { url, trailing };
+  }
+
+  function appendTextWithLinks(host, value) {
+    const text = String(value || "");
+    if (!text) return host;
+    const pattern = /\bhttps?:\/\/[^\s<>"']+/gi;
+    let cursor = 0;
+    for (const match of text.matchAll(pattern)) {
+      const index = Number(match.index || 0);
+      if (index > cursor) host.append(document.createTextNode(text.slice(cursor, index)));
+      const { url: rawUrl, trailing } = splitTrailingUrlPunctuation(match[0]);
+      const href = safeMessageHttpUrl(rawUrl);
+      if (href) {
+        const link = document.createElement("a");
+        link.className = "message-text-link";
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = rawUrl;
+        host.append(link);
+      } else {
+        host.append(document.createTextNode(match[0]));
+        cursor = index + match[0].length;
+        continue;
+      }
+      if (trailing) host.append(document.createTextNode(trailing));
+      cursor = index + match[0].length;
+    }
+    if (cursor < text.length) host.append(document.createTextNode(text.slice(cursor)));
+    return host;
   }
 
   function appendWhatsAppFormattedText(host, value) {
@@ -4405,7 +5734,7 @@
       const content = match.slice(1).find((item) => item !== undefined) || "";
       const touchesWord = !isCode && ((before && /[\p{L}\p{N}]/u.test(before)) || (after && /[\p{L}\p{N}]/u.test(after)));
       if (!content.trim() || touchesWord) continue;
-      if (index > cursor) host.append(document.createTextNode(text.slice(cursor, index)));
+      if (index > cursor) appendTextWithLinks(host, text.slice(cursor, index));
       const tag = isCode ? "code" : match[2] !== undefined ? "strong" : match[3] !== undefined ? "em" : "s";
       const formatted = document.createElement(tag);
       if (isCode) formatted.textContent = content;
@@ -4413,7 +5742,7 @@
       host.append(formatted);
       cursor = index + match[0].length;
     }
-    if (cursor < text.length) host.append(document.createTextNode(text.slice(cursor)));
+    if (cursor < text.length) appendTextWithLinks(host, text.slice(cursor));
     return host;
   }
 
@@ -4423,8 +5752,7 @@
 
   function appendChannelFormattedText(host, value, conversation) {
     if (isWhatsAppConversation(conversation)) return appendWhatsAppFormattedText(host, value);
-    host.append(document.createTextNode(String(value || "")));
-    return host;
+    return appendTextWithLinks(host, value);
   }
 
   function channelPlainText(value, conversation) {
@@ -4475,9 +5803,20 @@
     return { text, buttons };
   }
 
+  function decodeTemplateUrlPlaceholders(value) {
+    // Meta / URL serializers turn {{order_id}} into %7B%7Border_id%7D%7D.
+    return String(value || "")
+      .replace(/%7B%7B/gi, "{{")
+      .replace(/%7D%7D/gi, "}}");
+  }
+
   function safeTemplateActionUrl(value) {
     try {
-      const url = new URL(String(value || ""));
+      const raw = decodeTemplateUrlPlaceholders(value);
+      // Unresolved template placeholders must not be serialized via URL.toString(),
+      // which percent-encodes {{var}} and breaks Visit website dynamic links.
+      if (/\{\{|\}\}/.test(raw)) return "";
+      const url = new URL(raw);
       return url.protocol === "https:" && !url.username && !url.password ? url.toString() : "";
     } catch {
       return "";
@@ -4514,6 +5853,153 @@
       actions.append(action);
     });
     return actions.childElementCount ? actions : null;
+  }
+
+  function renderPaymentRequestCard(message) {
+    if (String(message?.messageType || "").toLocaleLowerCase() !== "payment_request") return null;
+    const payment = normalizePaymentRequest(message?.paymentRequest);
+    if (!payment) return null;
+    const card = element("div", "message-payment-card");
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", `Payment request ${payment.amountLabel}`);
+
+    card.append(element("div", "message-payment-order", `ORDER #${payment.referenceId}`));
+
+    const summary = element("div", "message-payment-summary");
+    const item = element("div", "message-payment-item");
+    item.append(element("div", "message-payment-item-name", payment.itemName));
+    item.append(element("div", "message-payment-item-qty", `Quantity ${payment.quantity}`));
+    summary.append(item);
+    const total = element("div", "message-payment-total");
+    total.append(element("span", "", "Total"));
+    total.append(element("strong", "", payment.amountLabel));
+    summary.append(total);
+    card.append(summary);
+
+    const bodyRow = element("div", "message-payment-body-row");
+    bodyRow.append(element("p", "message-payment-body", payment.bodyText));
+    card.append(bodyRow);
+    return card;
+  }
+
+  function renderReferralCard(message) {
+    const referral = normalizeReferral(message?.referral);
+    if (!referral) return null;
+    const mediaUrl = referral.mediaType === "video"
+      ? referral.thumbnailUrl || referral.videoUrl
+      : referral.imageUrl || referral.thumbnailUrl;
+    const card = element("div", "message-referral-card");
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", `${referral.sourceType === "post" ? "Post" : "Ad"} from Click to WhatsApp: ${referral.headline || referral.body || "Ad"}`);
+
+    if (mediaUrl) {
+      const media = element("div", "message-referral-media");
+      if (referral.mediaType === "video") media.classList.add("is-video");
+      const image = document.createElement("img");
+      image.src = mediaUrl;
+      image.alt = referral.headline || "Ad media";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      media.append(image);
+      if (referral.mediaType === "video") {
+        const play = element("span", "message-referral-play", "");
+        play.setAttribute("aria-hidden", "true");
+        media.append(play);
+      }
+      image.addEventListener("error", () => { media.style.display = "none"; });
+      card.append(media);
+    }
+
+    const body = element("div", "message-referral-body");
+    body.append(element("span", "message-referral-source", referral.sourceType === "post" ? "Post · Click to WhatsApp" : "Ad · Click to WhatsApp"));
+    if (referral.headline) body.append(element("div", "message-referral-headline", referral.headline));
+    if (referral.body) body.append(element("p", "message-referral-text", referral.body));
+    card.append(body);
+
+    if (referral.sourceUrl) {
+      const link = document.createElement("a");
+      link.className = "message-referral-link";
+      link.href = referral.sourceUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "View ad";
+      card.append(link);
+    }
+    return card;
+  }
+
+  function renderPaymentRequestActions(message) {
+    const actions = element("div", "message-payment-actions");
+    actions.setAttribute("role", "group");
+    actions.setAttribute("aria-label", "Payment actions");
+    const messageId = String(message?.messageId || "").trim();
+    [
+      { label: "Review and pay", intent: "review" },
+      { label: "Pay now", intent: "pay" },
+    ].forEach(({ label, intent }) => {
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "message-payment-action is-action";
+      action.textContent = label;
+      action.dataset.action = "review-payment-request";
+      action.dataset.paymentIntent = intent;
+      if (messageId) action.dataset.messageId = messageId;
+      action.title = intent === "pay"
+        ? "Open payment details. Customers pay in WhatsApp."
+        : "Review this payment request";
+      action.setAttribute("aria-label", label);
+      // Bind directly so mobile reply-swipe / pointer-capture cannot swallow the tap.
+      action.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openPaymentRequestReview(messageId, intent);
+      });
+      actions.append(action);
+    });
+    return actions;
+  }
+
+  function openPaymentRequestReview(messageId, intent = "review") {
+    const message = selectedMessageById(String(messageId || "").trim());
+    const payment = normalizePaymentRequest(message?.paymentRequest);
+    const dialog = $("paymentRequestViewDialog");
+    if (!dialog || !payment) {
+      showToast("Payment details unavailable", "Reload the chat and try again.", true);
+      return;
+    }
+    state.paymentRequestView = {
+      messageId: String(message.messageId || ""),
+      referenceId: payment.referenceId,
+      intent: intent === "pay" ? "pay" : "review",
+    };
+    const title = $("paymentRequestViewTitle");
+    if (title) title.textContent = intent === "pay" ? "Pay now" : "Review and pay";
+    const copy = $("paymentRequestViewCopy");
+    if (copy) {
+      copy.textContent = intent === "pay"
+        ? "Customers tap Pay now in WhatsApp to complete UPI or gateway checkout."
+        : "Review the order details below. Customers complete payment with Review and pay / Pay now inside WhatsApp.";
+    }
+    const details = $("paymentRequestViewDetails");
+    if (details) {
+      details.replaceChildren();
+      [
+        ["Order ID", payment.referenceId],
+        ["Item", payment.itemName],
+        ["Quantity", String(payment.quantity)],
+        ["Total", payment.amountLabel],
+        ["Currency", payment.currency],
+        ["Configuration", payment.configurationName || "—"],
+        ["Message", payment.bodyText || "—"],
+      ].forEach(([label, value]) => {
+        const row = element("div", "payment-request-view-row");
+        row.append(element("dt", "", label));
+        row.append(element("dd", "", value));
+        details.append(row);
+      });
+    }
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
   }
 
   function messagePlainText(message, conversation) {
@@ -4623,6 +6109,9 @@
   }
 
   function createMessageRow(message, conversation) {
+    if (message.messageType === "note" || (message.direction === "internal" && String(message.event?.type || "").toLowerCase() === "note")) {
+      return createInternalNoteRow(message);
+    }
     if (message.direction === "internal" || message.messageType === "event") {
       return createAssignmentEventRow(message);
     }
@@ -4639,13 +6128,30 @@
     if (quoted) bubble.append(quoted);
     const attachment = renderMessageAttachment(message);
     if (attachment) bubble.append(attachment);
-    const visibleText = message.attachment
-      ? String(message.attachment.caption || (!/^\[[^\]]+\]$/.test(message.text || "") ? message.text || "" : ""))
-      : messageDisplayText(message);
-    const presentation = templateMessagePresentation(message, stripOutboundSenderAttribution(visibleText, outboundSender));
+    const referralCard = renderReferralCard(message);
+    if (referralCard) {
+      bubble.classList.add("is-referral");
+      bubble.append(referralCard);
+    }
+    const paymentCard = renderPaymentRequestCard(message);
+    const paymentActions = paymentCard ? renderPaymentRequestActions(message) : null;
+    let templateActions = null;
     const route = messageRoute(message, conversation) || defaultConversationRoute(conversation);
-    if (presentation.text) bubble.append(appendChannelFormattedText(element("p", "message-text"), presentation.text, route || conversation));
-    const templateActions = renderTemplateMessageActions(presentation.buttons);
+    if (paymentCard) {
+      bubble.classList.add("is-payment-request");
+      bubble.append(paymentCard);
+    } else {
+      const visibleText = message.attachment
+        ? String(message.attachment.caption || (!/^\[[^\]]+\]$/.test(message.text || "") ? message.text || "" : ""))
+        : messageDisplayText(message);
+      const presentation = templateMessagePresentation(message, stripOutboundSenderAttribution(visibleText, outboundSender));
+      if (presentation.text) {
+        bubble.append(appendChannelFormattedText(element("p", "message-text"), presentation.text, route || conversation));
+      }
+      templateActions = renderTemplateMessageActions(presentation.buttons);
+    }
+    if (templateActions) bubble.append(templateActions);
+    if (paymentActions) bubble.append(paymentActions);
     const foot = element("div", "message-foot");
     const statusCluster = message.direction === "outbound" ? createOutboundStatusCluster(message) : null;
     foot.append(createMessageFootMain(route, message.timestamp, outboundSender, statusCluster));
@@ -4654,7 +6160,6 @@
     if (errorText && ["failed", "error"].includes(String(message.status || "").toLocaleLowerCase())) {
       bubble.append(element("p", "message-error", errorText));
     }
-    if (templateActions) bubble.append(templateActions);
     stack.append(bubble);
     row.append(stack);
     if (canReplyToMessage(conversation, message)) {
@@ -4693,6 +6198,35 @@
       copy.append(time);
     }
     row.append(copy);
+    return row;
+  }
+
+  function createInternalNoteRow(message) {
+    const row = element("div", "message-row is-note");
+    row.dataset.messageId = message.messageId;
+    row.dataset.messageTimestamp = String(new Date(message.timestamp).getTime() || 0);
+    const stack = element("div", "message-stack");
+    const bubble = element("div", "message-note-bubble");
+    bubble.append(element("span", "message-note-label", "Internal note"));
+    const text = element("p", "message-note-text");
+    text.textContent = String(message.text || "").trim();
+    bubble.append(text);
+    const foot = element("div", "message-note-foot");
+    const stamp = formatClock(message.timestamp);
+    if (stamp) {
+      const time = document.createElement("time");
+      time.dateTime = String(message.timestamp || "");
+      time.textContent = stamp;
+      foot.append(time);
+    }
+    const author = String(message.senderName || message.event?.actorName || message.senderLogin || "").trim();
+    if (author) {
+      if (stamp) foot.append(element("span", "message-note-sep", "·"));
+      foot.append(element("span", "message-note-author", author));
+    }
+    bubble.append(foot);
+    stack.append(bubble);
+    row.append(stack);
     return row;
   }
 
@@ -4753,12 +6287,13 @@
     if (!conversation || conversation.conversationId !== conversationId) return false;
     const host = $("messageThread");
     const stayAtBottom = messageThreadNearBottom(host);
-    const visibleAnchor = [...host.querySelectorAll(".message-row")]
+    const threadNodes = () => [...host.querySelectorAll(".message-row, .message-event")];
+    const visibleAnchor = threadNodes()
       .find((row) => row.offsetTop + row.offsetHeight >= host.scrollTop);
     const anchorId = visibleAnchor?.dataset.messageId || "";
     const anchorOffset = visibleAnchor ? visibleAnchor.offsetTop - host.scrollTop : 0;
     host.querySelector(".empty-list")?.remove();
-    const existing = host.querySelector(`.message-row[data-message-id="${CSS.escape(message.messageId)}"]`);
+    const existing = host.querySelector(`.message-row[data-message-id="${CSS.escape(message.messageId)}"], .message-event[data-message-id="${CSS.escape(message.messageId)}"]`);
     const isNewInbound = !existing && message.direction === "inbound";
     clearUnreadMarkerAfterOutbound(message, conversationId);
     const replacement = createMessageRow(message, conversation);
@@ -4766,7 +6301,7 @@
       existing.replaceWith(replacement);
     } else {
       const timestamp = Number(replacement.dataset.messageTimestamp || 0);
-      const nextRow = [...host.querySelectorAll(".message-row")]
+      const nextRow = threadNodes()
         .find((row) => Number(row.dataset.messageTimestamp || 0) > timestamp);
       if (nextRow) host.insertBefore(replacement, nextRow);
       else host.append(replacement);
@@ -4776,7 +6311,7 @@
       resetNewMessagesBelow(conversationId);
     }
     else if (anchorId) {
-      const restoredAnchor = host.querySelector(`.message-row[data-message-id="${CSS.escape(anchorId)}"]`);
+      const restoredAnchor = host.querySelector(`.message-row[data-message-id="${CSS.escape(anchorId)}"], .message-event[data-message-id="${CSS.escape(anchorId)}"]`);
       if (restoredAnchor) host.scrollTop = Math.max(0, restoredAnchor.offsetTop - anchorOffset);
     }
     if (!stayAtBottom && isNewInbound) {
@@ -4833,10 +6368,32 @@
     else renderMessageJumpButton();
   }
 
+  function routeConnectorType(route) {
+    if (!route) return "";
+    return String(route.connectorType || channelFor(route.channelId)?.connectorType || "").trim();
+  }
+
   function isWhatsAppRoute(route) {
-    if (!route) return false;
-    const connectorType = route.connectorType || channelFor(route.channelId).connectorType;
+    const connectorType = routeConnectorType(route);
     return connectorType === "whatsapp" || connectorType === "whatsapp_cloud";
+  }
+
+  function isTimedReplyRoute(route) {
+    const connectorType = routeConnectorType(route);
+    return connectorType === "whatsapp" ||
+      connectorType === "whatsapp_cloud" ||
+      connectorType === "facebook_messenger" ||
+      connectorType === "messenger" ||
+      connectorType === "instagram" ||
+      connectorType === "instagram_messaging";
+  }
+
+  function timedReplyProviderLabel(route) {
+    const connectorType = routeConnectorType(route);
+    if (connectorType === "facebook_messenger" || connectorType === "messenger") return "Facebook";
+    if (connectorType === "instagram" || connectorType === "instagram_messaging") return "Instagram";
+    if (isWhatsAppRoute(route)) return "WhatsApp";
+    return "channel";
   }
 
   function isWhatsAppConversation(conversation = selectedConversation()) {
@@ -4881,8 +6438,15 @@
       return;
     }
     const replyRoute = messageRoute(message, conversation);
-    if (isWhatsAppRoute(replyRoute) && !whatsappReplyWindow(conversation, replyRoute).allowed) {
-      showToast("Use a WhatsApp template", "A specific-message reply can only be sent inside the 24-hour reply window.", true);
+    if (isTimedReplyRoute(replyRoute) && !timedReplyWindow(conversation, replyRoute).allowed) {
+      const providerLabel = timedReplyProviderLabel(replyRoute);
+      showToast(
+        isWhatsAppRoute(replyRoute) ? "Use a WhatsApp template" : `${providerLabel} window closed`,
+        isWhatsAppRoute(replyRoute)
+          ? "A specific-message reply can only be sent inside the 24-hour reply window."
+          : `A specific-message reply can only be sent inside the ${providerLabel} 24-hour messaging window.`,
+        true
+      );
       return;
     }
     state.replyingTo = { conversationId: conversation.conversationId, messageId: message.messageId, message };
@@ -4902,7 +6466,7 @@
     row.scrollIntoView({ block: "center", behavior: "smooth" });
     row.classList.remove("is-located");
     requestAnimationFrame(() => row.classList.add("is-located"));
-    setTimeout(() => row.classList.remove("is-located"), 1400);
+    setTimeout(() => row.classList.remove("is-located"), 4500);
   }
 
   let attachmentPdfRequest = 0;
@@ -5043,19 +6607,36 @@
   }
 
   function whatsappReplyWindow(conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
-    if (!isWhatsAppRoute(route)) return { allowed: true, expiresAt: "" };
+    return timedReplyWindow(conversation, route);
+  }
+
+  function timedReplyWindow(conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    if (!isTimedReplyRoute(route)) return { allowed: true, expiresAt: "", providerLabel: "" };
+    const providerLabel = timedReplyProviderLabel(route);
     if (typeof route?.freeformAllowed === "boolean") {
-      return { allowed: route.freeformAllowed, expiresAt: route.replyWindowExpiresAt || "" };
+      return {
+        allowed: route.freeformAllowed,
+        expiresAt: route.replyWindowExpiresAt || "",
+        providerLabel,
+      };
+    }
+    if (!conversation?.conversationId) {
+      return { allowed: false, expiresAt: "", providerLabel };
     }
     const messages = state.messages.get(conversation.conversationId);
-    if (!messages) return { allowed: true, expiresAt: "" };
+    if (!messages) return { allowed: true, expiresAt: "", providerLabel };
+    const routeKey = conversationRouteKey(route);
     const latestInbound = messages
       .filter((message) => message.direction === "inbound" &&
-        conversationRouteKey(messageRoute(message, conversation) || {}) === conversationRouteKey(route))
+        conversationRouteKey(messageRoute(message, conversation) || {}) === routeKey)
       .reduce((latest, message) => Math.max(latest, new Date(message.timestamp).getTime() || 0), 0);
-    if (!latestInbound) return { allowed: false, expiresAt: "" };
-    const expiresAt = new Date(latestInbound + 24 * 60 * 60 * 1000).toISOString();
-    return { allowed: Date.now() < new Date(expiresAt).getTime(), expiresAt };
+    if (!latestInbound) return { allowed: false, expiresAt: "", providerLabel };
+    const expiresAt = new Date(latestInbound + WHATSAPP_REPLY_WINDOW_MS).toISOString();
+    return {
+      allowed: Date.now() < new Date(expiresAt).getTime(),
+      expiresAt,
+      providerLabel,
+    };
   }
 
   function replyWindowCountdownText(expiresAt, now = Date.now()) {
@@ -5068,42 +6649,47 @@
     return [hours, minutes, remainder].map((value) => String(value).padStart(2, "0")).join(":");
   }
 
-  function latestInboundWhatsAppReplyWindow(conversation = selectedConversation()) {
+  function selectedRouteReplyWindow(conversation = selectedConversation()) {
     if (!conversation) return null;
-    const routes = conversationRoutes(conversation).filter(isWhatsAppRoute);
-    const candidates = [];
-    routes.forEach((route) => {
-      const routeExpiry = new Date(route.replyWindowExpiresAt || "").getTime();
-      const routeInbound = new Date(route.lastInboundAt || "").getTime();
-      const inboundAt = Number.isFinite(routeInbound)
-        ? routeInbound
-        : Number.isFinite(routeExpiry) ? routeExpiry - WHATSAPP_REPLY_WINDOW_MS : NaN;
-      if (!Number.isFinite(inboundAt)) return;
-      const expectedExpiry = inboundAt + WHATSAPP_REPLY_WINDOW_MS;
-      const authoritativeExpiry = Number.isFinite(routeExpiry) &&
-        (!Number.isFinite(routeInbound) || Math.abs(routeExpiry - expectedExpiry) < 60_000);
-      candidates.push({
-        inboundAt,
-        expiresAt: authoritativeExpiry ? routeExpiry : expectedExpiry,
-        routeKey: conversationRouteKey(route),
-      });
-    });
+    const route = selectedComposerRoute(conversation);
+    if (!isTimedReplyRoute(route)) return null;
+    const routeKey = conversationRouteKey(route);
+    const providerLabel = timedReplyProviderLabel(route);
+    const routeExpiry = new Date(route.replyWindowExpiresAt || "").getTime();
+    const routeInbound = new Date(route.lastInboundAt || "").getTime();
+    let inboundAt = Number.isFinite(routeInbound)
+      ? routeInbound
+      : Number.isFinite(routeExpiry) ? routeExpiry - WHATSAPP_REPLY_WINDOW_MS : NaN;
+    let expiresAt = Number.isFinite(routeExpiry)
+      ? routeExpiry
+      : Number.isFinite(inboundAt) ? inboundAt + WHATSAPP_REPLY_WINDOW_MS : NaN;
+    if (typeof route.freeformAllowed === "boolean" && Number.isFinite(routeExpiry)) {
+      return { routeKey, expiresAt: routeExpiry, providerLabel, allowed: route.freeformAllowed };
+    }
     (state.messages.get(conversation.conversationId) || []).forEach((message) => {
       if (message.direction !== "inbound") return;
-      const route = messageRoute(message, conversation);
-      if (!isWhatsAppRoute(route)) return;
-      const inboundAt = new Date(message.timestamp || "").getTime();
-      if (!Number.isFinite(inboundAt)) return;
-      const routeKey = conversationRouteKey(route || {});
-      const authoritativeRoute = candidates.find((candidate) => candidate.routeKey === routeKey && candidate.inboundAt >= inboundAt);
-      candidates.push({
-        inboundAt,
-        expiresAt: authoritativeRoute?.expiresAt || inboundAt + WHATSAPP_REPLY_WINDOW_MS,
-        routeKey,
-      });
+      const messageRouteItem = messageRoute(message, conversation);
+      if (conversationRouteKey(messageRouteItem || {}) !== routeKey) return;
+      const messageInboundAt = new Date(message.timestamp || "").getTime();
+      if (!Number.isFinite(messageInboundAt)) return;
+      if (!Number.isFinite(inboundAt) || messageInboundAt > inboundAt) {
+        inboundAt = messageInboundAt;
+        expiresAt = messageInboundAt + WHATSAPP_REPLY_WINDOW_MS;
+      }
     });
-    if (!candidates.length) return null;
-    return candidates.reduce((latest, candidate) => candidate.inboundAt > latest.inboundAt ? candidate : latest);
+    if (!Number.isFinite(expiresAt)) {
+      return { routeKey, expiresAt: 0, providerLabel, allowed: false };
+    }
+    if (Number.isFinite(routeExpiry) && Number.isFinite(inboundAt)) {
+      const expectedExpiry = inboundAt + WHATSAPP_REPLY_WINDOW_MS;
+      if (Math.abs(routeExpiry - expectedExpiry) < 60_000) expiresAt = routeExpiry;
+    }
+    return {
+      routeKey,
+      expiresAt,
+      providerLabel,
+      allowed: Date.now() < expiresAt,
+    };
   }
 
   function stopWhatsAppReplyCountdown({ hide = false } = {}) {
@@ -5119,32 +6705,43 @@
     textHost.textContent = "";
     host.removeAttribute("data-expired");
     host.title = "";
+    host.setAttribute("aria-label", "Reply window remaining");
   }
 
   function syncWhatsAppReplyCountdown(conversation = selectedConversation()) {
     const host = $("whatsappReplyCountdown");
     const textHost = $("whatsappReplyCountdownText");
-    const windowState = latestInboundWhatsAppReplyWindow(conversation);
+    const windowState = selectedRouteReplyWindow(conversation);
     if (!conversation || !windowState) {
       stopWhatsAppReplyCountdown({ hide: true });
       return;
     }
-    const key = `${conversation.conversationId}:${windowState.routeKey}:${windowState.expiresAt}`;
+    const key = `${conversation.conversationId}:${windowState.routeKey}:${windowState.expiresAt || 0}`;
     if (key !== whatsappReplyCountdownKey) {
       stopWhatsAppReplyCountdown();
       whatsappReplyCountdownKey = key;
     }
+    const providerLabel = windowState.providerLabel || "channel";
     const update = () => {
       if (state.selectedConversationId !== conversation.conversationId || whatsappReplyCountdownKey !== key) {
         stopWhatsAppReplyCountdown({ hide: true });
         return;
       }
-      const remaining = replyWindowCountdownText(windowState.expiresAt);
-      const expired = new Date(windowState.expiresAt).getTime() <= Date.now();
+      const currentRoute = selectedComposerRoute(conversation);
+      if (!isTimedReplyRoute(currentRoute) || conversationRouteKey(currentRoute) !== windowState.routeKey) {
+        stopWhatsAppReplyCountdown({ hide: true });
+        return;
+      }
+      const remaining = replyWindowCountdownText(
+        windowState.expiresAt ? new Date(windowState.expiresAt).toISOString() : ""
+      );
+      const expired = !windowState.expiresAt || Number(windowState.expiresAt) <= Date.now();
       host.hidden = false;
       textHost.textContent = remaining || "00:00:00";
       host.dataset.expired = String(expired);
-      host.title = expired ? "WhatsApp reply window expired" : `WhatsApp reply window: ${textHost.textContent} remaining`;
+      host.title = expired
+        ? `${providerLabel} reply window expired`
+        : `${providerLabel} reply window: ${textHost.textContent} remaining`;
       host.setAttribute("aria-label", host.title);
       if (expired && whatsappReplyCountdownTimer !== null) {
         clearInterval(whatsappReplyCountdownTimer);
@@ -5152,7 +6749,7 @@
       }
     };
     update();
-    if (whatsappReplyCountdownTimer === null && new Date(windowState.expiresAt).getTime() > Date.now()) {
+    if (whatsappReplyCountdownTimer === null && windowState.expiresAt && Number(windowState.expiresAt) > Date.now()) {
       whatsappReplyCountdownTimer = setInterval(update, 1000);
     }
   }
@@ -5166,12 +6763,101 @@
     if (restoreFocus) button.focus();
   }
 
+  function closeComposerMoreMenu({ restoreFocus = false } = {}) {
+    const menu = $("composerMoreMenu");
+    const button = $("composerMoreButton");
+    if (!menu || !button || menu.hidden) return;
+    menu.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restoreFocus) button.focus();
+  }
+
+  function toggleComposerMoreMenu() {
+    const menu = $("composerMoreMenu");
+    const button = $("composerMoreButton");
+    if (!menu || !button || button.disabled || button.hidden) return;
+    const opening = menu.hidden;
+    if (opening) {
+      closeEmojiPicker();
+      closeComposerRouteMenu();
+    }
+    menu.hidden = !opening;
+    button.setAttribute("aria-expanded", String(opening));
+    if (opening) menu.querySelector("button:not([hidden]):not(:disabled)")?.focus();
+  }
+
+  const COMPOSER_EMOJI_OPTIONS = Object.freeze([
+    "😀", "😁", "😂", "🤣", "😊", "😍", "🥰", "😘",
+    "😎", "🤔", "😅", "😢", "😭", "😡", "👍", "👎",
+    "👏", "🙏", "🔥", "✨", "💯", "🎉", "❤️", "🧡",
+    "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "⭐",
+    "✅", "❌", "⚠️", "📌", "📎", "📝", "📞", "💬",
+    "👋", "🤝", "💪", "🙌", "👌", "✌️", "🤞", "🫡"
+  ]);
+
+  function ensureEmojiPickerPanel() {
+    const panel = $("emojiPickerPanel");
+    if (!panel || panel.dataset.ready === "1") return panel;
+    panel.replaceChildren();
+    COMPOSER_EMOJI_OPTIONS.forEach((emoji) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.action = "insert-emoji";
+      button.dataset.emoji = emoji;
+      button.setAttribute("aria-label", `Insert ${emoji}`);
+      button.textContent = emoji;
+      panel.append(button);
+    });
+    panel.dataset.ready = "1";
+    return panel;
+  }
+
+  function closeEmojiPicker({ restoreFocus = false } = {}) {
+    const panel = $("emojiPickerPanel");
+    const button = $("emojiPickerButton");
+    if (!panel || !button || panel.hidden) return;
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restoreFocus) button.focus();
+  }
+
+  function toggleEmojiPicker() {
+    const panel = ensureEmojiPickerPanel();
+    const button = $("emojiPickerButton");
+    if (!panel || !button || button.disabled) return;
+    const opening = panel.hidden;
+    if (opening) {
+      closeComposerRouteMenu();
+      closeComposerMoreMenu();
+    }
+    panel.hidden = !opening;
+    button.setAttribute("aria-expanded", String(opening));
+    if (opening) panel.querySelector("button")?.focus();
+  }
+
+  function insertComposerEmoji(emoji) {
+    const value = String(emoji || "").trim();
+    const input = $("messageInput");
+    if (!value || !input || input.disabled) return;
+    const start = Number.isFinite(input.selectionStart) ? input.selectionStart : input.value.length;
+    const end = Number.isFinite(input.selectionEnd) ? input.selectionEnd : start;
+    input.setRangeText(value, start, end, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    resizeComposer();
+    closeEmojiPicker();
+    input.focus();
+  }
+
   function toggleComposerRouteMenu() {
     const conversation = selectedConversation();
     const menu = $("composerRouteMenu");
     const button = $("composerRouteButton");
     if (!conversation || !menu || !button || button.disabled) return;
     const opening = menu.hidden;
+    if (opening) {
+      closeEmojiPicker();
+      closeComposerMoreMenu();
+    }
     menu.hidden = !opening;
     button.setAttribute("aria-expanded", String(opening));
     if (opening) menu.querySelector("button:not(:disabled)")?.focus();
@@ -5245,33 +6931,71 @@
     const conversation = selectedConversation();
     const route = selectedComposerRoute(conversation);
     const whatsapp = isWhatsAppRoute(route);
-    const windowState = whatsappReplyWindow(conversation, route);
+    const timedRoute = isTimedReplyRoute(route);
+    const windowState = timedReplyWindow(conversation, route);
+    const providerLabel = windowState.providerLabel || timedReplyProviderLabel(route);
     const permissionBlocked = Boolean(conversation && !hasChatReplyAccess(conversation));
-    const windowBlocked = Boolean(conversation && whatsapp && !windowState.allowed);
+    const windowBlocked = Boolean(conversation && timedRoute && !windowState.allowed);
     const blocked = permissionBlocked || windowBlocked;
     const input = $("messageInput");
     const send = $("sendButton");
     const attach = $("attachmentButton");
-    const greeting = document.querySelector('#messageForm [data-action="insert-greeting"]');
+    const emojiButton = $("emojiPickerButton");
     const template = $("templateButton");
+    const payment = $("paymentButton");
+    const note = $("noteButton");
+    const moreButton = $("composerMoreButton");
     renderComposerReply();
     template.hidden = !whatsapp || permissionBlocked;
+    // Interactive payment requests require an open customer-care window (unlike templates).
+    if (payment) {
+      // Keep Payment in the overflow menu when the reply window is closed so the menu is not empty.
+      payment.hidden = !whatsapp || permissionBlocked;
+      payment.disabled = !whatsapp || permissionBlocked || windowBlocked;
+      payment.title = permissionBlocked
+        ? "You cannot reply in this conversation"
+        : windowBlocked
+          ? "Payment requests need an open WhatsApp reply window"
+          : "Send a WhatsApp payment request";
+    }
+    if (note) {
+      note.hidden = !conversation;
+      note.disabled = !conversation || permissionBlocked;
+      note.title = permissionBlocked
+        ? "You cannot add notes in this conversation"
+        : "Add internal note";
+    }
+    if (moreButton) {
+      moreButton.hidden = !conversation;
+      moreButton.disabled = !conversation || permissionBlocked;
+      moreButton.title = permissionBlocked
+        ? "You cannot use more actions in this conversation"
+        : "More actions";
+      if (moreButton.hidden || moreButton.disabled) closeComposerMoreMenu();
+    }
     input.disabled = blocked;
     send.disabled = blocked;
     const attachmentSupported = supportsChatAttachments(conversation);
     attach.disabled = blocked || !attachmentSupported;
-    greeting.disabled = blocked;
+    if (emojiButton) {
+      emojiButton.disabled = blocked;
+      if (blocked) closeEmojiPicker();
+    }
     input.placeholder = permissionBlocked
       ? (chatPermissionScope("reply") === "assigned"
         ? "You can only reply to conversations assigned to you"
         : "You do not have permission to reply")
       : windowBlocked
-        ? "The customer has not messaged on WhatsApp in the last 24 hours. You can only send approved WhatsApp message templates"
+        ? (whatsapp
+          ? "The customer has not messaged on WhatsApp in the last 24 hours. You can only send approved WhatsApp message templates"
+          : `The customer has not messaged on ${providerLabel} in the last 24 hours.`)
         : "Message...";
     $("messageForm").classList.toggle("is-window-closed", blocked);
     attach.title = permissionBlocked ? "You cannot reply in this conversation"
       : !attachmentSupported ? "Attachments are available for WhatsApp, Telegram, Messenger, and Instagram conversations"
-      : windowBlocked ? "Send an approved template to reopen the conversation" : "Attach files";
+      : windowBlocked
+        ? (whatsapp ? "Send an approved template to reopen the conversation" : `${providerLabel} reply window is closed`)
+        : "Attach files";
     renderComposerRouteControl(conversation, route);
     renderAttachmentQueue();
     syncWhatsAppReplyCountdown(conversation);
@@ -5769,7 +7493,7 @@
     if (pagination) pagination.hidden = false;
     const selectHeader = $("contactSelectHeader");
     if (selectHeader) selectHeader.hidden = !state.contactSelectMode;
-    const columnCount = state.contactSelectMode ? 7 : 6;
+    const columnCount = state.contactSelectMode ? 8 : 7;
     const tbody = $("contactTableBody");
     tbody.replaceChildren();
     renderContactBulkBar(contacts);
@@ -5820,12 +7544,15 @@
         row.append(selectCell);
       }
       const identityCell = document.createElement("td");
+      identityCell.className = "contact-name-col";
       const identity = element("div", "contact-cell");
       identity.append(element("strong", "", contact.displayName));
       identityCell.append(identity);
       row.append(identityCell);
 
-      row.append(tableCell(contact.company || "—"));
+      const companyCell = tableCell(contact.company || "—");
+      companyCell.className = "contact-company-col";
+      row.append(companyCell);
 
       const platformsCell = document.createElement("td");
       platformsCell.className = "contact-platforms-col";
@@ -5845,17 +7572,32 @@
       row.append(platformsCell);
 
       const tagCell = document.createElement("td");
+      tagCell.className = "contact-tags-col";
       const tagWrap = element("div", "tag-list");
       (contact.tags.length ? contact.tags.slice(0, 2) : ["—"]).forEach((tag) => tagWrap.append(element("span", "tag", tag)));
       tagCell.append(tagWrap);
       row.append(tagCell);
 
       const lastActive = contactLastActive(contact);
-      row.append(tableCell(lastActive ? relativeTime(lastActive) : "—"));
+      const activityCell = tableCell(lastActive ? relativeTime(lastActive) : "—");
+      activityCell.className = "contact-activity-col";
+      row.append(activityCell);
       const statusCell = document.createElement("td");
+      statusCell.className = "contact-status-col";
       const closed = contact.status === "inactive";
       statusCell.append(element("span", `status-chip${closed ? " is-inactive" : ""}`, closed ? "Closed" : "Open"));
       row.append(statusCell);
+
+      const messageCell = document.createElement("td");
+      messageCell.className = "contact-message-col";
+      const messageButton = element("button", "secondary-button compact-button contact-message-button", "Message");
+      messageButton.type = "button";
+      messageButton.dataset.action = "open-contact-chat";
+      messageButton.dataset.contactId = contact.contactId;
+      messageButton.title = `Open chat with ${contact.displayName}`;
+      messageButton.setAttribute("aria-label", `Message ${contact.displayName}`);
+      messageCell.append(messageButton);
+      row.append(messageCell);
       tbody.append(row);
     });
   }
@@ -5864,44 +7606,97 @@
     return contacts.map((contact) => String(contact.contactId || "")).filter(Boolean);
   }
 
+  function canSelectContacts() {
+    return hasPermission("contacts.edit") || hasPermission("contacts.delete");
+  }
+
+  function contactSelectAllState(contacts = state.contacts) {
+    const visibleIds = visibleContactIds(contacts);
+    const selectedVisible = visibleIds.filter((id) => state.selectedContactIds.has(id));
+    const selectedCount = state.selectedContactIds.size;
+    const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
+    return { visibleIds, selectedVisible, selectedCount, allSelected };
+  }
+
+  function syncContactSelectAllCheckbox(contacts = state.contacts) {
+    const selectAll = $("contactSelectAll");
+    if (!selectAll || !state.contactSelectMode) return;
+    const { visibleIds, selectedVisible, allSelected } = contactSelectAllState(contacts);
+    selectAll.disabled = state.bulkActionBusy || !visibleIds.length;
+    selectAll.checked = allSelected;
+    selectAll.indeterminate = false;
+    selectAll.setAttribute("aria-checked", allSelected ? "true" : selectedVisible.length ? "mixed" : "false");
+    const selectAllLabel = selectAll.closest("label");
+    const copy = selectAllLabel?.querySelector("span");
+    if (copy) copy.textContent = allSelected ? "Clear all" : "Select all";
+  }
+
   function renderContactBulkBar(contacts = state.contacts) {
     const bar = $("contactBulkBar");
     const toggle = $("contactSelectToggle");
     const selectAll = $("contactSelectAll");
     const countNode = $("contactSelectedCount");
     const deleteButton = $("contactBulkDelete");
+    const mergeButton = $("contactBulkMerge");
+    const headingMerge = $("contactMergeHeading");
+    const canSelect = canSelectContacts();
     if (toggle) {
-      toggle.hidden = !hasPermission("contacts.delete");
+      toggle.hidden = !canSelect;
       toggle.setAttribute("aria-pressed", String(state.contactSelectMode));
       toggle.classList.toggle("is-active", state.contactSelectMode);
     }
+    if (headingMerge) {
+      headingMerge.hidden = !hasPermission("contacts.edit");
+      headingMerge.disabled = state.bulkActionBusy;
+      headingMerge.classList.toggle("is-active", state.contactSelectMode);
+      headingMerge.setAttribute("aria-pressed", String(state.contactSelectMode));
+      const selectedCount = state.selectedContactIds.size;
+      headingMerge.textContent = state.contactSelectMode && selectedCount >= 2
+        ? `Merge Contacts (${selectedCount})`
+        : "Merge Contacts";
+    }
     if (!bar) return;
-    bar.hidden = !state.contactSelectMode || !hasPermission("contacts.delete");
+    bar.hidden = !state.contactSelectMode || !canSelect;
     if (!state.contactSelectMode) return;
-    const visibleIds = visibleContactIds(contacts);
-    const selectedVisible = visibleIds.filter((id) => state.selectedContactIds.has(id));
-    const selectedCount = state.selectedContactIds.size;
-    const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
-    if (selectAll) {
-      // Keep the control enabled whenever rows exist. Indeterminate-looking
-      // native checkboxes can feel "disabled"; click handling selects/clears
-      // from selection state instead of trusting the toggled checked value.
-      selectAll.disabled = state.bulkActionBusy || !visibleIds.length;
+    const { selectedCount } = contactSelectAllState(contacts);
+    syncContactSelectAllCheckbox(contacts);
+    if (countNode) countNode.textContent = selectedCount === 1 ? "1 selected" : `${selectedCount} selected`;
+    if (mergeButton) {
+      mergeButton.hidden = !hasPermission("contacts.edit");
+      mergeButton.disabled = state.bulkActionBusy || selectedCount < 2;
+    }
+    if (deleteButton) {
+      deleteButton.hidden = !hasPermission("contacts.delete");
+      deleteButton.disabled = state.bulkActionBusy || !selectedCount;
+    }
+  }
+
+  function updateContactSelectionUI(contacts = state.contacts) {
+    renderContactBulkBar(contacts);
+    if (!state.contactSelectMode) return;
+    const tbody = $("contactTableBody");
+    if (!tbody) return;
+    for (const row of tbody.querySelectorAll("tr[data-contact-id]")) {
+      const contactId = row.dataset.contactId;
+      const checked = state.selectedContactIds.has(contactId);
+      row.classList.toggle("is-checked", checked);
+      const check = row.querySelector(".contact-row-check");
+      if (check) check.checked = checked;
+      const name = row.querySelector(".contact-cell strong")?.textContent || "contact";
+      row.setAttribute("aria-label", `${checked ? "Deselect" : "Select"} ${name}`);
+    }
+    // Native checkbox clicks can undo checked after our handler; re-assert once.
+    const allSelected = contactSelectAllState(contacts).allSelected;
+    requestAnimationFrame(() => {
+      const selectAll = $("contactSelectAll");
+      if (!selectAll || !state.contactSelectMode) return;
       selectAll.checked = allSelected;
       selectAll.indeterminate = false;
-      selectAll.setAttribute("aria-checked", allSelected ? "true" : selectedVisible.length ? "mixed" : "false");
-    }
-    const selectAllLabel = selectAll?.closest("label");
-    if (selectAllLabel) {
-      const copy = selectAllLabel.querySelector("span");
-      if (copy) copy.textContent = allSelected ? "Clear all" : "Select all";
-    }
-    if (countNode) countNode.textContent = selectedCount === 1 ? "1 selected" : `${selectedCount} selected`;
-    if (deleteButton) deleteButton.disabled = state.bulkActionBusy || !selectedCount;
+    });
   }
 
   function setContactSelectMode(enabled) {
-    if (!hasPermission("contacts.delete")) {
+    if (!canSelectContacts()) {
       state.contactSelectMode = false;
       state.selectedContactIds = new Set();
       renderContacts();
@@ -5920,7 +7715,7 @@
     if (shouldSelect) next.add(contactId);
     else next.delete(contactId);
     state.selectedContactIds = next;
-    renderContacts();
+    updateContactSelectionUI();
   }
 
   function setContactSelectAll(checked) {
@@ -5930,7 +7725,7 @@
       else next.delete(id);
     });
     state.selectedContactIds = next;
-    renderContacts();
+    updateContactSelectionUI();
   }
 
   function toggleContactSelectAll() {
@@ -5938,7 +7733,17 @@
     const visibleIds = visibleContactIds();
     if (!visibleIds.length) return;
     const allSelected = visibleIds.every((id) => state.selectedContactIds.has(id));
-    setContactSelectAll(!allSelected);
+    const nextChecked = !allSelected;
+    const selectAll = $("contactSelectAll");
+    // Paint the intended master-checkbox state immediately, before row updates.
+    if (selectAll) {
+      selectAll.checked = nextChecked;
+      selectAll.indeterminate = false;
+      selectAll.setAttribute("aria-checked", nextChecked ? "true" : "false");
+      const copy = selectAll.closest("label")?.querySelector("span");
+      if (copy) copy.textContent = nextChecked ? "Clear all" : "Select all";
+    }
+    setContactSelectAll(nextChecked);
   }
 
   function contactListFiltersActive() {
@@ -6338,6 +8143,7 @@
 
   function platformConnectorType(platform) {
     if (platform === "whatsapp") return "whatsapp_cloud";
+    if (platform === "google") return "google_reviews";
     return platform;
   }
 
@@ -6416,6 +8222,44 @@
       return;
     }
     openContactRoute(route);
+  }
+
+  function defaultContactMessageRoute(contact) {
+    if (!contact) return null;
+    const routes = [];
+    (contact.identities || []).forEach((identity) => {
+      if (!identity?.platform) return;
+      routes.push(...contactPlatformRoutes(contact, identity.platform, identity.identityId));
+    });
+    const eligible = routes.filter((route) => route.eligible);
+    const messaging = eligible.filter((route) => route.kind !== "email");
+    const pool = messaging.length ? messaging : eligible;
+    return pool.sort((a, b) => Number(b.isLastUsed) - Number(a.isLastUsed)
+      || new Date(b.lastUsedAt || 0) - new Date(a.lastUsedAt || 0)
+      || Number(b.isBound) - Number(a.isBound))[0] || null;
+  }
+
+  async function openContactChat(contactId) {
+    const id = String(contactId || "").trim();
+    const contact = state.contacts.find((item) => item.contactId === id);
+    if (!contact) {
+      showToast("Contact not found", "Refresh contacts and try again.", true);
+      return;
+    }
+    const existing = state.conversations
+      .filter((conversation) => conversation.contactId === id)
+      .sort((a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0))[0];
+    if (existing?.conversationId) {
+      setRoute("inbox");
+      await selectConversation(existing.conversationId);
+      return;
+    }
+    const route = defaultContactMessageRoute(contact);
+    if (!route) {
+      showToast("No available chat", "This contact has no messaging channel ready to open.", true);
+      return;
+    }
+    await openContactRoute(route);
   }
 
   function chooseContactIdentityRoute(contactId, identityId, trigger) {
@@ -6936,6 +8780,123 @@
     }
     channels.forEach((channel) => grid.append(renderChannelCard(channel)));
     if (state.route === "import-chat") renderImportChatPage();
+    if (state.route === "automation" && state.automationSettingsLoaded) {
+      renderAutomationChannelOptions("greeting");
+      renderAutomationChannelOptions("ooo");
+    }
+  }
+
+  function isLoginConnectedChannel(channel) {
+    const type = channel?.connectorType || "";
+    const authMode = String(channel?.setup?.authMode || channel?.config?.authMode || "").trim();
+    if (type === "whatsapp_cloud") return authMode === "embedded_signup";
+    if (type === "instagram") return authMode === "unified_login" || authMode === "instagram_login";
+    if (type === "facebook_messenger") return authMode === "facebook_login";
+    if (type === "google_reviews") return authMode === "google_oauth" || Boolean(channel?.setup?.credentialsPresent);
+    return false;
+  }
+
+  function appendChannelDetailRow(list, label, value, options = {}) {
+    const text = String(value || "").trim();
+    if (!text && !options.allowEmpty) return;
+    const row = element("div", "channel-detail-row");
+    row.append(element("span", "callback-label", label));
+    const valueRow = element("div", "meta-callback-row");
+    valueRow.append(element("code", "channel-callback", text || options.fallback || "—"));
+    if (options.copyable && text) {
+      const copy = element("button", "secondary-button compact-button", options.copyLabel || "Copy");
+      copy.type = "button";
+      copy.dataset.action = "copy-channel-id";
+      copy.dataset.copyValue = text;
+      if (options.copyToast) copy.dataset.copyToast = options.copyToast;
+      copy.title = options.copyTitle || `Copy ${label}`;
+      valueRow.append(copy);
+    }
+    row.append(valueRow);
+    if (options.help) row.append(element("span", "callback-token-help", options.help));
+    list.append(row);
+  }
+
+  function appendChannelProviderDetails(container, channel) {
+    const block = element("div", "callback-block channel-provider-details");
+    block.append(element("span", "callback-label", "Provider details"));
+    const list = element("div", "channel-detail-list");
+    const setup = channel.setup || {};
+    const config = channel.config || {};
+    if (channel.connectorType === "whatsapp_cloud") {
+      const coexistence = Boolean(setup.coexistence || config.coexistence);
+      appendChannelDetailRow(list, "Connection type", coexistence
+        ? "Coexistence — WhatsApp Business app + Cloud API"
+        : (isLoginConnectedChannel(channel) ? "Cloud API via Login with Facebook" : "Cloud API (manual)"));
+      appendChannelDetailRow(list, "Verified name", setup.verifiedName || config.verifiedName, { fallback: "Not verified yet", allowEmpty: true });
+      appendChannelDetailRow(list, "Phone number", setup.verifiedPhoneNumber || config.verifiedPhoneNumber, { fallback: "Not verified yet", allowEmpty: true });
+      appendChannelDetailRow(list, "WhatsApp Business Account ID", config.wabaId, { copyable: true, allowEmpty: true, fallback: "—" });
+      appendChannelDetailRow(list, "Phone Number ID", config.phoneNumberId, { copyable: true, allowEmpty: true, fallback: "—" });
+      if (config.businessId) appendChannelDetailRow(list, "Business portfolio ID", config.businessId, { copyable: true });
+    } else if (channel.connectorType === "instagram") {
+      const username = setup.verifiedUsername || config.username || "";
+      appendChannelDetailRow(list, "Instagram username", username
+        ? `@${String(username).replace(/^@/, "")}`
+        : (setup.verifiedName || ""), { fallback: "Not available yet", allowEmpty: true });
+      appendChannelDetailRow(list, "Instagram account ID",
+        config.instagramAccountId || setup.verifiedProviderId, { copyable: true, allowEmpty: true, fallback: "—" });
+      appendChannelDetailRow(list, "Account webhook subscription",
+        setup.subscribedAppsAt ? relativeTime(setup.subscribedAppsAt) : "", {
+          allowEmpty: true,
+          fallback: "Not subscribed yet — use Register Webhook"
+        });
+      appendChannelDetailRow(list, "Last message webhook",
+        setup.lastWebhookAt ? relativeTime(setup.lastWebhookAt) : "", {
+          allowEmpty: true,
+          fallback: "Waiting — Meta has not delivered a messages event yet"
+        });
+    } else if (channel.connectorType === "facebook_messenger") {
+      appendChannelDetailRow(list, "Connection type",
+        isLoginConnectedChannel(channel) ? "Messenger via Login with Facebook" : "Messenger (manual)");
+      appendChannelDetailRow(list, "Page name",
+        setup.verifiedName || config.pageName, { fallback: "Not verified yet", allowEmpty: true });
+      appendChannelDetailRow(list, "Facebook Page ID",
+        config.pageId || setup.verifiedProviderId, { copyable: true, allowEmpty: true, fallback: "—" });
+      if (isLoginConnectedChannel(channel)) {
+        appendChannelDetailRow(list, "Page webhook subscription",
+          setup.subscribedAppsAt ? relativeTime(setup.subscribedAppsAt) : "", {
+            allowEmpty: true,
+            fallback: "Not subscribed yet — use Register Webhook"
+          });
+        appendChannelDetailRow(list, "Last message webhook",
+          setup.lastWebhookAt ? relativeTime(setup.lastWebhookAt) : "", {
+            allowEmpty: true,
+            fallback: "Waiting — Meta has not delivered a messages event yet"
+          });
+      }
+    } else if (channel.connectorType === "google_reviews") {
+      appendChannelDetailRow(list, "Business location",
+        setup.locationName || config.locationName || setup.verifiedName, { fallback: "Connected with Google", allowEmpty: true });
+      appendChannelDetailRow(list, "Location ID", config.locationId, { copyable: true, allowEmpty: true, fallback: "—" });
+      appendChannelDetailRow(list, "Google account",
+        setup.accountName || config.accountName, { fallback: "—", allowEmpty: true });
+      if (config.accountId) appendChannelDetailRow(list, "Account ID", config.accountId, { copyable: true });
+    } else if (channel.connectorType === "amazon_in_seller") {
+      appendChannelDetailRow(list, "Channel mailbox",
+        setup.inboundEmail || config.inboundEmail, {
+          copyable: true,
+          copyLabel: "Copy email",
+          copyTitle: "Copy Amazon India Seller mailbox",
+          copyToast: "Mailbox copied",
+          allowEmpty: true,
+          fallback: "Generated after save",
+          help: "Paste this address in Amazon.in Seller Central → Notification Preferences → Buyer Messages, and enable Messaging Permissions for sending."
+        });
+    } else if (channel.connectorType === "telegram") {
+      appendChannelDetailRow(list, "Bot name", setup.verifiedName, { fallback: "Not verified yet", allowEmpty: true });
+      appendChannelDetailRow(list, "Bot username", setup.verifiedUsername
+        ? `@${String(setup.verifiedUsername).replace(/^@/, "")}`
+        : "", { fallback: "—", allowEmpty: true });
+    }
+    if (list.childElementCount) {
+      block.append(list);
+      container.append(block);
+    }
   }
 
   function renderChannelCard(channel) {
@@ -6955,17 +8916,37 @@
       element("span", "channel-identity-field-label", "Provider display name"),
       element("strong", "channel-identity-field-value", providerDisplayName)
     );
+    const isEmbeddedWhatsAppCard = channel.connectorType === "whatsapp_cloud"
+      && (channel.setup?.authMode === "embedded_signup" || channel.config?.authMode === "embedded_signup");
+    const isInstagramLoginCard = channel.connectorType === "instagram"
+      && (channel.setup?.authMode === "unified_login" || channel.setup?.authMode === "instagram_login"
+        || channel.config?.authMode === "unified_login" || channel.config?.authMode === "instagram_login");
+    const isMessengerLoginCard = channel.connectorType === "facebook_messenger"
+      && (channel.setup?.authMode === "facebook_login" || channel.config?.authMode === "facebook_login");
+    const isCoexistenceCard = Boolean(isEmbeddedWhatsAppCard
+      && (channel.setup?.coexistence || channel.config?.coexistence));
+    const statusRow = element("div", "channel-status-row");
+    statusRow.append(element("span", `health-dot${health.className ? ` ${health.className}` : ""}`, health.label));
+    if (isCoexistenceCard) {
+      statusRow.append(element("span", "channel-mode-badge is-coexistence", "Coexistence"));
+    } else if (isEmbeddedWhatsAppCard) {
+      statusRow.append(element("span", "channel-mode-badge", "Login with Facebook"));
+    } else if (isInstagramLoginCard) {
+      statusRow.append(element("span", "channel-mode-badge", "Login with Instagram"));
+    } else if (isMessengerLoginCard) {
+      statusRow.append(element("span", "channel-mode-badge", "Login with Facebook"));
+    }
     name.append(
       element("span", "provider-label", profile.label),
       connectionName,
       providerName,
-      element("span", `health-dot${health.className ? ` ${health.className}` : ""}`, health.label)
+      statusRow
     );
     identity.append(logo, name);
     const headActions = element("div", "channel-head-actions");
     const providerLink = document.createElement("a");
     providerLink.className = "secondary-button compact-button";
-    providerLink.href = profile.setupUrl;
+    providerLink.href = channelProviderSetupUrl(channel, profile);
     providerLink.target = "_blank";
     providerLink.rel = "noopener noreferrer";
     providerLink.textContent = profile.setupLabel;
@@ -6979,29 +8960,69 @@
     expand.dataset.channelId = channel.channelId;
     expand.setAttribute("aria-expanded", String(expanded));
     expand.setAttribute("aria-controls", `channel-details-${channel.channelId}`);
-    headActions.append(providerLink, edit, expand);
+    if (channel.connectorType === "whatsapp_cloud") {
+      const profileBtn = element("button", "secondary-button compact-button", "Profile");
+      profileBtn.type = "button";
+      profileBtn.dataset.action = "edit-whatsapp-profile";
+      profileBtn.dataset.channelId = channel.channelId;
+      headActions.append(providerLink, edit, profileBtn, expand);
+    } else {
+      headActions.append(providerLink, edit, expand);
+    }
     head.append(identity, headActions);
 
     const conversations = state.conversations.filter((item) => item.channelId === channel.channelId);
     const unread = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
     const metrics = element("div", "channel-metrics");
+    const activityLabel = channel.connectorType === "amazon_in_seller"
+      ? "Last inbound"
+      : channel.connectorType === "google_reviews"
+        ? "Last sync"
+        : "Last webhook";
+    const latestConversationAt = conversations
+      .map((item) => item.lastMessageAt || "")
+      .filter(Boolean)
+      .sort((a, b) => new Date(b) - new Date(a))[0] || "";
+    const activityValue = channel.connectorType === "amazon_in_seller"
+      ? (channel.setup?.lastWebhookAt
+        ? relativeTime(channel.setup.lastWebhookAt)
+        : latestConversationAt ? relativeTime(latestConversationAt) : "Waiting")
+      : channel.connectorType === "google_reviews"
+        ? (channel.setup?.reviewsSync?.lastSyncAt
+          ? relativeTime(channel.setup.reviewsSync.lastSyncAt)
+          : (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting"))
+        : (channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting");
     metrics.append(
       metric("Conversations", conversations.length),
       metric("Unread", unread),
-      metric("Last webhook", channel.setup?.lastWebhookAt ? relativeTime(channel.setup.lastWebhookAt) : "Waiting")
+      metric(activityLabel, activityValue)
     );
 
     const body = element("div", "connection-card-body");
     body.append(element("p", "channel-description", profile.description));
-    const verifiedIdentity = [channel.setup?.verifiedName, channel.setup?.verifiedPhoneNumber].filter(Boolean).join(" · ");
+    const instagramUsername = channel.setup?.verifiedUsername || channel.config?.username || "";
+    let verifiedIdentity = "";
+    if (channel.connectorType === "instagram") {
+      const handle = instagramUsername ? `@${String(instagramUsername).replace(/^@/, "")}` : "";
+      const displayName = String(channel.setup?.verifiedName || "").trim();
+      const sameAsHandle = displayName
+        && displayName.replace(/^@/, "").toLowerCase() === handle.replace(/^@/, "").toLowerCase();
+      verifiedIdentity = [handle, sameAsHandle ? "" : displayName].filter(Boolean).join(" · ");
+    } else {
+      verifiedIdentity = [channel.setup?.verifiedName, channel.setup?.verifiedPhoneNumber].filter(Boolean).join(" · ");
+    }
     if (verifiedIdentity) body.append(element("p", "verified-identity", verifiedIdentity));
 
     const setup = element("section", "connection-setup");
     const isGoogleReviews = channel.connectorType === "google_reviews";
+    const isAmazonInSeller = channel.connectorType === "amazon_in_seller";
+    const isInstagramLogin = channel.connectorType === "instagram"
+      && (channel.setup?.authMode === "unified_login" || channel.setup?.authMode === "instagram_login"
+        || channel.config?.authMode === "unified_login" || channel.config?.authMode === "instagram_login");
     const credentialsReady = Boolean(channel.setup?.credentialsPresent || ["configured", "receiving", "webhook_required", "connected"].includes(channel.health));
     const identityVerified = Boolean(channel.setup?.credentialsVerifiedAt || ["webhook_required", "connected"].includes(channel.health));
-    const webhookVerified = Boolean(channel.setup?.webhookVerifiedAt || channel.health === "connected" || isGoogleReviews);
-    const progressItems = isGoogleReviews
+    const webhookVerified = Boolean(channel.setup?.webhookVerifiedAt || channel.health === "connected" || isGoogleReviews || isAmazonInSeller);
+    const progressItems = (isGoogleReviews || isAmazonInSeller)
       ? [credentialsReady, identityVerified]
       : [credentialsReady, identityVerified, webhookVerified];
     const progress = progressItems.filter(Boolean).length;
@@ -7014,6 +9035,11 @@
       readiness.append(
         readinessItem("Google sign-in", credentialsReady),
         readinessItem("Business location", identityVerified)
+      );
+    } else if (isAmazonInSeller) {
+      readiness.append(
+        readinessItem("Channel mailbox", credentialsReady || identityVerified),
+        readinessItem("Seller Central email", identityVerified)
       );
     } else {
       readiness.append(
@@ -7037,22 +9063,34 @@
     channelIdRow.append(copyChannelId);
     channelIdBlock.append(channelIdRow);
     setup.append(channelIdBlock);
+    appendChannelProviderDetails(setup, channel);
 
     if (isGoogleReviews) {
-      const locationBlock = element("div", "callback-block");
-      locationBlock.append(element("span", "callback-label", "Google Business location"));
-      locationBlock.append(element("code", "channel-callback",
-        channel.setup?.locationName || channel.config?.locationName || channel.setup?.verifiedName || "Connected with Google"));
-      if (channel.config?.accountName || channel.setup?.accountName) {
-        locationBlock.append(element("span", "callback-token-help",
-          `Account: ${channel.config?.accountName || channel.setup?.accountName}`));
+      const reviewsSync = channel.setup?.reviewsSync || {};
+      if (reviewsSync.status || reviewsSync.lastSyncAt || reviewsSync.error) {
+        const syncNote = element("p", "channel-setup-note coexistence-sync-note");
+        const imported = Number(reviewsSync.imported || 0);
+        if (reviewsSync.status === "syncing") {
+          syncNote.textContent = "Pulling Google reviews into Helixcer…";
+        } else if (reviewsSync.status === "error") {
+          syncNote.textContent = reviewsSync.error || "Google Reviews sync failed.";
+        } else if (reviewsSync.lastSyncAt) {
+          syncNote.textContent = `Reviews synced · ${imported} imported${reviewsSync.lastWebhookAt ? " · realtime webhook ready" : ""}.`;
+        } else if (reviewsSync.notificationsRegisteredAt) {
+          syncNote.textContent = "Realtime review webhook registered. Waiting for the first sync.";
+        }
+        if (syncNote.textContent) setup.append(syncNote);
       }
-      setup.append(locationBlock);
     }
 
-    const callbackUrl = channel.setup?.webhookUrl || state.api.webhookUrl(channel);
-    const callbackBlock = element("div", "callback-block");
-    if (!isGoogleReviews) {
+    const isEmbeddedWhatsApp = isLoginConnectedChannel(channel) && channel.connectorType === "whatsapp_cloud";
+    const loginConnected = isLoginConnectedChannel(channel);
+    // Manual Meta/Telegram connections still need callback + verify token on the card.
+    // Login-connected WhatsApp/Instagram/Google use app-level or OAuth setup instead.
+    // Amazon India Seller uses a channel mailbox (Email Routing), not a webhook callback.
+    if (!isGoogleReviews && !isAmazonInSeller && !loginConnected) {
+      const callbackUrl = channel.setup?.webhookUrl || state.api.webhookUrl(channel);
+      const callbackBlock = element("div", "callback-block");
       callbackBlock.append(element("span", "callback-label", "Webhook callback"));
       const callbackRow = element("div", "meta-callback-row");
       callbackRow.append(element("code", "channel-callback", callbackUrl));
@@ -7062,46 +9100,46 @@
       copyButton.dataset.copyValue = callbackUrl;
       callbackRow.append(copyButton);
       callbackBlock.append(callbackRow);
-    }
 
-    if (channel.connectorType === "whatsapp_cloud" || channel.connectorType === "instagram" ||
-        channel.connectorType === "facebook_messenger") {
-      const storedVerifyToken = Boolean(channel.setup?.credentialFields?.verifyToken || channel.setup?.credentialsPresent);
-      const recentVerifyToken = state.recentVerifyTokens.get(channel.channelId) || "";
-      const tokenBlock = element("div", "callback-token-block");
-      tokenBlock.append(element("span", "callback-label", "Webhook verify token"));
-      const tokenRow = element("div", "callback-token-row");
-      const display = document.createElement("input");
-      display.className = "text-field callback-token-display";
-      display.type = "password";
-      display.readOnly = true;
-      display.value = recentVerifyToken || (storedVerifyToken ? SAVED_SECRET_MASK : "");
-      display.placeholder = "No verify token saved";
-      display.setAttribute("aria-label", recentVerifyToken
-        ? "New webhook verify token ready to copy"
-        : storedVerifyToken ? "Webhook verify token saved securely" : "No webhook verify token saved");
-      const status = element("span", `saved-secret-status${recentVerifyToken || storedVerifyToken ? " is-saved" : ""}`,
-        recentVerifyToken ? "New token ready to copy" : storedVerifyToken ? "Saved securely" : "Not set");
-      const displayWrap = element("div", "callback-token-display-wrap");
-      displayWrap.append(display, status);
-      tokenRow.append(displayWrap);
-      const copyToken = element("button", "secondary-button compact-button", "Copy token");
-      copyToken.type = "button";
-      copyToken.dataset.action = "copy-webhook-token";
-      copyToken.dataset.channelId = channel.channelId;
-      tokenRow.append(copyToken);
-      const replaceToken = element("button", "secondary-button compact-button", storedVerifyToken ? "Replace token" : "Set token");
-      replaceToken.type = "button";
-      replaceToken.dataset.action = "edit-webhook-token";
-      replaceToken.dataset.channelId = channel.channelId;
-      tokenRow.append(replaceToken);
-      tokenBlock.append(tokenRow, element("span", "callback-token-help",
-        recentVerifyToken ? "Copy this value into Meta now. It will be masked again after a refresh."
-          : storedVerifyToken ? "The saved value stays masked. Replace it only when you also update Meta."
-            : "Set this to the same private value used in Meta's webhook configuration."));
-      callbackBlock.append(tokenBlock);
+      if (channel.connectorType === "whatsapp_cloud" || channel.connectorType === "instagram" ||
+          channel.connectorType === "facebook_messenger") {
+        const storedVerifyToken = Boolean(channel.setup?.credentialFields?.verifyToken || channel.setup?.credentialsPresent);
+        const recentVerifyToken = state.recentVerifyTokens.get(channel.channelId) || "";
+        const tokenBlock = element("div", "callback-token-block");
+        tokenBlock.append(element("span", "callback-label", "Webhook verify token"));
+        const tokenRow = element("div", "callback-token-row");
+        const display = document.createElement("input");
+        display.className = "text-field callback-token-display";
+        display.type = "password";
+        display.readOnly = true;
+        display.value = recentVerifyToken || (storedVerifyToken ? SAVED_SECRET_MASK : "");
+        display.placeholder = "No verify token saved";
+        display.setAttribute("aria-label", recentVerifyToken
+          ? "New webhook verify token ready to copy"
+          : storedVerifyToken ? "Webhook verify token saved securely" : "No webhook verify token saved");
+        const status = element("span", `saved-secret-status${recentVerifyToken || storedVerifyToken ? " is-saved" : ""}`,
+          recentVerifyToken ? "New token ready to copy" : storedVerifyToken ? "Saved securely" : "Not set");
+        const displayWrap = element("div", "callback-token-display-wrap");
+        displayWrap.append(display, status);
+        tokenRow.append(displayWrap);
+        const copyToken = element("button", "secondary-button compact-button", "Copy token");
+        copyToken.type = "button";
+        copyToken.dataset.action = "copy-webhook-token";
+        copyToken.dataset.channelId = channel.channelId;
+        tokenRow.append(copyToken);
+        const replaceToken = element("button", "secondary-button compact-button", storedVerifyToken ? "Replace token" : "Set token");
+        replaceToken.type = "button";
+        replaceToken.dataset.action = "edit-webhook-token";
+        replaceToken.dataset.channelId = channel.channelId;
+        tokenRow.append(replaceToken);
+        tokenBlock.append(tokenRow, element("span", "callback-token-help",
+          recentVerifyToken ? "Copy this value into Meta now. It will be masked again after a refresh."
+            : storedVerifyToken ? "The saved value stays masked. Replace it only when you also update Meta."
+              : "Set this to the same private value used in Meta's webhook configuration."));
+        callbackBlock.append(tokenBlock);
+      }
+      setup.append(callbackBlock);
     }
-    if (!isGoogleReviews) setup.append(callbackBlock);
 
     const actions = element("div", "channel-card-actions");
     const verify = element("button", "primary-button", channel.health === "connected"
@@ -7122,21 +9160,144 @@
       connect.dataset.channelId = channel.channelId;
       actions.append(toggle, connect);
     } else {
+      if (isGoogleReviews && credentialsReady) {
+        const syncReviews = element("button", "secondary-button",
+          channel.setup?.reviewsSync?.lastSyncAt ? "Sync reviews again" : "Sync reviews");
+        syncReviews.type = "button";
+        syncReviews.dataset.action = "sync-google-reviews";
+        syncReviews.dataset.channelId = channel.channelId;
+        syncReviews.disabled = !channel.enabled || channel.setup?.reviewsSync?.status === "syncing";
+        syncReviews.title = "Pull Google Business Profile reviews into the Helixcer inbox";
+        actions.append(syncReviews);
+      }
+      if (isEmbeddedWhatsApp && (channel.setup?.coexistence || channel.config?.coexistence)) {
+        const syncState = channel.setup?.coexistenceSync || {};
+        const syncRunning = syncState.status === "running";
+        if (syncRunning) {
+          const cancelSync = element("button", "secondary-button", "Cancel sync");
+          cancelSync.type = "button";
+          cancelSync.dataset.action = "cancel-whatsapp-coexistence-sync";
+          cancelSync.dataset.channelId = channel.channelId;
+          cancelSync.disabled = !channel.enabled;
+          cancelSync.title = "Stop importing further WhatsApp Business history chunks into Helixcer";
+          actions.append(cancelSync);
+        } else {
+          const syncHistory = element("button", "secondary-button",
+            syncState.status === "completed" ? "Sync messages again" : "Sync messages");
+          syncHistory.type = "button";
+          syncHistory.dataset.action = "sync-whatsapp-coexistence-history";
+          syncHistory.dataset.channelId = channel.channelId;
+          syncHistory.disabled = !channel.enabled;
+          syncHistory.title = "Import WhatsApp Business app contacts and chat history into Helixcer (Meta allows this once within 24 hours of onboarding)";
+          actions.append(syncHistory);
+        }
+        if (syncState.status) {
+          const syncNote = element("p", "channel-setup-note coexistence-sync-note");
+          const progress = Number(syncState.progress || 0);
+          const imported = Number(syncState.imported || 0);
+          if (syncState.status === "running") {
+            syncNote.textContent = `Syncing chat history… ${progress}% · ${imported} messages imported. You can cancel anytime.`;
+          } else if (syncState.status === "completed") {
+            syncNote.textContent = `History sync complete · ${imported} messages in Helixcer.`;
+          } else if (syncState.status === "cancelled") {
+            syncNote.textContent = `History sync cancelled · ${imported} messages kept in Helixcer.`;
+          } else if (syncState.status === "failed") {
+            syncNote.textContent = syncState.error || "History sync failed.";
+          }
+          setup.append(syncNote);
+        }
+      }
       actions.append(toggle, verify);
+      const isMessengerLogin = channel.connectorType === "facebook_messenger"
+        && (channel.setup?.authMode === "facebook_login" || channel.config?.authMode === "facebook_login");
+      if ((isEmbeddedWhatsApp || isInstagramLogin || isMessengerLogin) && credentialsReady) {
+        const registerWebhook = element("button", "secondary-button",
+          webhookVerified ? "Re-register webhook" : "Register Webhook");
+        registerWebhook.type = "button";
+        registerWebhook.dataset.action = isInstagramLogin
+          ? "register-instagram-webhook"
+          : isMessengerLogin
+            ? "register-messenger-webhook"
+            : "register-whatsapp-webhook";
+        registerWebhook.dataset.channelId = channel.channelId;
+        registerWebhook.disabled = !channel.enabled;
+        registerWebhook.title = isInstagramLogin
+          ? (webhookVerified
+            ? "Ask Meta to subscribe this Instagram account to Helixcer's app webhook again"
+            : "Subscribe this Instagram account to Helixcer's shared app webhook")
+          : isMessengerLogin
+            ? (webhookVerified
+              ? "Ask Meta to subscribe this Facebook Page to Helixcer's Messenger webhook again"
+              : "Subscribe this Facebook Page to Helixcer's shared Messenger app webhook")
+            : (webhookVerified
+              ? "Ask Meta to subscribe this WhatsApp account to Helixcer's webhook again"
+              : "Subscribe this WhatsApp account and set Helixcer's webhook callback in Meta");
+        actions.append(registerWebhook);
+      }
     }
     setup.append(actions);
 
+    const isMessengerLoginNote = channel.connectorType === "facebook_messenger"
+      && (channel.setup?.authMode === "facebook_login" || channel.config?.authMode === "facebook_login");
+    const instagramAccountSubscribed = Boolean(channel.setup?.subscribedAppsAt);
+    const messengerPageSubscribed = Boolean(channel.setup?.subscribedAppsAt);
+    const instagramWaitingForMessages = isInstagramLogin
+      && credentialsReady
+      && !channel.setup?.lastWebhookAt;
+    const messengerWaitingForMessages = isMessengerLoginNote
+      && credentialsReady
+      && webhookVerified
+      && !channel.setup?.lastWebhookAt;
     if ((channel.connectorType === "whatsapp_cloud" || channel.connectorType === "instagram" ||
-        channel.connectorType === "facebook_messenger") && !webhookVerified) {
+        channel.connectorType === "facebook_messenger")
+      && (!webhookVerified
+        || (isInstagramLogin && (!instagramAccountSubscribed || instagramWaitingForMessages))
+        || (isMessengerLoginNote && (!messengerPageSubscribed || messengerWaitingForMessages)))) {
       const note = element("div", "meta-webhook-warning");
-      if (channel.connectorType === "instagram" && channel.config?.appId) {
-        note.append(element("strong", "", "Shared Meta app callback"), element("span", "", "Use this URL once for every Instagram account connected through the same Meta App ID. Helixcer routes messages by account ID."));
-      } else if (channel.connectorType === "facebook_messenger" && channel.config?.appId) {
+      if (isEmbeddedWhatsApp && !webhookVerified) {
+        note.append(
+          element("strong", "", "Login with Facebook webhook"),
+          element("span", "", "Use Register Webhook if Meta did not finish the automatic callback setup for this connection.")
+        );
+      } else if (isInstagramLogin && !instagramAccountSubscribed) {
+        note.append(
+          element("strong", "", "Login with Instagram"),
+          element("span", "", "Use Register Webhook so Meta subscribes this Instagram account to Helixcer's shared app callback.")
+        );
+      } else if (isMessengerLoginNote && !messengerPageSubscribed) {
+        note.append(
+          element("strong", "", "Login with Facebook Messenger"),
+          element("span", "", "Use Register Webhook so Meta subscribes this Facebook Page to Helixcer's shared Messenger callback.")
+        );
+      } else if (isInstagramLogin && instagramWaitingForMessages) {
+        const handle = instagramUsername
+          ? `@${String(instagramUsername).replace(/^@/, "")}`
+          : "this Instagram account";
+        note.append(
+          element("strong", "", "Waiting for Instagram messages"),
+          element("span", "", `Helixcer is connected and the account is subscribed, but Meta has not delivered a messages webhook yet. In Meta App Dashboard → Instagram (API setup with Unified login) → Configure webhooks, set Callback URL https://api.chat.helixcer.com/webhooks/instagram-app, enable the messages field, then DM ${handle} from an Instagram Tester / Admin account. If messages still never arrive, also check Messenger → Instagram Settings → Webhooks.`)
+        );
+      } else if (isMessengerLoginNote && messengerWaitingForMessages) {
+        note.append(
+          element("strong", "", "Waiting for Messenger messages"),
+          element("span", "", "Helixcer is connected and the Page is subscribed, but Meta has not delivered a messages webhook yet. In Meta App Dashboard → Messenger → Settings → Webhooks, set Callback URL https://api.chat.helixcer.com/webhooks/facebook-messenger-app, subscribe to messages (and messaging_postbacks / message_deliveries / message_reads), then send a test message to the Page. Do not use the generic Webhooks product alone — Messenger fields must be subscribed under Messenger.")
+        );
+      } else if (!webhookVerified && channel.connectorType === "instagram" && channel.config?.appId) {
+        note.append(
+          element("strong", "", "Shared Meta app callback"),
+          element("span", "", "Paste https://api.chat.helixcer.com/webhooks/instagram-app into Meta → Instagram → Webhooks. Helixcer routes messages by account ID.")
+        );
+      } else if (!webhookVerified && isMessengerLoginNote) {
+        note.append(
+          element("strong", "", "Shared Messenger callback"),
+          element("span", "", "In Meta → Messenger → Settings → Webhooks, set Callback URL https://api.chat.helixcer.com/webhooks/facebook-messenger-app and subscribe to messages. Then use Register Webhook or Verify connection so Helixcer links this Page.")
+        );
+      } else if (!webhookVerified && channel.connectorType === "facebook_messenger" && channel.config?.appId) {
         note.append(element("strong", "", "Shared Meta app callback"), element("span", "", "Use this URL once for every Facebook Page connected through the same Meta App ID. Helixcer routes messages by Page ID."));
-      } else {
+      } else if (!webhookVerified) {
         note.append(element("strong", "", "Meta callback"), element("span", "", "Meta allows one callback per app. Replace an existing callback only when this connection is ready."));
       }
-      setup.append(note);
+      if (note.childElementCount) setup.append(note);
     }
 
     const overview = element("div", "channel-overview");
@@ -7307,6 +9468,14 @@
     $("clearWhatsAppTemplateFilters").hidden = total === 0 && !state.whatsappTemplateSearch;
   }
 
+  function appendTemplatePreviewButton(host, button, urlText = "") {
+    const item = element("span", "template-preview-button");
+    item.append(element("span", "template-preview-button-label", String(button?.text || button?.type || "Action")));
+    const url = String(urlText || button?.url || "").trim();
+    if (url) item.append(element("small", "template-preview-button-url", url));
+    host.append(item);
+  }
+
   function renderWhatsAppTemplatePreview(template) {
     const preview = element("div", "whatsapp-template-preview");
     const header = templateLibraryComponent(template, "HEADER");
@@ -7320,13 +9489,13 @@
       }
     }
     const bodyText = String(templateLibraryComponent(template, "BODY")?.text || "No body text provided.");
-    preview.append(element("p", "template-preview-body", bodyText));
+    preview.append(templatePreviewBody(bodyText));
     const footerText = String(templateLibraryComponent(template, "FOOTER")?.text || "").trim();
     if (footerText) preview.append(element("small", "template-preview-footer", footerText));
     const buttons = templateLibraryButtons(template);
     if (buttons.length) {
       const buttonHost = element("div", "template-preview-buttons");
-      buttons.forEach((button) => buttonHost.append(element("span", "", String(button?.text || button?.type || "Action"))));
+      buttons.forEach((button) => appendTemplatePreviewButton(buttonHost, button));
       preview.append(buttonHost);
     }
     return preview;
@@ -7347,7 +9516,42 @@
     const statusClass = template.status.toLocaleLowerCase().replace(/[^a-z0-9-]/g, "-");
     head.append(identity, element("span", `template-status-badge is-${statusClass}`, template.status));
     const title = element("div", "whatsapp-template-title");
-    title.append(element("h3", "", template.name), element("code", "", template.languageCode));
+    const nameRow = element("div", "whatsapp-template-name-row");
+    nameRow.append(element("h3", "", template.name));
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "icon-button template-name-copy";
+    copy.dataset.action = "copy-whatsapp-template-name";
+    copy.dataset.templateName = template.name;
+    copy.title = "Copy template name";
+    copy.setAttribute("aria-label", `Copy template name ${template.name}`);
+    copy.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>';
+    nameRow.append(copy);
+    const titleEnd = element("div", "whatsapp-template-title-end");
+    titleEnd.append(element("code", "", template.languageCode));
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "icon-button template-edit-icon";
+    edit.dataset.action = "edit-whatsapp-template";
+    edit.dataset.channelId = template.channelId || "";
+    edit.dataset.templateId = template.templateId || "";
+    edit.dataset.templateName = template.name || "";
+    edit.dataset.languageCode = template.languageCode || "";
+    const editableStatuses = new Set(["APPROVED", "REJECTED", "PAUSED"]);
+    const canEdit = hasPermission("channels.templates")
+      && template.channelEnabled !== false
+      && editableStatuses.has(String(template.status || "").toUpperCase())
+      && Boolean(template.templateId);
+    edit.disabled = !canEdit;
+    edit.title = canEdit
+      ? "Edit this template on Meta"
+      : String(template.status || "").toUpperCase() === "PENDING"
+        ? "Pending templates cannot be edited until Meta finishes review"
+        : "This template cannot be edited right now";
+    edit.setAttribute("aria-label", canEdit ? `Edit template ${template.name}` : `Cannot edit template ${template.name}`);
+    edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+    titleEnd.append(edit);
+    title.append(nameRow, titleEnd);
     const meta = element("div", "whatsapp-template-meta");
     meta.append(element("span", "", template.category), element("span", "", `${template.variables.length || templateVariableDescriptors(template).length} variable${(template.variables.length || templateVariableDescriptors(template).length) === 1 ? "" : "s"}`));
     card.append(head, title, meta, renderWhatsAppTemplatePreview(template));
@@ -7396,6 +9600,943 @@
     templates.forEach((template) => host.append(renderWhatsAppTemplateCard(template)));
   }
 
+  const CREATE_TEMPLATE_LANGUAGES = [
+    ["en", "English"], ["en_US", "English (US)"], ["en_GB", "English (UK)"],
+    ["hi", "Hindi"], ["ml", "Malayalam"], ["ta", "Tamil"], ["te", "Telugu"],
+    ["kn", "Kannada"], ["mr", "Marathi"], ["gu", "Gujarati"], ["bn", "Bengali"],
+    ["ar", "Arabic"], ["es", "Spanish"], ["pt_BR", "Portuguese (BR)"], ["fr", "French"],
+  ];
+
+  function createTemplatePlaceholders(value) {
+    const result = [];
+    const seen = new Set();
+    for (const match of String(value || "").matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g)) {
+      if (seen.has(match[1])) continue;
+      seen.add(match[1]);
+      result.push(match[1]);
+    }
+    return result;
+  }
+
+  function createTemplateUrlPlaceholders(value) {
+    return createTemplatePlaceholders(decodeTemplateUrlPlaceholders(value));
+  }
+
+  function fillCreateTemplatePreviewText(text, examples = {}) {
+    return String(text || "").replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, (_, key) => {
+      const value = examples[key];
+      return value ? String(value) : `{{${key}}}`;
+    });
+  }
+
+  function syncWhatsAppTemplateDialogMode() {
+    const editing = state.whatsappTemplateEditor?.mode === "edit";
+    const eyebrow = $("createWhatsAppTemplateEyebrow");
+    const title = $("createWhatsAppTemplateTitle");
+    const deleteButton = $("deleteWhatsAppTemplateButton");
+    if (eyebrow) eyebrow.textContent = editing ? "Edit WhatsApp template" : "WhatsApp template";
+    if (title) title.textContent = editing ? "Edit template" : "Create a template";
+    if (deleteButton) {
+      deleteButton.hidden = !editing;
+      setDeleteWhatsAppTemplateBusy(deleteButton, false, "Delete");
+    }
+    ["createTemplateChannel", "createTemplateName", "createTemplateLanguage"].forEach((id) => {
+      const field = $(id);
+      if (!field) return;
+      field.disabled = editing;
+      field.readOnly = editing && field.tagName === "INPUT";
+    });
+    syncCreateTemplateHeaderFields();
+    setCreateWhatsAppTemplateSubmitBusy(
+      $("createWhatsAppTemplateSubmit"),
+      false,
+      editing ? "Save to Meta" : "Submit to Meta"
+    );
+  }
+
+  function openCreateWhatsAppTemplateDialog() {
+    if (!hasPermission("channels.templates")) {
+      showToast("Create unavailable", "You do not have permission to manage WhatsApp templates.", true);
+      return;
+    }
+    const dialog = $("createWhatsAppTemplateDialog");
+    const form = $("createWhatsAppTemplateForm");
+    const channelSelect = $("createTemplateChannel");
+    const languageSelect = $("createTemplateLanguage");
+    if (!dialog || !form || !channelSelect || !languageSelect) {
+      throw new Error("The create-template dialog is missing from the page. Hard-refresh and try again.");
+    }
+    state.whatsappTemplateEditor = { mode: "create" };
+    form.reset();
+    const channels = Array.isArray(state.whatsappTemplateFilterOptions?.channels)
+      ? state.whatsappTemplateFilterOptions.channels
+      : (state.channels || []).filter((channel) => channel.connectorType === "whatsapp_cloud")
+        .map((channel) => ({ value: channel.channelId, label: channel.name, channelEnabled: channel.enabled !== false }));
+    channelSelect.replaceChildren();
+    if (!channels.length) {
+      channelSelect.append(new Option("No WhatsApp channels connected", ""));
+    } else {
+      channels.forEach((channel) => {
+        const option = new Option(
+          channel.channelEnabled === false ? `${channel.label} (disabled)` : channel.label,
+          channel.value,
+          false,
+          false
+        );
+        option.disabled = channel.channelEnabled === false;
+        channelSelect.append(option);
+      });
+    }
+    languageSelect.replaceChildren();
+    CREATE_TEMPLATE_LANGUAGES.forEach(([code, label]) => {
+      languageSelect.append(new Option(`${label} · ${code}`, code));
+    });
+    languageSelect.value = "en";
+    $("createTemplateButtons")?.replaceChildren();
+    if ($("createTemplateHeaderFormat")) $("createTemplateHeaderFormat").value = "NONE";
+    if ($("createTemplateParameterFormat")) $("createTemplateParameterFormat").value = "positional";
+    if ($("createTemplateCategory")) $("createTemplateCategory").value = "UTILITY";
+    if ($("createTemplateBodyText")) $("createTemplateBodyText").value = "Hi {{1}}, your order {{2}} is confirmed.";
+    if ($("createTemplateHeaderMedia")) $("createTemplateHeaderMedia").value = "";
+    syncWhatsAppTemplateDialogMode();
+    syncCreateTemplateHeaderFields();
+    syncCreateTemplateBodyHint();
+    renderCreateTemplateBodyExamples();
+    renderCreateTemplatePreview();
+    if ($("createWhatsAppTemplateSubmit")) {
+      $("createWhatsAppTemplateSubmit").disabled = !channels.some((channel) => channel.channelEnabled !== false);
+    }
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
+
+  function openEditWhatsAppTemplateDialog(template) {
+    if (!hasPermission("channels.templates")) {
+      showToast("Edit unavailable", "You do not have permission to manage WhatsApp templates.", true);
+      return;
+    }
+    if (!template?.templateId || !template?.channelId) {
+      showToast("Edit unavailable", "This template is missing Meta identifiers. Refresh Templates and try again.", true);
+      return;
+    }
+    const status = String(template.status || "").toUpperCase();
+    if (!["APPROVED", "REJECTED", "PAUSED"].includes(status)) {
+      showToast("Edit unavailable", "Only approved, rejected, or paused templates can be edited on Meta.", true);
+      return;
+    }
+    openCreateWhatsAppTemplateDialog();
+    state.whatsappTemplateEditor = {
+      mode: "edit",
+      templateId: template.templateId,
+      channelId: template.channelId,
+      name: template.name,
+      language: template.languageCode,
+      status: template.status,
+      category: String(template.category || "").toUpperCase(),
+    };
+    syncWhatsAppTemplateDialogMode();
+    prefillCreateWhatsAppTemplateForm(template);
+  }
+
+  function prefillCreateWhatsAppTemplateForm(template) {
+    const channelSelect = $("createTemplateChannel");
+    const languageSelect = $("createTemplateLanguage");
+    const languageCode = template.languageCode || template.language?.code || "en_US";
+    if (channelSelect && template.channelId) {
+      if (![...channelSelect.options].some((option) => option.value === template.channelId)) {
+        channelSelect.append(new Option(template.channelName || template.channelId, template.channelId));
+      }
+      channelSelect.value = template.channelId;
+    }
+    if (languageSelect) {
+      if (![...languageSelect.options].some((option) => option.value === languageCode)) {
+        languageSelect.append(new Option(languageCode, languageCode));
+      }
+      languageSelect.value = languageCode;
+    }
+    if ($("createTemplateName")) $("createTemplateName").value = template.name || "";
+    if ($("createTemplateCategory")) {
+      const category = String(template.category || "UTILITY").toUpperCase();
+      $("createTemplateCategory").value = ["MARKETING", "UTILITY"].includes(category) ? category : "UTILITY";
+    }
+    const body = templateLibraryComponent(template, "BODY");
+    const header = templateLibraryComponent(template, "HEADER");
+    const footer = templateLibraryComponent(template, "FOOTER");
+    const buttons = templateLibraryButtons(template);
+    const bodyText = String(body?.text || "");
+    const named = createTemplatePlaceholders(bodyText).some((key) => !/^\d+$/.test(key));
+    if ($("createTemplateParameterFormat")) $("createTemplateParameterFormat").value = named ? "named" : "positional";
+    if ($("createTemplateBodyText")) $("createTemplateBodyText").value = bodyText || "Hi {{1}}, your order {{2}} is confirmed.";
+    if ($("createTemplateFooterText")) $("createTemplateFooterText").value = String(footer?.text || "");
+    const headerFormat = String(header?.format || "NONE").toUpperCase();
+    if ($("createTemplateHeaderFormat")) {
+      $("createTemplateHeaderFormat").value = ["TEXT", "IMAGE", "VIDEO", "DOCUMENT"].includes(headerFormat)
+        ? headerFormat
+        : "NONE";
+    }
+    if ($("createTemplateHeaderText")) {
+      $("createTemplateHeaderText").value = headerFormat === "TEXT" ? String(header?.text || "") : "";
+    }
+    if ($("createTemplateHeaderMedia")) $("createTemplateHeaderMedia").value = "";
+    const bodyExamples = {};
+    const bodyExampleValues = Array.isArray(body?.example?.body_text?.[0])
+      ? body.example.body_text[0]
+      : Array.isArray(body?.example?.body_text_named_params)
+        ? body.example.body_text_named_params.map((item) => item?.example)
+        : [];
+    createTemplatePlaceholders(bodyText).forEach((key, index) => {
+      const namedExample = Array.isArray(body?.example?.body_text_named_params)
+        ? body.example.body_text_named_params.find((item) => String(item?.param_name || "") === key)?.example
+        : "";
+      bodyExamples[key] = String(namedExample || bodyExampleValues[index] || key);
+    });
+    syncCreateTemplateHeaderFields();
+    syncCreateTemplateBodyHint();
+    renderCreateTemplateBodyExamples();
+    createTemplatePlaceholders($("createTemplateHeaderText")?.value || "").forEach((key) => {
+      const input = document.querySelector(`#createTemplateHeaderExamples [data-example-key="${CSS.escape(key)}"]`);
+      const headerExample = Array.isArray(header?.example?.header_text) ? header.example.header_text[0] : "";
+      if (input) input.value = String(headerExample || key);
+    });
+    Object.entries(bodyExamples).forEach(([key, value]) => {
+      const input = document.querySelector(`#createTemplateBodyExamples [data-example-key="${CSS.escape(key)}"]`);
+      if (input) input.value = value;
+    });
+    $("createTemplateButtons")?.replaceChildren();
+    // Meta requires URL/phone CTAs before quick replies. Prefill in that order.
+    const normalizedButtons = buttons.map((button) => {
+      const type = String(button?.type || "QUICK_REPLY").toUpperCase();
+      const url = decodeTemplateUrlPlaceholders(button?.url || "");
+      const urlKeys = createTemplatePlaceholders(url);
+      const example = Array.isArray(button?.example) ? button.example[0] : button?.example;
+      return {
+        type: ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(type) ? type : "QUICK_REPLY",
+        text: String(button?.text || ""),
+        url,
+        example,
+        phoneNumber: button?.phone_number || button?.phoneNumber || "",
+        // Treat example-only URL buttons as dynamic when Meta returns encoded braces.
+        urlMode: urlKeys.length || (type === "URL" && example) ? "dynamic" : "static",
+      };
+    });
+    const callToAction = normalizedButtons.filter((button) => button.type === "URL" || button.type === "PHONE_NUMBER");
+    const quickReplies = normalizedButtons.filter((button) => button.type === "QUICK_REPLY");
+    [...callToAction, ...quickReplies].forEach((button) => {
+      addCreateTemplateButtonRow(button);
+    });
+    renderCreateTemplatePreview();
+  }
+
+  function closeCreateWhatsAppTemplateDialog() {
+    state.whatsappTemplateEditor = null;
+    syncWhatsAppTemplateDialogMode();
+    $("createWhatsAppTemplateDialog").close();
+  }
+
+  async function copyWhatsAppTemplateName(name) {
+    const value = String(name || "").trim();
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast("Template name copied", value);
+    } catch {
+      showToast("Copy was blocked", "Select the template name and copy it manually.", true);
+    }
+  }
+
+  function findWhatsAppTemplateFromAction(button) {
+    const channelId = String(button?.dataset.channelId || "").trim();
+    const templateId = String(button?.dataset.templateId || "").trim();
+    const name = String(button?.dataset.templateName || "").trim();
+    const languageCode = String(button?.dataset.languageCode || "").trim();
+    return state.whatsappTemplates.find((template) =>
+      (templateId && template.templateId === templateId && (!channelId || template.channelId === channelId))
+      || (template.channelId === channelId && template.name === name && template.languageCode === languageCode)
+    ) || null;
+  }
+
+  function createTemplateMediaHeaderAccept(format) {
+    if (format === "IMAGE") return "image/jpeg,image/png,.jpg,.jpeg,.png";
+    if (format === "VIDEO") return "video/mp4,.mp4";
+    if (format === "DOCUMENT") return "application/pdf,.pdf";
+    return "";
+  }
+
+  function createTemplateMediaHeaderHint(format) {
+    const editing = state.whatsappTemplateEditor?.mode === "edit";
+    if (editing) {
+      if (format === "IMAGE") return "Meta requires a new JPEG or PNG sample whenever you save changes to a media-header template.";
+      if (format === "VIDEO") return "Meta requires a new MP4 sample whenever you save changes to a media-header template.";
+      if (format === "DOCUMENT") return "Meta requires a new PDF sample whenever you save changes to a media-header template.";
+      return "Meta requires a new sample file when saving media-header template changes.";
+    }
+    if (format === "IMAGE") return "Upload a JPEG or PNG sample for Meta review. Actual images are chosen when you send.";
+    if (format === "VIDEO") return "Upload an MP4 sample for Meta review. Actual videos are chosen when you send.";
+    if (format === "DOCUMENT") return "Upload a PDF sample for Meta review. Actual documents are chosen when you send.";
+    return "Meta reviews this sample with the template. Actual media is chosen when you send.";
+  }
+
+  function syncCreateTemplateHeaderFields() {
+    const format = $("createTemplateHeaderFormat")?.value || "NONE";
+    const textEnabled = format === "TEXT";
+    const mediaEnabled = ["IMAGE", "VIDEO", "DOCUMENT"].includes(format);
+    const textWrap = $("createTemplateHeaderTextWrap");
+    const mediaWrap = $("createTemplateHeaderMediaWrap");
+    const mediaInput = $("createTemplateHeaderMedia");
+    const mediaHint = $("createTemplateHeaderMediaHint");
+    if (textWrap) textWrap.hidden = !textEnabled;
+    if (mediaWrap) mediaWrap.hidden = !mediaEnabled;
+    if (!textEnabled && $("createTemplateHeaderText")) $("createTemplateHeaderText").value = "";
+    if (mediaInput) {
+      mediaInput.accept = createTemplateMediaHeaderAccept(format);
+      // Meta rejects media-header updates without a fresh header_handle sample.
+      mediaInput.required = mediaEnabled;
+      if (!mediaEnabled) mediaInput.value = "";
+    }
+    if (mediaHint) mediaHint.textContent = createTemplateMediaHeaderHint(format);
+    renderCreateTemplateHeaderExamples();
+  }
+
+  function renderCreateTemplateExampleRows(host, keys, prefix) {
+    host.replaceChildren();
+    host.hidden = keys.length === 0;
+    keys.forEach((key) => {
+      const row = element("label", "create-template-example-row field-label");
+      row.append(Object.assign(document.createElement("code"), { textContent: `{{${key}}}` }));
+      const input = document.createElement("input");
+      input.className = "text-field";
+      input.name = `${prefix}Example_${key}`;
+      input.dataset.createTemplateExample = prefix;
+      input.dataset.exampleKey = key;
+      input.required = true;
+      input.maxLength = 1024;
+      input.placeholder = `Example for {{${key}}}`;
+      input.value = prefix === "header" ? "Asha" : key === "1" || /name/i.test(key) ? "Asha" : key === "2" || /order/i.test(key) ? "ORD-1001" : "Sample";
+      input.addEventListener("input", renderCreateTemplatePreview);
+      row.append(input);
+      host.append(row);
+    });
+  }
+
+  function renderCreateTemplateHeaderExamples() {
+    const keys = $("createTemplateHeaderFormat").value === "TEXT"
+      ? createTemplatePlaceholders($("createTemplateHeaderText").value)
+      : [];
+    renderCreateTemplateExampleRows($("createTemplateHeaderExamples"), keys, "header");
+    renderCreateTemplatePreview();
+  }
+
+  function renderCreateTemplateBodyExamples() {
+    const keys = createTemplatePlaceholders($("createTemplateBodyText").value);
+    renderCreateTemplateExampleRows($("createTemplateBodyExamples"), keys, "body");
+    renderCreateTemplatePreview();
+  }
+
+  function syncCreateTemplateBodyHint() {
+    const hint = $("createTemplateBodyHint");
+    if (!hint) return;
+    const named = $("createTemplateParameterFormat")?.value === "named";
+    hint.textContent = named
+      ? "Use named variables such as {{customer_name}}. Sample values are required for every variable."
+      : "Use numbered variables such as {{1}} and {{2}}. Sample values are required for every variable.";
+    const textarea = $("createTemplateBodyText");
+    if (textarea) {
+      textarea.placeholder = named
+        ? "Hi {{customer_name}}, your order {{order_id}} is confirmed."
+        : "Hi {{1}}, your order {{2}} is confirmed.";
+    }
+  }
+
+  function nextCreateTemplateVariableKey(existing, place) {
+    const named = $("createTemplateParameterFormat")?.value === "named";
+    if (!named) {
+      const numbers = existing.map((key) => Number(key)).filter((value) => Number.isInteger(value) && value > 0);
+      return String(numbers.length ? Math.max(...numbers) + 1 : 1);
+    }
+    const suggested = window.prompt("Variable name", "customer_name");
+    if (suggested === null) return "";
+    const key = String(suggested || "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!key || /^\d+$/.test(key)) {
+      showToast("Invalid variable", "Named variables must use letters, numbers, or underscores, and cannot be only digits.", true);
+      return "";
+    }
+    if (existing.includes(key)) {
+      showToast("Variable exists", `{{${key}}} is already in the ${place}.`, true);
+      return "";
+    }
+    return key;
+  }
+
+  function insertTextAtTemplateCursor(field, token) {
+    const start = Number.isInteger(field.selectionStart) ? field.selectionStart : field.value.length;
+    const end = Number.isInteger(field.selectionEnd) ? field.selectionEnd : start;
+    const before = field.value.slice(0, start);
+    const after = field.value.slice(end);
+    const needsLeadingSpace = before && !/\s$/.test(before) && !before.endsWith("{");
+    const needsTrailingSpace = after && !/^\s/.test(after) && !after.startsWith("}");
+    const insert = `${needsLeadingSpace ? " " : ""}${token}${needsTrailingSpace ? " " : ""}`;
+    field.value = `${before}${insert}${after}`;
+    const cursor = before.length + insert.length;
+    field.focus();
+    field.setSelectionRange(cursor, cursor);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function insertCreateTemplateBodyVariable() {
+    const textarea = $("createTemplateBodyText");
+    if (!textarea) return;
+    const key = nextCreateTemplateVariableKey(createTemplatePlaceholders(textarea.value), "body text");
+    if (!key) return;
+    insertTextAtTemplateCursor(textarea, `{{${key}}}`);
+    renderCreateTemplateBodyExamples();
+  }
+
+  function insertCreateTemplateHeaderVariable() {
+    const input = $("createTemplateHeaderText");
+    if (!input || $("createTemplateHeaderFormat")?.value !== "TEXT") return;
+    const existing = createTemplatePlaceholders(input.value);
+    if (existing.length >= 1) {
+      showToast("Header variable limit", "A text header may include at most one variable.", true);
+      return;
+    }
+    const key = nextCreateTemplateVariableKey(existing, "header text");
+    if (!key) return;
+    insertTextAtTemplateCursor(input, `{{${key}}}`);
+    renderCreateTemplateHeaderExamples();
+  }
+
+  function applyCreateTemplateBodyFormat(format) {
+    const textarea = $("createTemplateBodyText");
+    if (!textarea) return;
+    const marker = format === "italic" ? "_" : "*";
+    const start = Number.isInteger(textarea.selectionStart) ? textarea.selectionStart : textarea.value.length;
+    const end = Number.isInteger(textarea.selectionEnd) ? textarea.selectionEnd : start;
+    const value = textarea.value;
+    const selected = value.slice(start, end);
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const wrapped = selected.length >= marker.length * 2 && selected.startsWith(marker) && selected.endsWith(marker);
+    const around = Boolean(selected) && before.endsWith(marker) && after.startsWith(marker);
+    let next = value;
+    let selStart = start;
+    let selEnd = end;
+    if (wrapped) {
+      const inner = selected.slice(marker.length, selected.length - marker.length);
+      next = before + inner + after;
+      selStart = before.length;
+      selEnd = selStart + inner.length;
+    } else if (around) {
+      next = before.slice(0, -marker.length) + selected + after.slice(marker.length);
+      selStart = before.length - marker.length;
+      selEnd = selStart + selected.length;
+    } else {
+      const inner = selected || "text";
+      next = `${before}${marker}${inner}${marker}${after}`;
+      selStart = before.length + marker.length;
+      selEnd = selStart + inner.length;
+    }
+    textarea.value = next;
+    textarea.focus();
+    textarea.setSelectionRange(selStart, selEnd);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function insertCreateTemplateUrlVariable(source) {
+    const row = source?.closest?.(".create-template-button-row");
+    if (!row) return;
+    const typeSelect = row.querySelector('[data-create-template-button-field="type"]');
+    const urlMode = row.querySelector('[data-create-template-button-field="urlMode"]');
+    const urlInput = row.querySelector('[data-create-template-button-field="url"]');
+    if (!typeSelect || typeSelect.value !== "URL" || !urlMode || !urlInput) return;
+    if (urlMode.value !== "dynamic") {
+      urlMode.value = "dynamic";
+      urlMode.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (!/\{\{\s*1\s*\}\}$/.test(urlInput.value.trim())) {
+      urlInput.value = ensureCreateTemplateDynamicUrl(urlInput.value);
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    urlInput.focus();
+  }
+
+  function createTemplateExampleMap(prefix) {
+    const examples = {};
+    document.querySelectorAll(`[data-create-template-example="${prefix}"]`).forEach((input) => {
+      examples[input.dataset.exampleKey] = input.value.trim();
+    });
+    return examples;
+  }
+
+  function createTemplateDynamicUrlSuffix() {
+    // Meta Visit website buttons only support a numbered trailing variable ({{1}}).
+    return "{{1}}";
+  }
+
+  function ensureCreateTemplateDynamicUrl(url) {
+    const trimmed = decodeTemplateUrlPlaceholders(url).trim();
+    const suffix = createTemplateDynamicUrlSuffix();
+    // Rewrite any trailing {{name}} / {{n}} to Meta's required {{1}}.
+    const withoutTrailingVar = trimmed.replace(/\{\{\s*[A-Za-z0-9_]+\s*\}\}\s*$/g, "").replace(/\/+$/, "").trim();
+    if (!withoutTrailingVar) return `https://example.com/orders/${suffix}`;
+    if (!/^https:\/\//i.test(withoutTrailingVar)) return `https://example.com/orders/${suffix}`;
+    return `${withoutTrailingVar}/${suffix}`;
+  }
+
+  function stripCreateTemplateUrlVariables(url) {
+    return decodeTemplateUrlPlaceholders(url)
+      .replace(/\{\{\s*[^{}]+\s*\}\}/g, "")
+      .replace(/\/+$/, "")
+      .trim();
+  }
+
+  function addCreateTemplateButtonRow(initial = {}) {
+    const host = $("createTemplateButtons");
+    if (host.children.length >= 10) {
+      showToast("Button limit reached", "A template can include up to 10 buttons.", true);
+      return;
+    }
+    const row = element("div", "create-template-button-row");
+    const head = element("div", "create-template-button-row-head");
+    const typeLabel = element("label", "field-label", "Type");
+    const typeSelect = document.createElement("select");
+    typeSelect.className = "text-field";
+    typeSelect.dataset.createTemplateButtonField = "type";
+    [["QUICK_REPLY", "Quick reply"], ["URL", "Visit website"], ["PHONE_NUMBER", "Call phone number"]]
+      .forEach(([value, label]) => typeSelect.append(new Option(label, value)));
+    typeSelect.value = initial.type || "QUICK_REPLY";
+    typeLabel.append(typeSelect);
+    const remove = element("button", "secondary-button compact-button", "Remove");
+    remove.type = "button";
+    remove.dataset.action = "remove-create-template-button";
+    head.append(typeLabel, remove);
+
+    const textLabel = element("label", "field-label", "Button text");
+    const textInput = document.createElement("input");
+    textInput.className = "text-field";
+    textInput.dataset.createTemplateButtonField = "text";
+    textInput.maxLength = 25;
+    textInput.required = true;
+    textInput.placeholder = "Track order";
+    textInput.value = initial.text || "";
+    textLabel.append(textInput);
+
+    const urlModeLabel = element("label", "field-label", "Website URL type");
+    const urlModeSelect = document.createElement("select");
+    urlModeSelect.className = "text-field";
+    urlModeSelect.dataset.createTemplateButtonField = "urlMode";
+    [["static", "Static URL"], ["dynamic", "Dynamic URL"]].forEach(([value, label]) => {
+      urlModeSelect.append(new Option(label, value));
+    });
+    const initialUrl = decodeTemplateUrlPlaceholders(initial.url || "");
+    const initialUrlMode = initial.urlMode
+      || (createTemplatePlaceholders(initialUrl).length || initial.example ? "dynamic" : "static");
+    urlModeSelect.value = initialUrlMode;
+    urlModeLabel.append(urlModeSelect);
+
+    const urlLabel = element("label", "field-label", "Website URL");
+    const urlInput = document.createElement("input");
+    urlInput.className = "text-field";
+    urlInput.dataset.createTemplateButtonField = "url";
+    urlInput.placeholder = "https://example.com/store";
+    urlInput.value = initialUrlMode === "dynamic" ? ensureCreateTemplateDynamicUrl(initialUrl) : initialUrl;
+    const urlHint = element("span", "field-hint", "Use a fixed link, or choose Dynamic URL to append one variable at the end.");
+    const urlVariable = element("button", "secondary-button compact-button create-template-add-variable", "+ Variable");
+    urlVariable.type = "button";
+    urlVariable.dataset.action = "add-create-template-url-variable";
+    urlVariable.title = "Add {{1}} at the end of the link";
+    const urlHintRow = element("span", "create-template-body-hint-row");
+    urlHintRow.append(urlHint, urlVariable);
+    urlLabel.append(urlInput, urlHintRow);
+
+    const phoneLabel = element("label", "field-label", "Phone number");
+    const phoneInput = document.createElement("input");
+    phoneInput.className = "text-field";
+    phoneInput.dataset.createTemplateButtonField = "phoneNumber";
+    phoneInput.placeholder = "+919999999999";
+    phoneInput.value = initial.phoneNumber || "";
+    phoneLabel.append(phoneInput);
+
+    const exampleLabel = element("label", "field-label", "URL variable example");
+    const exampleInput = document.createElement("input");
+    exampleInput.className = "text-field";
+    exampleInput.dataset.createTemplateButtonField = "example";
+    exampleInput.placeholder = "ORD-1001";
+    exampleInput.value = initial.example || "";
+    exampleLabel.append(exampleInput);
+
+    let lastUrlMode = urlModeSelect.value;
+    const syncVisibility = () => {
+      const type = typeSelect.value;
+      const isUrl = type === "URL";
+      urlModeLabel.hidden = !isUrl;
+      urlLabel.hidden = !isUrl;
+      phoneLabel.hidden = type !== "PHONE_NUMBER";
+      if (isUrl) {
+        const decodedUrl = decodeTemplateUrlPlaceholders(urlInput.value);
+        if (decodedUrl !== urlInput.value) urlInput.value = decodedUrl;
+        const mode = urlModeSelect.value === "dynamic" ? "dynamic" : "static";
+        if (mode !== lastUrlMode) {
+          if (mode === "dynamic") urlInput.value = ensureCreateTemplateDynamicUrl(urlInput.value);
+          else urlInput.value = stripCreateTemplateUrlVariables(urlInput.value) || "https://example.com/store";
+          lastUrlMode = mode;
+        }
+        urlInput.placeholder = mode === "dynamic"
+          ? `https://example.com/orders/${createTemplateDynamicUrlSuffix()}`
+          : "https://example.com/store";
+        urlHint.textContent = mode === "dynamic"
+          ? "Meta only allows one numbered variable at the end of the link ({{1}})."
+          : "Use a fixed https link with no variables.";
+        if (mode === "dynamic") {
+          // While typing, only rewrite a trailing named/other placeholder to {{1}}.
+          // Full ensure (append {{1}}) runs on mode switch and submit collect.
+          const decoded = decodeTemplateUrlPlaceholders(urlInput.value);
+          if (/\{\{\s*(?!1\s*\}\})[A-Za-z0-9_]+\s*\}\}$/.test(decoded)) {
+            const rewritten = decoded.replace(/\{\{\s*[A-Za-z0-9_]+\s*\}\}$/, "{{1}}");
+            if (rewritten !== urlInput.value) urlInput.value = rewritten;
+          } else if (decoded !== urlInput.value) {
+            urlInput.value = decoded;
+          }
+        } else if (createTemplateUrlPlaceholders(urlInput.value).length) {
+          urlInput.value = stripCreateTemplateUrlVariables(urlInput.value) || "https://example.com/store";
+        }
+      }
+      const urlKeys = isUrl && urlModeSelect.value === "dynamic" ? createTemplateUrlPlaceholders(urlInput.value) : [];
+      exampleLabel.hidden = !(isUrl && urlModeSelect.value === "dynamic");
+      exampleInput.required = !exampleLabel.hidden;
+      if (exampleLabel.hidden) exampleInput.value = exampleInput.value;
+      renderCreateTemplatePreview();
+    };
+    [typeSelect, urlModeSelect, textInput, urlInput, phoneInput, exampleInput].forEach((input) => {
+      input.addEventListener("input", syncVisibility);
+      input.addEventListener("change", syncVisibility);
+    });
+    row.append(head, textLabel, urlModeLabel, urlLabel, phoneLabel, exampleLabel);
+    host.append(row);
+    syncVisibility();
+  }
+
+  function collectCreateTemplateButtons() {
+    return [...$("createTemplateButtons").children].map((row) => {
+      const read = (name) => row.querySelector(`[data-create-template-button-field="${name}"]`)?.value.trim() || "";
+      const type = read("type");
+      const button = { type, text: read("text") };
+      if (type === "URL") {
+        const urlMode = read("urlMode") === "dynamic" ? "dynamic" : "static";
+        button.urlMode = urlMode;
+        button.url = urlMode === "dynamic" ? ensureCreateTemplateDynamicUrl(read("url")) : stripCreateTemplateUrlVariables(read("url"));
+        const keys = createTemplatePlaceholders(button.url);
+        if (urlMode === "dynamic") {
+          if (!keys.length) button.url = ensureCreateTemplateDynamicUrl(button.url);
+          button.example = read("example");
+        }
+      }
+      if (type === "PHONE_NUMBER") button.phoneNumber = read("phoneNumber");
+      return button;
+    });
+  }
+
+  function buildCreateTemplateDraft() {
+    const headerFormat = $("createTemplateHeaderFormat").value;
+    const headerExamples = createTemplateExampleMap("header");
+    const bodyExamples = createTemplateExampleMap("body");
+    const headerText = $("createTemplateHeaderText").value.trim();
+    const bodyText = $("createTemplateBodyText").value.trim();
+    const footerText = $("createTemplateFooterText").value.trim();
+    const buttons = collectCreateTemplateButtons();
+    const mediaFile = $("createTemplateHeaderMedia")?.files?.[0] || null;
+    const header = headerFormat === "TEXT"
+      ? { format: "TEXT", text: headerText, example: headerExamples }
+      : ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerFormat)
+        ? { format: headerFormat, mediaFile }
+        : { format: "NONE" };
+    return {
+      channelId: $("createTemplateChannel").value,
+      name: $("createTemplateName").value.trim().toLowerCase(),
+      language: $("createTemplateLanguage").value,
+      category: $("createTemplateCategory").value,
+      parameterFormat: $("createTemplateParameterFormat").value,
+      header,
+      body: { text: bodyText, examples: bodyExamples },
+      footer: footerText ? { text: footerText } : null,
+      buttons,
+      preview: {
+        headerText: fillCreateTemplatePreviewText(headerText, headerExamples),
+        headerMediaName: mediaFile?.name || "",
+        bodyText: fillCreateTemplatePreviewText(bodyText, bodyExamples),
+        footerText,
+        buttons: buttons.map((button) => {
+          if (button.type !== "URL" || !button.url) return button;
+          const keys = createTemplatePlaceholders(button.url);
+          const examples = keys.length ? { [keys[0]]: button.example || "" } : {};
+          return { ...button, url: fillCreateTemplatePreviewText(button.url, examples) };
+        }),
+      },
+    };
+  }
+
+  function templatePreviewBody(text) {
+    const node = element("p", "template-preview-body");
+    appendWhatsAppFormattedText(node, text);
+    return node;
+  }
+
+  function renderCreateTemplatePreview() {
+    const draft = buildCreateTemplateDraft();
+    const preview = $("createTemplatePreview");
+    preview.replaceChildren();
+    if (draft.header.format === "TEXT" && draft.preview.headerText) {
+      preview.append(element("strong", "template-preview-header", draft.preview.headerText));
+    } else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(draft.header.format)) {
+      const media = element("div", "template-preview-media");
+      const format = draft.header.format;
+      media.append(
+        element("span", "", format === "VIDEO" ? "▶" : format === "DOCUMENT" ? "▤" : "▧"),
+        element("small", "", draft.preview.headerMediaName
+          ? draft.preview.headerMediaName
+          : `${capitalize(format.toLocaleLowerCase())} header`)
+      );
+      preview.append(media);
+    }
+    preview.append(templatePreviewBody(draft.preview.bodyText || "Body text will appear here."));
+    if (draft.preview.footerText) preview.append(element("small", "template-preview-footer", draft.preview.footerText));
+    if (draft.preview.buttons.length) {
+      const host = element("div", "template-preview-buttons");
+      draft.preview.buttons.forEach((button) => appendTemplatePreviewButton(host, button));
+      preview.append(host);
+    }
+    const keys = [
+      ...createTemplatePlaceholders($("createTemplateHeaderText")?.value || "").map((key) => `header {{${key}}}`),
+      ...createTemplatePlaceholders($("createTemplateBodyText")?.value || "").map((key) => `body {{${key}}}`),
+      ...collectCreateTemplateButtons().flatMap((button) => createTemplatePlaceholders(button.url || "").map((key) => `button {{${key}}}`)),
+    ];
+    const summary = $("createTemplateVariableSummary");
+    summary.replaceChildren();
+    summary.append(element("strong", "", keys.length ? `${keys.length} variable${keys.length === 1 ? "" : "s"}` : "No variables"));
+    summary.append(document.createTextNode(keys.length
+      ? keys.join(" · ")
+      : "Add {{1}} or named placeholders in the body, header, or dynamic website URL when needed."));
+  }
+
+  function setCreateWhatsAppTemplateSubmitBusy(submit, busy, label = "Submit to Meta") {
+    if (!submit) return;
+    submit.disabled = !!busy;
+    submit.classList.toggle("is-busy", !!busy);
+    submit.setAttribute("aria-busy", busy ? "true" : "false");
+    const text = submit.querySelector("[data-create-template-submit-label]");
+    if (text) text.textContent = label;
+    else submit.textContent = label;
+  }
+
+  function setDeleteWhatsAppTemplateBusy(button, busy, label = "Delete") {
+    if (!button) return;
+    button.disabled = !!busy;
+    button.classList.toggle("is-busy", !!busy);
+    button.setAttribute("aria-busy", busy ? "true" : "false");
+    const text = button.querySelector("[data-delete-whatsapp-template-label]");
+    if (text) text.textContent = label;
+    else if (!button.querySelector(".create-template-submit-spinner")) button.textContent = label;
+  }
+
+  async function submitCreateWhatsAppTemplate(event) {
+    event.preventDefault();
+    const submit = $("createWhatsAppTemplateSubmit");
+    if (submit?.classList.contains("is-busy")) return;
+    const editing = state.whatsappTemplateEditor?.mode === "edit";
+    const draft = buildCreateTemplateDraft();
+    if (editing) {
+      draft.channelId = state.whatsappTemplateEditor.channelId || draft.channelId;
+      draft.name = state.whatsappTemplateEditor.name || draft.name;
+      draft.language = state.whatsappTemplateEditor.language || draft.language;
+    }
+    if (!draft.channelId) {
+      showToast("Choose a channel", "Select a WhatsApp channel before submitting the template.", true);
+      return;
+    }
+    const needsSampleUpload = ["IMAGE", "VIDEO", "DOCUMENT"].includes(draft.header.format) && Boolean(draft.header.mediaFile);
+    if (["IMAGE", "VIDEO", "DOCUMENT"].includes(draft.header.format) && !draft.header.mediaFile) {
+      showToast(
+        "Sample media required",
+        editing
+          ? `Meta needs a new ${draft.header.format.toLowerCase()} sample when saving this template.`
+          : `Choose a ${draft.header.format.toLowerCase()} sample for the header.`,
+        true
+      );
+      return;
+    }
+    if (!editing) {
+      const duplicate = state.whatsappTemplates.find((template) =>
+        template.channelId === draft.channelId
+        && String(template.name || "").toLowerCase() === draft.name
+        && String(template.languageCode || "").toLowerCase() === String(draft.language || "").toLowerCase()
+      );
+      if (duplicate) {
+        showToast(
+          "Template already exists",
+          `${draft.name} (${draft.language}) is already on this channel as ${duplicate.status || "EXISTING"}. Use a different name or language, or edit the existing template.`,
+          true
+        );
+        return;
+      }
+    }
+    let seenQuickReply = false;
+    for (const button of draft.buttons) {
+      if (!button.text) {
+        showToast("Button text required", "Every button needs a label before submitting to Meta.", true);
+        return;
+      }
+      if (button.type === "QUICK_REPLY") {
+        seenQuickReply = true;
+      } else if (seenQuickReply && (button.type === "URL" || button.type === "PHONE_NUMBER")) {
+        showToast(
+          "Button order invalid",
+          "Move Visit website and Call phone buttons above Quick reply buttons. Meta rejects the reverse order.",
+          true
+        );
+        return;
+      }
+      if (button.type === "PHONE_NUMBER" && !button.phoneNumber) {
+        showToast("Phone number required", "Enter a phone number with country code for Call phone buttons.", true);
+        return;
+      }
+      if (button.type !== "URL") continue;
+      if (!button.url) {
+        showToast("Website URL required", "Enter an https:// link for Visit website buttons.", true);
+        return;
+      }
+      if (button.urlMode === "dynamic") {
+        const keys = createTemplatePlaceholders(button.url || "");
+        if (keys.length !== 1 || keys[0] !== "1" || !/\{\{\s*1\s*\}\}$/.test(button.url || "")) {
+          showToast(
+            "Dynamic URL needed",
+            "Dynamic Visit website buttons must end with {{1}}. Meta does not support named variables on buttons.",
+            true
+          );
+          return;
+        }
+        if (!button.example) {
+          showToast("URL example needed", "Enter a sample value for the dynamic website URL variable.", true);
+          return;
+        }
+      } else if (createTemplatePlaceholders(button.url || "").length) {
+        showToast("Static URL invalid", "Static Visit website buttons cannot include variables. Switch to Dynamic URL instead.", true);
+        return;
+      }
+    }
+    const idleLabel = editing ? "Save to Meta" : "Submit to Meta";
+    setCreateWhatsAppTemplateSubmitBusy(submit, true, needsSampleUpload ? "Uploading sample…" : (editing ? "Saving…" : "Submitting…"));
+    try {
+      let header;
+      if (draft.header.format === "TEXT") {
+        header = draft.header;
+      } else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(draft.header.format)) {
+        if (needsSampleUpload) {
+          showToast("Uploading sample", "Sending the header sample to Meta first…");
+          const formData = new FormData();
+          formData.set("channelId", draft.channelId);
+          formData.set("format", draft.header.format);
+          formData.set("file", draft.header.mediaFile, draft.header.mediaFile.name || "sample");
+          const uploaded = await state.api.uploadWhatsAppTemplateSampleMedia(formData);
+          if (!uploaded?.headerHandle) {
+            throw Object.assign(new Error("Meta did not return a sample media handle."), { status: 502 });
+          }
+          header = {
+            format: draft.header.format,
+            headerHandle: uploaded.headerHandle,
+          };
+          setCreateWhatsAppTemplateSubmitBusy(submit, true, editing ? "Saving…" : "Submitting…");
+          showToast(editing ? "Saving template" : "Submitting template", "Sample uploaded. Sending the template to Meta…");
+        } else {
+          header = { format: draft.header.format };
+        }
+      }
+      const payload = {
+        channelId: draft.channelId,
+        name: draft.name,
+        language: draft.language,
+        category: draft.category,
+        parameterFormat: draft.parameterFormat,
+        header,
+        body: draft.body,
+        footer: draft.footer || undefined,
+        buttons: draft.buttons.map(({ urlMode, ...button }) => button),
+      };
+      const result = editing
+        ? await state.api.updateWhatsAppTemplate({
+          ...payload,
+          templateId: state.whatsappTemplateEditor.templateId,
+          // Avoid Meta category conflicts on approved templates unless the user changed it.
+          includeCategory: String(draft.category || "").toUpperCase()
+            !== String(state.whatsappTemplateEditor.category || "").toUpperCase(),
+        })
+        : await state.api.createWhatsAppTemplate(payload);
+      const item = normalizeWhatsAppTemplate(result.item || {});
+      state.whatsappTemplates = [item, ...state.whatsappTemplates.filter((template) =>
+        !(template.templateId === item.templateId && template.channelId === item.channelId)
+        && !(template.name === item.name && template.languageCode === item.languageCode && template.channelId === item.channelId))];
+      state.whatsappTemplatesLoaded = true;
+      closeCreateWhatsAppTemplateDialog();
+      renderWhatsAppTemplateLibrary();
+      showToast(
+        editing ? "Template updated" : "Template submitted",
+        editing
+          ? `${item.name} was updated on Meta and may need review again.`
+          : `${item.name} was sent to Meta and is waiting for review.`
+      );
+      loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
+    } catch (error) {
+      showToast(
+        editing ? "Template was not updated" : "Template was not created",
+        error.message || "Meta rejected the template request.",
+        true
+      );
+    } finally {
+      setCreateWhatsAppTemplateSubmitBusy(submit, false, idleLabel);
+    }
+  }
+
+  async function deleteWhatsAppTemplateFromEditor() {
+    const editor = state.whatsappTemplateEditor;
+    if (editor?.mode !== "edit") return;
+    const deleteButton = $("deleteWhatsAppTemplateButton");
+    if (deleteButton?.classList.contains("is-busy")) return;
+    const confirmed = await requestConfirmation({
+      eyebrow: "Delete WhatsApp template",
+      title: `Delete ${editor.name}?`,
+      message: "This permanently deletes the template from Meta as well as Helixcer. You will not be able to send it anymore.",
+      note: "Approved template names cannot be reused on Meta for 30 days after deletion.",
+      confirmLabel: "Delete from Meta",
+    });
+    if (!confirmed) return;
+    setDeleteWhatsAppTemplateBusy(deleteButton, true, "Deleting…");
+    const submit = $("createWhatsAppTemplateSubmit");
+    if (submit) submit.disabled = true;
+    try {
+      await state.api.deleteWhatsAppTemplate({
+        channelId: editor.channelId,
+        templateId: editor.templateId,
+        name: editor.name,
+        language: editor.language,
+      });
+      state.whatsappTemplates = state.whatsappTemplates.filter((template) =>
+        !(template.templateId === editor.templateId && template.channelId === editor.channelId)
+        && !(template.name === editor.name && template.languageCode === editor.language && template.channelId === editor.channelId));
+      closeCreateWhatsAppTemplateDialog();
+      renderWhatsAppTemplateLibrary();
+      showToast("Template deleted", `${editor.name} was deleted from Meta.`);
+      loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
+    } catch (error) {
+      showToast("Template was not deleted", error.message || "Meta rejected the delete request.", true);
+    } finally {
+      setDeleteWhatsAppTemplateBusy(deleteButton, false, "Delete");
+      if (submit) {
+        setCreateWhatsAppTemplateSubmitBusy(
+          submit,
+          false,
+          state.whatsappTemplateEditor?.mode === "edit" ? "Save to Meta" : "Submit to Meta"
+        );
+      }
+    }
+  }
+
   function renderWhatsAppTemplateLibrary() {
     ["channel", "category", "status", "language"].forEach((type) => {
       const search = document.querySelector(`[data-template-filter-search="${type}"]`);
@@ -7435,17 +10576,504 @@
     state.whatsappTemplateTruncatedChannels = [];
     renderWhatsAppTemplateLibrary();
     try {
-      const data = await state.api.getWhatsAppTemplates();
+      const data = await state.api.getWhatsAppTemplates({ refresh });
       state.whatsappTemplates = asItems(data).map(normalizeWhatsAppTemplate);
       state.whatsappTemplateErrors = asItems(data?.errors);
       state.whatsappTemplateTruncatedChannels = asItems(data?.truncatedChannels);
       state.whatsappTemplateFilterOptions = data?.filterOptions && typeof data.filterOptions === "object" ? data.filterOptions : {};
       state.whatsappTemplatesLoaded = true;
+      loadWhatsAppTemplateMappings({ force: refresh }).catch(() => {});
     } catch (error) {
       state.whatsappTemplatesError = error.message || "Unable to reach the template service.";
     } finally {
       state.whatsappTemplatesLoading = false;
       renderWhatsAppTemplateLibrary();
+    }
+  }
+
+  function whatsappTemplateMappingLookupKey(channelId, templateName, templateLanguage) {
+    return [
+      String(channelId || "").trim(),
+      String(templateName || "").trim().toLowerCase(),
+      String(templateLanguage || "").trim(),
+    ].join("::");
+  }
+
+  function templateLanguageCode(template) {
+    return String(template?.language?.code || template?.language || "").trim();
+  }
+
+  function savedWhatsAppTemplateMappings(template, fallbackChannelId = "") {
+    if (!template) return [];
+    const channelId = template.channelId || fallbackChannelId || "";
+    const language = templateLanguageCode(template);
+    const exact = state.whatsappTemplateMappings.get(
+      whatsappTemplateMappingLookupKey(channelId, template.name, language)
+    );
+    if (exact) return exact;
+    if (!channelId) {
+      for (const [key, mappings] of state.whatsappTemplateMappings.entries()) {
+        const [, name, lang] = key.split("::");
+        if (name === String(template.name || "").trim().toLowerCase() && lang === language) return mappings;
+      }
+    }
+    return [];
+  }
+
+  function findSavedTemplateMapping(mappings, descriptor) {
+    if (!descriptor || !Array.isArray(mappings) || !mappings.length) return null;
+    const byId = mappings.find((item) => item.id === descriptor.id);
+    if (byId) return byId;
+    const placeholder = String(descriptor.placeholder || descriptor.parameterName || "").trim();
+    if (!placeholder) return null;
+    return mappings.find((item) => {
+      const itemPlaceholder = String(item.placeholder || item.parameterName || "").trim();
+      const sameComponent = !item.componentType || item.componentType === descriptor.componentType;
+      return sameComponent && itemPlaceholder === placeholder;
+    }) || null;
+  }
+
+  const TEMPLATE_MAPPING_SOURCE_OPTIONS = [
+    { value: "", label: "Not mapped" },
+    { value: "contact.displayName", label: "Contact name" },
+    { value: "contact.company", label: "Company" },
+    { value: "contact.tags", label: "Tags" },
+    { value: "contact.profileId", label: "Messaging ID" },
+    { value: "contact.email", label: "Email" },
+    { value: "contact.phone", label: "Phone" },
+    { value: "channel.name", label: "Channel name" },
+    { value: "workspace.name", label: "Workspace name" },
+    { value: "agent.displayName", label: "Agent name" },
+    { value: "constant", label: "Constant value" },
+  ];
+
+  function inboxSourceFromMappingSource(source) {
+    const map = {
+      "contact.displayName": "displayName",
+      "contact.company": "company",
+      "contact.tags": "tags",
+      "contact.profileId": "channelProfileId",
+      "contact.email": "email",
+      "contact.phone": "phone",
+      "channel.name": "channelName",
+      "workspace.name": "workspaceName",
+      "agent.displayName": "agentName",
+      constant: "manual",
+    };
+    return map[String(source || "").trim()] || "";
+  }
+
+  async function loadWhatsAppTemplateMappings({ force = false } = {}) {
+    if (state.whatsappTemplateMappingsLoading || (state.whatsappTemplateMappingsLoaded && !force)) {
+      return state.whatsappTemplateMappings;
+    }
+    state.whatsappTemplateMappingsLoading = true;
+    try {
+      const data = await state.api.getWhatsAppTemplateMappings();
+      const next = new Map();
+      for (const item of asItems(data)) {
+        const key = whatsappTemplateMappingLookupKey(item.channelId, item.templateName, item.templateLanguage);
+        next.set(key, Array.isArray(item.mappings) ? item.mappings : []);
+      }
+      state.whatsappTemplateMappings = next;
+      state.whatsappTemplateMappingSources = asItems(data?.sources);
+      state.whatsappTemplateMappingsLoaded = true;
+    } catch (error) {
+      console.warn("whatsapp template mappings load failed", error);
+      if (!state.whatsappTemplateMappingsLoaded) state.whatsappTemplateMappings = new Map();
+    } finally {
+      state.whatsappTemplateMappingsLoading = false;
+    }
+    return state.whatsappTemplateMappings;
+  }
+
+  function mapTemplatesSelectableTemplates() {
+    return state.whatsappTemplates
+      .filter((template) => String(template.status || "").toUpperCase() !== "DELETED")
+      .slice()
+      .sort((left, right) => String(left.name || "").localeCompare(String(right.name || ""))
+        || templateLanguageCode(left).localeCompare(templateLanguageCode(right)));
+  }
+
+  function selectedMapTemplate() {
+    const key = state.mapTemplatesKey || $("mapTemplateSelect")?.value || "";
+    return mapTemplatesSelectableTemplates().find((template) => {
+      const templateKey = whatsappTemplateMappingLookupKey(template.channelId, template.name, templateLanguageCode(template));
+      return templateKey === key;
+    }) || null;
+  }
+
+  function mapTemplateOptionLabel(template) {
+    return `${template.name} · ${templateLanguageCode(template) || "—"}${template.channelName ? ` · ${template.channelName}` : ""}`;
+  }
+
+  function filterMapTemplateOptions(query = "") {
+    const menu = $("mapTemplateOptions");
+    const search = $("mapTemplateSearch");
+    if (!menu || !search) return;
+    const searchText = String(query ?? search.value ?? "").trim();
+    const selectedLabel = String(search.dataset.selectedLabel || "").trim();
+    // Selected display label is not a search query. Reopening lists all templates.
+    const needle = searchText && searchText !== selectedLabel ? searchText.toLocaleLowerCase() : "";
+    const selected = state.mapTemplatesKey;
+    menu.replaceChildren();
+    const templates = mapTemplatesSelectableTemplates().filter((template) => {
+      if (!needle) return true;
+      const haystack = [
+        template.name,
+        templateLanguageCode(template),
+        template.channelName,
+        template.category,
+        template.status,
+        mapTemplateOptionLabel(template),
+      ].join(" ").toLocaleLowerCase();
+      return haystack.includes(needle);
+    });
+    if (!templates.length) {
+      // Keep the menu open but empty — do not fall back to the full list.
+      return;
+    }
+    templates.forEach((template) => {
+      const key = whatsappTemplateMappingLookupKey(template.channelId, template.name, templateLanguageCode(template));
+      const label = mapTemplateOptionLabel(template);
+      const option = element("button", "searchable-combobox-option", label);
+      option.type = "button";
+      option.setAttribute("role", "option");
+      option.dataset.value = key;
+      option.dataset.label = label;
+      option.setAttribute("aria-selected", String(key === selected));
+      option.classList.toggle("is-active", key === selected);
+      option.addEventListener("click", () => {
+        state.mapTemplatesKey = key;
+        $("mapTemplateSelect").value = key;
+        search.value = label;
+        search.dataset.selectedLabel = label;
+        setSearchableComboboxOpen(search, menu, false);
+        renderMapTemplateVariables();
+      });
+      menu.append(option);
+    });
+  }
+
+  function openMapTemplateMenu({ toggle = false } = {}) {
+    const menu = $("mapTemplateOptions");
+    const search = $("mapTemplateSearch");
+    if (!menu || !search) return;
+    const alreadyOpen = !menu.hidden;
+    if (toggle && alreadyOpen) {
+      setSearchableComboboxOpen(search, menu, false);
+      return;
+    }
+    filterMapTemplateOptions(search.value);
+    setSearchableComboboxOpen(search, menu, true);
+    search.focus();
+  }
+
+  function mapTemplateSourceLabel(source, constantValue = "") {
+    const value = String(source || "").trim();
+    if (!value) return "";
+    if (value === "constant") {
+      const constant = String(constantValue || "").trim();
+      return constant || "Constant value";
+    }
+    const options = state.whatsappTemplateMappingSources.length
+      ? state.whatsappTemplateMappingSources
+      : TEMPLATE_MAPPING_SOURCE_OPTIONS;
+    const match = options.find((option) => (option.value ?? option[0]) === value);
+    return String(match?.label ?? match?.[1] ?? value).trim();
+  }
+
+  function mapTemplatePreviewToken(source, constantValue = "") {
+    const label = mapTemplateSourceLabel(source, constantValue);
+    if (!label) return "";
+    if (source === "constant" && String(constantValue || "").trim()) {
+      return { text: String(constantValue).trim(), mapped: true, braced: false };
+    }
+    return { text: `{{${label}}}`, mapped: true, braced: true };
+  }
+
+  function fillMapTemplatePreviewText(text, descriptors, tokenById) {
+    const candidates = descriptors.filter((item) => item.kind === "text");
+    let positionalIndex = 0;
+    return String(text || "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, rawKey) => {
+      const key = String(rawKey || "").trim();
+      const named = candidates.find((item) => item.parameterName === key || item.placeholder === key);
+      const descriptor = named || candidates[positionalIndex++];
+      if (!descriptor) return match;
+      const token = tokenById.get(descriptor.id);
+      return token?.text || `{{${descriptor.placeholder || key}}}`;
+    });
+  }
+
+  function appendMapPreviewTextNode(host, className, text, tokenByPlaceholder) {
+    const node = element(className.includes("header") ? "strong" : className.includes("footer") ? "small" : "p", className);
+    const source = String(text || "");
+    if (!source) {
+      host.append(node);
+      return;
+    }
+    const parts = [];
+    let lastIndex = 0;
+    for (const match of source.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+      const full = match[0];
+      const start = match.index || 0;
+      if (start > lastIndex) parts.push({ text: source.slice(lastIndex, start), token: false });
+      const inner = String(match[1] || "").trim();
+      const mapped = Boolean(tokenByPlaceholder.get(inner));
+      parts.push({ text: full, token: true, mapped });
+      lastIndex = start + full.length;
+    }
+    if (lastIndex < source.length) parts.push({ text: source.slice(lastIndex), token: false });
+    if (!parts.length) {
+      node.textContent = source;
+      host.append(node);
+      return;
+    }
+    parts.forEach((part) => {
+      if (!part.token) {
+        appendWhatsAppFormattedText(node, part.text);
+        return;
+      }
+      const mark = element("span", `map-preview-token${part.mapped ? "" : " is-unmapped"}`, part.text);
+      node.append(mark);
+    });
+    host.append(node);
+  }
+
+  function collectMapTemplatePreviewTokens(template) {
+    const descriptors = templateVariableDescriptors(template).filter((item) => item.kind === "text");
+    const tokenById = new Map();
+    const tokenByPlaceholder = new Map();
+    [...($("mapTemplateVariableFields")?.querySelectorAll("[data-variable-id]") || [])].forEach((row) => {
+      const id = row.dataset.variableId;
+      const source = row.querySelector(".map-template-source")?.value || "";
+      const value = row.querySelector(".map-template-value")?.value || "";
+      const token = mapTemplatePreviewToken(source, value);
+      if (!token) return;
+      tokenById.set(id, token);
+      const placeholder = String(row.dataset.placeholder || row.dataset.parameterName || "").trim();
+      if (placeholder) tokenByPlaceholder.set(placeholder, token);
+      if (token.braced) {
+        const inner = token.text.replace(/^\{\{\s*|\s*\}\}$/g, "");
+        if (inner) tokenByPlaceholder.set(inner, token);
+      }
+    });
+    return { descriptors, tokenById, tokenByPlaceholder };
+  }
+
+  function renderMapTemplatePreview() {
+    const preview = $("mapTemplatePreview");
+    const hint = $("mapTemplatePreviewHint");
+    if (!preview) return;
+    preview.replaceChildren();
+    const template = selectedMapTemplate();
+    if (!template) {
+      preview.append(element("p", "template-preview-body", "Choose a template to preview mapped variables."));
+      if (hint) hint.textContent = "Mapped variables appear as {{Contact name}}, {{Workspace name}}, and so on.";
+      return;
+    }
+    const { descriptors, tokenById, tokenByPlaceholder } = collectMapTemplatePreviewTokens(template);
+    const header = templateLibraryComponent(template, "HEADER");
+    if (header) {
+      const format = String(header.format || "TEXT").toUpperCase();
+      if (format === "TEXT" && header.text) {
+        const filled = fillMapTemplatePreviewText(header.text, descriptors.filter((item) => item.componentType === "header"), tokenById);
+        appendMapPreviewTextNode(preview, "template-preview-header", filled, tokenByPlaceholder);
+      } else {
+        const media = element("div", "template-preview-media");
+        media.append(
+          element("span", "", format === "VIDEO" ? "▶" : format === "DOCUMENT" ? "▤" : "▧"),
+          element("small", "", `${capitalize(format.toLocaleLowerCase())} header`)
+        );
+        preview.append(media);
+      }
+    }
+    const bodyText = String(templateLibraryComponent(template, "BODY")?.text || "No body text provided.");
+    const filledBody = fillMapTemplatePreviewText(bodyText, descriptors.filter((item) => item.componentType === "body"), tokenById);
+    appendMapPreviewTextNode(preview, "template-preview-body", filledBody, tokenByPlaceholder);
+    const footerText = String(templateLibraryComponent(template, "FOOTER")?.text || "").trim();
+    if (footerText) preview.append(element("small", "template-preview-footer", footerText));
+    const buttons = templateLibraryButtons(template);
+    if (buttons.length) {
+      const buttonHost = element("div", "template-preview-buttons");
+      buttons.forEach((button, buttonIndex) => {
+        let url = String(button?.url || "");
+        if (url && templatePlaceholders(url).length) {
+          url = fillMapTemplatePreviewText(
+            url,
+            descriptors.filter((item) => item.componentType === "button" && item.buttonIndex === buttonIndex),
+            tokenById
+          );
+        }
+        appendTemplatePreviewButton(buttonHost, button, url);
+      });
+      preview.append(buttonHost);
+    }
+    const mappedCount = [...tokenById.values()].length;
+    if (hint) {
+      hint.textContent = mappedCount
+        ? `${mappedCount} mapped variable${mappedCount === 1 ? "" : "s"} shown as {{source}} in the preview.`
+        : "Mapped variables appear as {{Contact name}}, {{Workspace name}}, and so on.";
+    }
+  }
+
+  function renderMapTemplateVariables() {
+    const host = $("mapTemplateVariableFields");
+    const summary = $("mapTemplateSummary");
+    if (!host) return;
+    host.replaceChildren();
+    const template = selectedMapTemplate();
+    if (!template) {
+      if (summary) summary.hidden = true;
+      host.append(element("p", "template-no-variables", "Choose a template to map its variables."));
+      renderMapTemplatePreview();
+      return;
+    }
+    const languageCode = templateLanguageCode(template);
+    if (summary) {
+      summary.hidden = false;
+      summary.textContent = [template.channelName, template.category, languageCode, template.status]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    const descriptors = templateVariableDescriptors(template).filter((item) => item.kind === "text");
+    const saved = savedWhatsAppTemplateMappings(template);
+    if (!descriptors.length) {
+      host.append(element("p", "template-no-variables", "This template has no text variables to map. Media headers are chosen when sending."));
+      renderMapTemplatePreview();
+      return;
+    }
+    descriptors.forEach((descriptor) => {
+      const savedItem = findSavedTemplateMapping(saved, descriptor) || {};
+      const source = String(savedItem.source || "").trim();
+      const row = element("div", "map-template-variable-row");
+      row.dataset.variableId = descriptor.id;
+      row.dataset.placeholder = descriptor.placeholder || "";
+      row.dataset.parameterName = descriptor.parameterName || "";
+      row.dataset.componentType = descriptor.componentType || "";
+      const sourceOptions = (state.whatsappTemplateMappingSources.length
+        ? [{ value: "", label: "Not mapped" }, ...state.whatsappTemplateMappingSources]
+        : TEMPLATE_MAPPING_SOURCE_OPTIONS);
+      row.innerHTML = `
+        <label class="field-label">${escapeHtml(descriptor.label)}
+          <select class="text-field map-template-source">${sourceOptions.map((option) => {
+            const value = option.value ?? option[0];
+            const label = option.label ?? option[1];
+            return `<option value="${escapeHtml(value)}" ${value === source ? "selected" : ""}>${escapeHtml(label)}</option>`;
+          }).join("")}</select>
+        </label>
+        <label class="field-label">Constant value
+          <input class="text-field map-template-value" type="text" maxlength="1000" value="${escapeHtml(source === "constant" ? (savedItem.value || "") : "")}" placeholder="Used when source is Constant value" ${source === "constant" ? "" : "readonly"}>
+        </label>`;
+      host.append(row);
+      const sourceSelect = row.querySelector(".map-template-source");
+      const valueInput = row.querySelector(".map-template-value");
+      const syncValueState = () => {
+        const isConstant = sourceSelect.value === "constant";
+        valueInput.readOnly = !isConstant;
+        valueInput.classList.toggle("is-readonly", !isConstant);
+        if (!isConstant) valueInput.value = "";
+        valueInput.placeholder = isConstant ? "Enter a fixed value" : "Used when source is Constant value";
+        renderMapTemplatePreview();
+      };
+      syncValueState();
+      sourceSelect.addEventListener("change", syncValueState);
+      valueInput.addEventListener("input", () => {
+        if (valueInput.readOnly) return;
+        if (valueInput.value.trim() && sourceSelect.value !== "constant") sourceSelect.value = "constant";
+        syncValueState();
+      });
+    });
+    renderMapTemplatePreview();
+  }
+
+  function collectMapTemplateMappingsFromDom() {
+    return [...($("mapTemplateVariableFields")?.querySelectorAll("[data-variable-id]") || [])].map((row) => {
+      const source = row.querySelector(".map-template-source")?.value || "";
+      const value = source === "constant" ? (row.querySelector(".map-template-value")?.value?.trim() || "") : "";
+      return {
+        id: row.dataset.variableId,
+        placeholder: row.dataset.placeholder || "",
+        parameterName: row.dataset.parameterName || "",
+        componentType: row.dataset.componentType || "",
+        source,
+        value,
+      };
+    }).filter((item) => item.source);
+  }
+
+  function setMapTemplatesSubmitBusy(busy, label = "Save mapping") {
+    const submit = $("mapWhatsAppTemplatesSubmit");
+    if (!submit) return;
+    submit.classList.toggle("is-busy", busy);
+    submit.disabled = busy;
+    const labelNode = submit.querySelector("[data-map-templates-submit-label]");
+    if (labelNode) labelNode.textContent = label;
+  }
+
+  async function openMapWhatsAppTemplatesDialog() {
+    const dialog = $("mapWhatsAppTemplatesDialog");
+    if (!dialog) return;
+    if (!state.whatsappTemplatesLoaded) await loadWhatsAppTemplateLibrary();
+    await loadWhatsAppTemplateMappings();
+    state.mapTemplatesKey = "";
+    if ($("mapTemplateSelect")) $("mapTemplateSelect").value = "";
+    if ($("mapTemplateSearch")) {
+      $("mapTemplateSearch").value = "";
+      delete $("mapTemplateSearch").dataset.selectedLabel;
+    }
+    filterMapTemplateOptions("");
+    renderMapTemplateVariables();
+    renderMapTemplatePreview();
+    setMapTemplatesSubmitBusy(false);
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    // Focus without opening the menu here: the same click that opened the dialog
+    // would immediately close it via the document click listener.
+    $("mapTemplateSearch")?.focus({ preventScroll: true });
+    setSearchableComboboxOpen($("mapTemplateSearch"), $("mapTemplateOptions"), false);
+  }
+
+  function closeMapWhatsAppTemplatesDialog() {
+    const dialog = $("mapWhatsAppTemplatesDialog");
+    if (!dialog) return;
+    if (typeof dialog.close === "function") dialog.close();
+    else dialog.removeAttribute("open");
+    setMapTemplatesSubmitBusy(false);
+  }
+
+  async function submitMapWhatsAppTemplates(event) {
+    event?.preventDefault?.();
+    const template = selectedMapTemplate();
+    if (!template) {
+      showToast("Choose a template", "Select a template before saving a mapping.", true);
+      return;
+    }
+    const mappings = collectMapTemplateMappingsFromDom();
+    setMapTemplatesSubmitBusy(true, "Saving…");
+    try {
+      const result = await state.api.saveWhatsAppTemplateMappings({
+        channelId: template.channelId,
+        templateName: template.name,
+        templateLanguage: templateLanguageCode(template),
+        mappings,
+      });
+      const item = result?.item || {};
+      const key = whatsappTemplateMappingLookupKey(
+        item.channelId || template.channelId,
+        item.templateName || template.name,
+        item.templateLanguage || templateLanguageCode(template)
+      );
+      state.whatsappTemplateMappings.set(key, Array.isArray(item.mappings) ? item.mappings : mappings);
+      if (Array.isArray(result?.sources) && result.sources.length) {
+        state.whatsappTemplateMappingSources = result.sources;
+      }
+      state.whatsappTemplateMappingsLoaded = true;
+      showToast("Mapping saved", `${template.name} defaults will auto-fill in inbox and campaigns.`);
+      closeMapWhatsAppTemplatesDialog();
+    } catch (error) {
+      showToast("Mapping was not saved", error.message || "Try again.", true);
+      setMapTemplatesSubmitBusy(false);
     }
   }
 
@@ -7474,6 +11102,22 @@
       }
       if (channel.health === "connected") {
         return { label: "Live", className: "", summary: "Google Business reviews are connected through Google sign-in." };
+      }
+    }
+    if (channel.connectorType === "amazon_in_seller") {
+      if (channel.health === "setup_required" || channel.health === "configured") {
+        return {
+          label: "Add mailbox in Seller Central",
+          className: "is-warning",
+          summary: "Copy the Helixcer channel email into Amazon.in Seller Central Buyer Messages so buyer mail can reach the Inbox."
+        };
+      }
+      if (channel.health === "connected") {
+        return {
+          label: "Live",
+          className: "",
+          summary: "Amazon.in Buyer-Seller messages route through this channel mailbox. Keep the address in Amazon.in Seller Central Notification Preferences."
+        };
       }
     }
     return states[channel.health] || states.setup_required;
@@ -7881,6 +11525,8 @@
     const matrix = $("rolesPermissionMatrix");
     const emptyHint = $("rolesEmptyHint");
     if (!list || !matrix) return;
+    const route = $("rolesRoute");
+    const preservedScrollTop = route?.scrollTop || 0;
     $("rolesCount").textContent = `${state.roles.items.length} role${state.roles.items.length === 1 ? "" : "s"}`;
     list.replaceChildren();
     const query = String($("roleListSearch")?.value || "").trim().toLocaleLowerCase();
@@ -7928,7 +11574,7 @@
       const section = element("section", "role-permission-group");
       const header = document.createElement("header");
       const title = element("div", "role-permission-group-title");
-      const icon = element("span", "role-section-icon", ({chats:"◌",contacts:"◎",campaigns:"↗",channels:"⊞",developer:"⌘",team:"♧",roles:"◇",workspace:"▣"}[group.key] || "◇")); icon.setAttribute("aria-hidden", "true");
+      const icon = element("span", "role-section-icon", ({chats:"◌",contacts:"◎",campaigns:"↗",channels:"⊞",integrations:"⧉",developer:"⌘",team:"♧",roles:"◇",workspace:"▣",automation:"⟳",settings:"⚙",support:"☎"}[group.key] || "◇")); icon.setAttribute("aria-hidden", "true");
       title.append(icon, element("strong", "", group.label));
       header.append(title, element("span", "role-settings-count", group.fields.length + " setting" + (group.fields.length === 1 ? "" : "s")));
       const rows = element("div", "role-permission-rows");
@@ -7973,6 +11619,7 @@
       matrix.append(section);
     });
     applyRolePermissionSearch();
+    if (route) route.scrollTop = preservedScrollTop;
   }
 
   function updateRoleSaveState() {
@@ -8002,6 +11649,19 @@
     $("saveRoleButton").disabled = Boolean(state.roles.draft?.isLocked) || state.roles.saving;
   }
 
+  function syncRolePermissionControls(permissions) {
+    document.querySelectorAll("#rolesPermissionMatrix [data-permission-group][data-permission-field]").forEach((control) => {
+      const group = control.dataset.permissionGroup;
+      const field = control.dataset.permissionField;
+      const value = permissions?.[group]?.[field];
+      if (control.type === "checkbox") {
+        control.checked = Boolean(value);
+        return;
+      }
+      if (String(control.value) !== String(value ?? "")) control.value = value ?? "";
+    });
+  }
+
   function updateRoleDraftFromControls(target) {
     if (!state.roles.draft || !target?.dataset?.permissionGroup) return;
     const group = target.dataset.permissionGroup;
@@ -8011,7 +11671,9 @@
     else state.roles.draft.permissions[group][field] = target.value;
     state.roles.draft.permissions = normalizeRolePermissions(state.roles.draft.permissions, state.roles.draft.roleKey);
     markRoleDraftDirty();
-    renderRolesPage();
+    // Update cascaded fields in place. Rebuilding the whole roles page on every
+    // toggle collapses scroll height mid-edit and leaves the layout clipped.
+    syncRolePermissionControls(state.roles.draft.permissions);
   }
 
   async function saveSelectedRole() {
@@ -8033,7 +11695,13 @@
       state.roles.items = state.roles.items.map((role) => role.roleKey === item.roleKey ? item : role);
       selectRoleDraft(item.roleKey, { force: true });
       renderRolesPage();
-      showToast("Role saved", `${item.name} permissions are up to date.`);
+      const signedOutCount = Number(result.signedOutCount || 0);
+      showToast(
+        "Role saved",
+        signedOutCount > 0
+          ? `${item.name} updated. ${signedOutCount} member${signedOutCount === 1 ? "" : "s"} with this role were signed out.`
+          : `${item.name} permissions are up to date.`
+      );
     } catch (error) {
       showToast("Role was not saved", error.message, true);
     } finally {
@@ -8342,6 +12010,21 @@
     }
     select.value = assignedTo;
     select.disabled = !conversation || !hasPermission("chats.assign");
+    syncChatHeaderPills();
+  }
+
+  function syncChatHeaderPills() {
+    const assignee = $("conversationAssignee");
+    const status = $("conversationStatus");
+    const assigneeLabel = $("assigneePillLabel");
+    const statusLabel = $("statusPillLabel");
+    if (assigneeLabel && assignee) {
+      const name = assignee.selectedOptions?.[0]?.textContent || "";
+      assigneeLabel.textContent = !name || name === "Unassigned" ? "—" : initials(name);
+    }
+    if (statusLabel && status) {
+      statusLabel.textContent = String(status.value || "open").charAt(0).toUpperCase();
+    }
   }
 
   function isAssignedToCurrentUser(conversation) {
@@ -8361,9 +12044,16 @@
     const replyToMessageId = state.replyingTo?.conversationId === conversation?.conversationId
       ? state.replyingTo.messageId : "";
     if (!conversation || (!text && !queued.length)) return;
-    if (isWhatsAppRoute(route) && !whatsappReplyWindow(conversation, route).allowed) {
+    if (isTimedReplyRoute(route) && !timedReplyWindow(conversation, route).allowed) {
       renderComposerState();
-      showToast("Use a WhatsApp template", "The 24-hour reply window is closed for this conversation.", true);
+      const providerLabel = timedReplyProviderLabel(route);
+      showToast(
+        isWhatsAppRoute(route) ? "Use a WhatsApp template" : `${providerLabel} window closed`,
+        isWhatsAppRoute(route)
+          ? "The 24-hour reply window is closed for this conversation."
+          : `The ${providerLabel} 24-hour messaging window is closed for this conversation.`,
+        true
+      );
       return;
     }
     if (queued.length) {
@@ -8479,19 +12169,34 @@
     const contact = conversation ? contactFor(conversation) : null;
     const identity = conversation ? contactIdentityForConversation(conversation, contact) : null;
     const channel = conversation ? channelFor(conversation.channelId) : null;
+    const phone = contact?.phone && contact.phone !== "—" ? contact.phone : "";
     const values = {
       displayName: contact?.displayName || conversation?.subject || "",
       channelProfileId: conversation?.channelProfileId || identity?.profileId || (contact?.channelProfileId === "—" ? "" : contact?.channelProfileId) || "",
       company: contact?.company || "",
       tags: contact?.tags?.join(", ") || "",
       channelName: channel?.name || "",
+      email: contact?.email || "",
+      phone,
+      workspaceName: String(state.workspace?.displayName || state.workspace?.name || "").trim(),
+      agentName: String(state.currentUser?.displayName || state.currentUser?.email || "").trim(),
     };
     return values[source] || "";
   }
 
-  function suggestedTemplateSource(descriptor) {
+  function suggestedTemplateSource(descriptor, template = null) {
     if (["media", "location"].includes(descriptor.kind)) return "manual";
-    const name = String(descriptor.parameterName || "").toLocaleLowerCase();
+    const conversation = selectedConversation();
+    const route = conversation ? selectedComposerRoute(conversation) : null;
+    const saved = findSavedTemplateMapping(
+      savedWhatsAppTemplateMappings(template, route?.channelId || conversation?.channelId || ""),
+      descriptor
+    );
+    if (saved?.source) {
+      const mapped = inboxSourceFromMappingSource(saved.source);
+      if (mapped) return mapped;
+    }
+    const name = String(descriptor.parameterName || descriptor.placeholder || "").toLocaleLowerCase();
     if (!name) return "";
     const sources = new Map([
       ["name", "displayName"],
@@ -8504,11 +12209,16 @@
       ["tags", "tags"],
       ["channel", "channelName"],
       ["channel_name", "channelName"],
-      ["phone", "channelProfileId"],
+      ["email", "email"],
+      ["phone", "phone"],
       ["phone_number", "channelProfileId"],
       ["provider_id", "channelProfileId"],
       ["contact_id", "channelProfileId"],
-      ["wa_id", "channelProfileId"]
+      ["wa_id", "channelProfileId"],
+      ["workspace", "workspaceName"],
+      ["workspace_name", "workspaceName"],
+      ["agent", "agentName"],
+      ["agent_name", "agentName"],
     ]);
     return sources.get(name) || "";
   }
@@ -8561,8 +12271,17 @@
   }
 
   const templateSourceOptions = [
-    ["", "Choose source"], ["displayName", "Contact name"], ["channelProfileId", "Channel Profile ID"],
-    ["company", "Company"], ["tags", "Tags"], ["channelName", "Channel name"], ["manual", "Manual entry"],
+    ["", "Choose source"],
+    ["displayName", "Contact name"],
+    ["channelProfileId", "Channel Profile ID"],
+    ["company", "Company"],
+    ["tags", "Tags"],
+    ["email", "Email"],
+    ["phone", "Phone"],
+    ["channelName", "Channel name"],
+    ["workspaceName", "Workspace name"],
+    ["agentName", "Agent name"],
+    ["manual", "Manual entry"],
   ];
 
   function setSearchableComboboxOpen(input, menu, open) {
@@ -8675,6 +12394,12 @@
       renderTemplateComposerPreview();
       return;
     }
+    const conversation = selectedConversation();
+    const route = conversation ? selectedComposerRoute(conversation) : null;
+    const savedMappings = savedWhatsAppTemplateMappings(
+      template,
+      route?.channelId || conversation?.channelId || ""
+    );
     descriptors.forEach((descriptor) => {
       const row = element("div", "template-variable-row");
       row.dataset.variableId = descriptor.id;
@@ -8685,7 +12410,8 @@
       const source = document.createElement("input");
       source.type = "hidden";
       source.className = "template-source-select";
-      source.value = descriptor.kind === "media" ? "upload" : suggestedTemplateSource(descriptor);
+      source.value = descriptor.kind === "media" ? "upload" : suggestedTemplateSource(descriptor, template);
+      const saved = findSavedTemplateMapping(savedMappings, descriptor);
       const combo = element("span", "searchable-combobox template-source-combobox");
       const comboInput = document.createElement("input");
       const menuId = `template-source-options-${descriptor.id}`;
@@ -8716,6 +12442,9 @@
         ? "https://example.com/media.jpg"
         : descriptor.kind === "location" ? "12.9716, 77.5946 | Location name | Address" : `Enter ${descriptor.label.toLowerCase()}`;
       manual.setAttribute("aria-label", `${descriptor.label} manual value`);
+      if (descriptor.kind !== "media" && source.value === "manual" && saved?.source === "constant" && saved.value) {
+        manual.value = saved.value;
+      }
       const file = document.createElement("input");
       file.className = "text-field template-media-file";
       file.type = "file";
@@ -8832,6 +12561,795 @@
     if ($("templateDialog").open) $("templateDialog").close();
   }
 
+  const PAYMENT_MESSAGE_VARIABLES = [
+    { token: "{{contact.name}}", label: "Contact name" },
+    { token: "{{contact.first_name}}", label: "Contact first name" },
+    { token: "{{contact.company}}", label: "Company" },
+    { token: "{{contact.phone}}", label: "Phone" },
+    { token: "{{payment.order_id}}", label: "Order ID" },
+    { token: "{{payment.item_name}}", label: "Product / service" },
+    { token: "{{payment.amount}}", label: "Unit amount" },
+    { token: "{{payment.quantity}}", label: "Quantity" },
+    { token: "{{payment.tax}}", label: "Tax" },
+    { token: "{{payment.total}}", label: "Total" },
+    { token: "{{payment.currency}}", label: "Currency code" },
+  ];
+
+  function defaultWhatsAppPaymentSettings(channelId = "") {
+    return {
+      channelId,
+      defaultConfigurationName: "",
+      currency: "INR",
+      messageTemplate: "Please pay {{payment.total}} for {{payment.item_name}}.",
+      defaultProductId: "",
+      products: [],
+    };
+  }
+
+  function normalizePaymentProduct(raw = {}, index = 0) {
+    return {
+      id: String(raw?.id || `product_${index + 1}`).trim() || `product_${index + 1}`,
+      label: String(raw?.label || "").trim(),
+      amount: String(raw?.amount ?? "").trim() || "0.00",
+      quantity: Math.max(1, Math.min(100, Number(raw?.quantity) || 1)),
+      tax: String(raw?.tax ?? "0").trim() || "0",
+    };
+  }
+
+  function normalizeWhatsAppPaymentMessageTemplate(template, fallback = "") {
+    const text = String(template || "").trim() || fallback;
+    return text
+      .replace(/\{\{\s*payment\.amount_(?:formatted|inr)\s*\}\}/gi, "{{payment.amount}}")
+      .replace(/\{\{\s*payment\.tax_(?:formatted|inr)\s*\}\}/gi, "{{payment.tax}}")
+      .replace(/\{\{\s*payment\.total_(?:formatted|inr)\s*\}\}/gi, "{{payment.total}}");
+  }
+
+  function normalizeWhatsAppPaymentSettings(raw = {}, channelId = "") {
+    const base = defaultWhatsAppPaymentSettings(channelId);
+    const products = asItems(raw?.products).map(normalizePaymentProduct).filter((item) => item.label);
+    const defaultProductId = String(raw?.defaultProductId || "").trim();
+    return {
+      channelId: String(raw?.channelId || channelId || ""),
+      defaultConfigurationName: String(raw?.defaultConfigurationName || "").trim(),
+      currency: ["INR", "BRL"].includes(String(raw?.currency || "").trim().toUpperCase())
+        ? String(raw.currency || "").trim().toUpperCase()
+        : "INR",
+      messageTemplate: normalizeWhatsAppPaymentMessageTemplate(raw?.messageTemplate, base.messageTemplate),
+      defaultProductId: products.some((item) => item.id === defaultProductId) ? defaultProductId : (products[0]?.id || ""),
+      products,
+    };
+  }
+
+  function whatsappPaymentChannels() {
+    return state.channels
+      .filter((channel) => channel.connectorType === "whatsapp_cloud")
+      .slice()
+      .sort((left, right) => String(left.name || "").localeCompare(String(right.name || ""), undefined, { sensitivity: "base" }));
+  }
+
+  function renderWhatsAppPaymentVariableList() {
+    const host = $("whatsappPaymentVariableList");
+    if (!host) return;
+    host.replaceChildren();
+    PAYMENT_MESSAGE_VARIABLES.forEach((entry) => {
+      const chip = element("button", "whatsapp-payment-variable-chip", entry.token);
+      chip.type = "button";
+      chip.title = entry.label;
+      chip.dataset.action = "insert-payment-variable";
+      chip.dataset.variableToken = entry.token;
+      host.append(chip);
+    });
+  }
+
+  function activeWhatsAppPaymentSettings() {
+    return normalizeWhatsAppPaymentSettings(state.paymentChannelSettings || {}, state.paymentChannelSettingsChannelId || "");
+  }
+
+  function renderWhatsAppPaymentProductList() {
+    const host = $("whatsappPaymentProductList");
+    const settings = activeWhatsAppPaymentSettings();
+    if (!host) return;
+    host.replaceChildren();
+    if (!settings.products.length) {
+      const empty = element("div", "template-library-empty");
+      empty.append(
+        element("strong", "", "No products or services yet"),
+        element("span", "", "Add at least one product or service so agents can choose it from the payment request form.")
+      );
+      host.append(empty);
+      return;
+    }
+    settings.products.forEach((product, index) => {
+      const card = element("div", "whatsapp-payment-product-card");
+      card.dataset.productId = product.id;
+      const grid = element("div", "whatsapp-payment-product-grid");
+      const fields = [
+        ["Product / service", "label", "text", product.label],
+        ["Amount", "amount", "text", product.amount],
+        ["Qty", "quantity", "number", String(product.quantity || 1)],
+        ["Tax", "tax", "text", product.tax],
+      ];
+      fields.forEach(([label, key, type, value]) => {
+        const field = element("label", "field-label");
+        field.append(label);
+        const input = document.createElement("input");
+        input.className = "text-field";
+        input.type = type;
+        input.value = value;
+        if (type === "number") {
+          input.min = "1";
+          input.max = "100";
+          input.step = "1";
+        } else {
+          input.inputMode = "decimal";
+        }
+        input.dataset.paymentProductField = key;
+        field.append(input);
+        grid.append(field);
+      });
+      const defaultField = element("label", "whatsapp-payment-radio");
+      const defaultInput = document.createElement("input");
+      defaultInput.type = "radio";
+      defaultInput.name = "whatsappPaymentDefaultProduct";
+      defaultInput.value = product.id;
+      defaultInput.checked = settings.defaultProductId === product.id;
+      defaultField.append(defaultInput, document.createTextNode("Default"));
+      const actions = element("div", "whatsapp-payment-product-card-actions");
+      const remove = element("button", "secondary-button", "Remove");
+      remove.type = "button";
+      remove.dataset.action = "remove-payment-product";
+      remove.dataset.productId = product.id;
+      remove.disabled = settings.products.length <= 1 && index === 0;
+      actions.append(remove);
+      grid.append(defaultField, actions);
+      card.append(grid);
+      host.append(card);
+    });
+  }
+
+  function paymentConfigurationOptionLabel(item = {}) {
+    const name = String(item.configurationName || "").trim();
+    const vpa = String(item.merchantVpa || "").trim();
+    const provider = String(item.providerType || item.providerName || "").trim();
+    if (vpa) return `${name} · ${vpa}`;
+    if (provider) return `${name} · ${provider}`;
+    return name;
+  }
+
+  function renderWhatsAppPaymentConfigurationSelect() {
+    const select = $("whatsappPaymentConfigSelect");
+    const settings = activeWhatsAppPaymentSettings();
+    if (!select) return;
+    const savedConfigurationName = String(settings.defaultConfigurationName || "").trim();
+    select.replaceChildren();
+    const items = asItems(state.paymentChannelConfigurations);
+    const options = items.slice();
+    if (savedConfigurationName && !options.some((item) => item.configurationName === savedConfigurationName)) {
+      options.unshift({
+        configurationName: savedConfigurationName,
+        providerType: "saved",
+        providerName: "saved",
+        status: "Saved",
+        merchantVpa: "",
+      });
+    }
+    if (!options.length) {
+      select.append(new Option("No Active payment configurations", ""));
+      select.disabled = true;
+      return;
+    }
+    select.append(new Option("Select a payment configuration…", ""));
+    options.forEach((item) => {
+      select.append(new Option(paymentConfigurationOptionLabel(item), item.configurationName));
+    });
+    select.disabled = false;
+    select.value = savedConfigurationName && options.some((item) => item.configurationName === savedConfigurationName)
+      ? savedConfigurationName
+      : "";
+  }
+
+  function setWhatsAppPaymentStatus(message, isError = false) {
+    const status = $("whatsappPaymentStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("is-error", Boolean(isError));
+  }
+
+  async function loadWhatsAppPaymentConfigurationsForChannel(channelId) {
+    if (!channelId) {
+      state.paymentChannelConfigurations = [];
+      state.paymentChannelConfigurationsChannelId = "";
+      renderWhatsAppPaymentConfigurationSelect();
+      return;
+    }
+    try {
+      const result = await state.api.listWhatsAppPaymentConfigurations(channelId);
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelConfigurations = asItems(result?.items);
+      state.paymentChannelConfigurationsChannelId = channelId;
+      renderWhatsAppPaymentConfigurationSelect();
+      setWhatsAppPaymentStatus(
+        state.paymentChannelConfigurations.length
+          ? `${state.paymentChannelConfigurations.length} Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} available for this channel.`
+          : (activeWhatsAppPaymentSettings().defaultConfigurationName
+              ? "Live payment configurations could not be found, but the saved channel payment configuration is still selected below."
+              : "No Active payment configurations found for this channel. Activate one in WhatsApp Manager first.")
+      );
+    } catch (error) {
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelConfigurations = [];
+      state.paymentChannelConfigurationsChannelId = channelId;
+      renderWhatsAppPaymentConfigurationSelect();
+      setWhatsAppPaymentStatus(
+        activeWhatsAppPaymentSettings().defaultConfigurationName
+          ? `Payment configurations could not be loaded from Meta, but the saved channel configuration is still available. ${error.message}`
+          : `Payment configurations could not be loaded: ${error.message}`,
+        true
+      );
+    }
+  }
+
+  function populateWhatsAppPaymentChannelSelect(selectedChannelId = "") {
+    const select = $("whatsappPaymentChannelSelect");
+    if (!select) return;
+    const channels = whatsappPaymentChannels();
+    select.replaceChildren(new Option("Select a channel…", ""));
+    channels.forEach((channel) => select.append(new Option(channel.name, channel.channelId)));
+    select.value = selectedChannelId && channels.some((channel) => channel.channelId === selectedChannelId)
+      ? selectedChannelId
+      : (channels[0]?.channelId || "");
+  }
+
+  function fillWhatsAppPaymentForm(settings = activeWhatsAppPaymentSettings()) {
+    const messageField = $("whatsappPaymentMessageTemplate");
+    if ($("whatsappPaymentCurrencySelect")) $("whatsappPaymentCurrencySelect").value = settings.currency || "INR";
+    if (messageField) messageField.value = settings.messageTemplate || "Please pay {{payment.total}} for {{payment.item_name}}.";
+    renderWhatsAppPaymentProductList();
+    renderWhatsAppPaymentConfigurationSelect();
+  }
+
+  async function loadWhatsAppPaymentSettings(channelId, { force = false } = {}) {
+    if (!channelId) {
+      state.paymentChannelSettings = defaultWhatsAppPaymentSettings("");
+      state.paymentChannelSettingsChannelId = "";
+      state.paymentChannelConfigurations = [];
+      populateWhatsAppPaymentChannelSelect("");
+      fillWhatsAppPaymentForm();
+      setWhatsAppPaymentStatus("Select a WhatsApp channel to load its payment setup.");
+      return;
+    }
+    if (!force && state.paymentChannelSettingsChannelId === channelId && state.paymentChannelSettings) {
+      populateWhatsAppPaymentChannelSelect(channelId);
+      fillWhatsAppPaymentForm(activeWhatsAppPaymentSettings());
+      loadWhatsAppPaymentConfigurationsForChannel(channelId).catch(() => {});
+      return;
+    }
+    state.paymentChannelSettingsChannelId = channelId;
+    setWhatsAppPaymentStatus("Loading payment setup…");
+    try {
+      const result = await state.api.getWhatsAppPaymentSettings(channelId);
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelSettings = normalizeWhatsAppPaymentSettings(result?.item || {}, channelId);
+      const channel = state.channels.find((item) => item.channelId === channelId);
+      if (channel) {
+        channel.config ||= {};
+        channel.config.paymentSettings = clone(state.paymentChannelSettings);
+      }
+      populateWhatsAppPaymentChannelSelect(channelId);
+      fillWhatsAppPaymentForm(state.paymentChannelSettings);
+      await loadWhatsAppPaymentConfigurationsForChannel(channelId);
+    } catch (error) {
+      if (state.paymentChannelSettingsChannelId !== channelId) return;
+      state.paymentChannelSettings = defaultWhatsAppPaymentSettings(channelId);
+      populateWhatsAppPaymentChannelSelect(channelId);
+      fillWhatsAppPaymentForm(state.paymentChannelSettings);
+      setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+      loadWhatsAppPaymentConfigurationsForChannel(channelId).catch(() => {});
+    }
+  }
+
+  function collectWhatsAppPaymentProductsFromDom() {
+    return [...document.querySelectorAll("#whatsappPaymentProductList .whatsapp-payment-product-card")].map((card, index) => ({
+      id: String(card.dataset.productId || `product_${index + 1}`),
+      label: String(card.querySelector('[data-payment-product-field="label"]')?.value || "").trim(),
+      amount: String(card.querySelector('[data-payment-product-field="amount"]')?.value || "").trim() || "0.00",
+      quantity: Number(card.querySelector('[data-payment-product-field="quantity"]')?.value || 1) || 1,
+      tax: String(card.querySelector('[data-payment-product-field="tax"]')?.value || "0").trim() || "0",
+    })).filter((item) => item.label);
+  }
+
+  function currentWhatsAppPaymentDefaultProductId() {
+    return document.querySelector('input[name="whatsappPaymentDefaultProduct"]:checked')?.value || "";
+  }
+
+  function addWhatsAppPaymentProduct() {
+    const settings = activeWhatsAppPaymentSettings();
+    settings.products.push(normalizePaymentProduct({
+      id: `product_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`,
+      label: "Service Charge",
+      amount: "0.00",
+      quantity: 1,
+      tax: "0.00",
+    }, settings.products.length));
+    if (!settings.defaultProductId) settings.defaultProductId = settings.products[0]?.id || "";
+    state.paymentChannelSettings = settings;
+    renderWhatsAppPaymentProductList();
+  }
+
+  async function renderWhatsAppPaymentSettingsPage() {
+    renderWhatsAppPaymentVariableList();
+    const channels = whatsappPaymentChannels();
+    const channelId = state.paymentChannelSettingsChannelId || channels[0]?.channelId || "";
+    populateWhatsAppPaymentChannelSelect(channelId);
+    await loadWhatsAppPaymentSettings(channelId);
+  }
+
+  async function saveWhatsAppPaymentSettings() {
+    const channelId = String($("whatsappPaymentChannelSelect")?.value || "").trim();
+    if (!channelId) {
+      showToast("Choose a channel", "Select a WhatsApp channel before saving payment settings.", true);
+      return;
+    }
+    const products = collectWhatsAppPaymentProductsFromDom();
+    if (!products.length) {
+      showToast("Add a product or service", "Save at least one product or service for this WhatsApp channel.", true);
+      return;
+    }
+    const payload = {
+      channelId,
+      defaultConfigurationName: String($("whatsappPaymentConfigSelect")?.value || "").trim(),
+      currency: String($("whatsappPaymentCurrencySelect")?.value || "INR").trim().toUpperCase() || "INR",
+      messageTemplate: String($("whatsappPaymentMessageTemplate")?.value || "").trim() || "Please pay {{payment.total}} for {{payment.item_name}}.",
+      defaultProductId: currentWhatsAppPaymentDefaultProductId() || products[0]?.id || "",
+      products,
+    };
+    const submit = $("whatsappPaymentSave");
+    const previous = submit?.textContent || "Save payment setup";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Saving…";
+    }
+    try {
+      const result = await state.api.updateWhatsAppPaymentSettings(payload);
+      state.paymentChannelSettings = normalizeWhatsAppPaymentSettings(result?.item || payload, channelId);
+      state.paymentChannelSettingsChannelId = channelId;
+      const channel = state.channels.find((item) => item.channelId === channelId);
+      if (channel) {
+        channel.config ||= {};
+        channel.config.paymentSettings = clone(state.paymentChannelSettings);
+      }
+      fillWhatsAppPaymentForm(state.paymentChannelSettings);
+      setWhatsAppPaymentStatus("Payment setup saved.");
+      showToast("Payment setup saved", "This WhatsApp channel now has saved payment defaults.");
+    } catch (error) {
+      setWhatsAppPaymentStatus(`Payment setup was not saved: ${error.message}`, true);
+      showToast("Payment setup was not saved", error.message, true);
+    } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = previous;
+      }
+    }
+  }
+
+  function closePaymentDialog() {
+    state.paymentConversationId = null;
+    state.paymentConfigurations = [];
+    state.paymentAutoBodyText = "";
+    if ($("paymentDialog")?.open) $("paymentDialog").close();
+  }
+
+  function buildPaymentOrderId() {
+    const stamp = Date.now().toString(36);
+    const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+    return `pay-${stamp}${rand}`.slice(0, 35);
+  }
+
+  function formatPaymentCurrency(rupees, currency = "INR") {
+    const value = Number(rupees) || 0;
+    const options = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    if (currency === "BRL") return `R$${value.toLocaleString("pt-BR", options)}`;
+    return `₹${value.toLocaleString("en-IN", options)}`;
+  }
+
+  function paymentChannelSettingsForRoute(route = selectedComposerRoute(selectedConversation())) {
+    const channelId = String(route?.channelId || "").trim();
+    const channel = channelId ? channelFor(channelId) : null;
+    return normalizeWhatsAppPaymentSettings(channel?.config?.paymentSettings || {}, channelId);
+  }
+
+  function paymentProductCatalogue(route = selectedComposerRoute(selectedConversation())) {
+    return paymentChannelSettingsForRoute(route).products;
+  }
+
+  function paymentProductById(productId, route = selectedComposerRoute(selectedConversation())) {
+    return paymentProductCatalogue(route).find((item) => item.id === productId) || null;
+  }
+
+  function paymentTemplateContext(values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    const contact = conversation ? contactFor(conversation) : null;
+    const fullName = String(contact?.displayName || conversation?.subject || "").trim();
+    const firstName = fullName.split(/\s+/).filter(Boolean)[0] || fullName;
+    const phone = String(contact?.phone || contact?.channelProfileId || "").trim();
+    const currency = values.currency || "INR";
+    return {
+      "contact.name": fullName,
+      "contact.first_name": firstName,
+      "contact.company": String(contact?.company || "").trim(),
+      "contact.phone": phone,
+      "payment.order_id": String($("paymentOrderId")?.value || "").trim(),
+      "payment.item_name": values.itemName || "",
+      "payment.amount": values.amount == null ? "" : formatPaymentCurrency(values.amount, currency),
+      "payment.tax": values.tax == null ? "" : formatPaymentCurrency(values.tax, currency),
+      "payment.quantity": values.quantity == null ? "" : String(values.quantity),
+      "payment.total": values.total == null ? "" : formatPaymentCurrency(values.total, currency),
+      "payment.currency": currency,
+      "channel.name": String(channelFor(route?.channelId || "").name || "").trim(),
+    };
+  }
+
+  function renderPaymentMessageTemplate(template, values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    const context = paymentTemplateContext(values, conversation, route);
+    return String(template || "").replace(/\{\{\s*([a-z0-9_.-]+)\s*\}\}/gi, (match, key) => {
+      const value = context[key];
+      return value !== undefined && value !== null && value !== "" ? String(value) : match;
+    });
+  }
+
+  function paymentProductByLabel(label, route = selectedComposerRoute(selectedConversation())) {
+    const needle = String(label || "").trim().toLocaleLowerCase();
+    if (!needle) return null;
+    return paymentProductCatalogue(route).find((item) => String(item.label || "").trim().toLocaleLowerCase() === needle) || null;
+  }
+
+  function paymentProductOptionPairs(route = selectedComposerRoute(selectedConversation())) {
+    return paymentProductCatalogue(route).map((product) => [product.id, product.label]);
+  }
+
+  function populatePaymentProductOptions(route = selectedComposerRoute(selectedConversation()), { query = "", open = false } = {}) {
+    const input = $("paymentItemName");
+    const menu = $("paymentProductOptions");
+    if (!input || !menu) return;
+    const selectedId = String(input.dataset.selectedProductId || "").trim();
+    const options = paymentProductOptionPairs(route);
+    const needle = String(query || "").trim().toLocaleLowerCase();
+    const matchedCount = options.filter(([value, label]) => value && (!needle || String(label).toLocaleLowerCase().includes(needle))).length;
+    if (!matchedCount) {
+      // Typing a new product should not show an empty "No matching options" menu.
+      menu.replaceChildren();
+      setSearchableComboboxOpen(input, menu, false);
+      return;
+    }
+    searchableComboboxOptions(menu, options, query, selectedId);
+    if (open) setSearchableComboboxOpen(input, menu, true);
+  }
+
+  function selectPaymentFieldText(field) {
+    if (!field || field.disabled || field.readOnly) return;
+    try { field.select(); } catch {}
+  }
+
+  function closePaymentProductMenu() {
+    const input = $("paymentItemName");
+    const menu = $("paymentProductOptions");
+    if (!input || !menu || menu.hidden) return;
+    setSearchableComboboxOpen(input, menu, false);
+  }
+
+  function syncPaymentProductClearVisibility() {
+    const combo = $("paymentProductCombobox");
+    const input = $("paymentItemName");
+    const clear = $("paymentProductClear");
+    if (!combo || !input || !clear) return;
+    const show = Boolean(combo.contains(document.activeElement) && String(input.value || "").trim());
+    combo.classList.toggle("is-clearable", show);
+    clear.hidden = !show;
+  }
+
+  function applyPaymentProductFields(product, { forceBody = false } = {}) {
+    const quantityInput = $("paymentQuantity");
+    const taxInput = $("paymentTax");
+    const amountInput = $("paymentAmount");
+    if (!product) return;
+    if (amountInput && (!String(amountInput.value || "").trim() || forceBody)) amountInput.value = product.amount || "0.00";
+    if (quantityInput) quantityInput.value = String(product.quantity || 1);
+    if (taxInput) taxInput.value = String(product.tax || "0");
+  }
+
+  function choosePaymentProduct(productId, label, route = selectedComposerRoute(selectedConversation()), { forceBody = true } = {}) {
+    const input = $("paymentItemName");
+    const menu = $("paymentProductOptions");
+    if (input) {
+      input.value = label;
+      input.dataset.selectedLabel = label;
+      input.dataset.selectedProductId = productId;
+      input.readOnly = false;
+    }
+    setSearchableComboboxOpen(input, menu, false);
+    applyPaymentProductFields(paymentProductById(productId, route), { forceBody });
+    syncPaymentProductClearVisibility();
+    syncPaymentFormDerivedFields({ forceBody });
+  }
+
+  function invalidatePaymentProductSelection(input) {
+    if (!input || input.value === input.dataset.selectedLabel) return;
+    delete input.dataset.selectedLabel;
+    delete input.dataset.selectedProductId;
+  }
+
+  function applySelectedPaymentProduct(route = selectedComposerRoute(selectedConversation()), { forceBody = false, preferDefault = false } = {}) {
+    const input = $("paymentItemName");
+    const settings = paymentChannelSettingsForRoute(route);
+    populatePaymentProductOptions(route, { open: false });
+    if (preferDefault || !String(input?.value || "").trim()) {
+      const defaultProduct = paymentProductById(settings.defaultProductId, route) || settings.products[0] || null;
+      if (defaultProduct) {
+        choosePaymentProduct(defaultProduct.id, defaultProduct.label, route, { forceBody });
+        return;
+      }
+      if (input) {
+        input.value = "Service Charge";
+        delete input.dataset.selectedLabel;
+        delete input.dataset.selectedProductId;
+      }
+      syncPaymentFormDerivedFields({ forceBody });
+      return;
+    }
+    const matched = paymentProductByLabel(input.value, route);
+    if (matched) {
+      choosePaymentProduct(matched.id, matched.label, route, { forceBody });
+      return;
+    }
+    if (input) {
+      delete input.dataset.selectedLabel;
+      delete input.dataset.selectedProductId;
+    }
+    syncPaymentFormDerivedFields({ forceBody });
+  }
+
+  function parsePaymentFormNumber(raw, { allowZero = false } = {}) {
+    const text = String(raw ?? "").trim().replace(/,/g, "");
+    if (!text) return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0 || (!allowZero && value <= 0)) return null;
+    return value;
+  }
+
+  function paymentFormValues() {
+    const amount = parsePaymentFormNumber($("paymentAmount")?.value);
+    const tax = parsePaymentFormNumber($("paymentTax")?.value, { allowZero: true }) ?? 0;
+    const quantityRaw = Number(String($("paymentQuantity")?.value || "1").trim());
+    const quantity = Number.isInteger(quantityRaw) && quantityRaw >= 1 && quantityRaw <= 100 ? quantityRaw : null;
+    const itemName = String($("paymentItemName")?.value || "Service Charge").trim() || "Service Charge";
+    const currency = String($("paymentCurrency")?.value || "INR").trim().toUpperCase() || "INR";
+    const total = amount != null && quantity != null ? (amount * quantity) + tax : null;
+    return { amount, tax, quantity, itemName, total, currency };
+  }
+
+  function paymentDefaultBodyText(values = paymentFormValues(), conversation = selectedConversation(), route = selectedComposerRoute(conversation)) {
+    const template = paymentChannelSettingsForRoute(route).messageTemplate || "Please pay {{payment.total}} for {{payment.item_name}}.";
+    return renderPaymentMessageTemplate(template, values, conversation, route);
+  }
+
+  function syncPaymentFormDerivedFields({ forceBody = false } = {}) {
+    const conversation = selectedConversation();
+    const route = selectedComposerRoute(conversation);
+    const values = paymentFormValues();
+    const totalField = $("paymentTotal");
+    if (totalField) totalField.value = values.total == null ? "—" : formatPaymentCurrency(values.total, values.currency);
+    const body = $("paymentBodyText");
+    if (body) {
+      const nextBody = paymentDefaultBodyText(values, conversation, route);
+      if (forceBody || !body.value.trim() || body.value === state.paymentAutoBodyText) {
+        body.value = nextBody;
+        state.paymentAutoBodyText = nextBody;
+      }
+    }
+    syncPaymentSubmitState();
+  }
+
+  async function ensurePaymentChannelSettingsForRoute(route) {
+    const channelId = String(route?.channelId || "").trim();
+    if (!channelId) return paymentChannelSettingsForRoute(route);
+    const channel = channelFor(channelId);
+    const existing = normalizeWhatsAppPaymentSettings(channel?.config?.paymentSettings || {}, channelId);
+    if (existing.products.length) return existing;
+    try {
+      const result = await state.api.getWhatsAppPaymentSettings(channelId);
+      const settings = normalizeWhatsAppPaymentSettings(result?.item || {}, channelId);
+      if (channel) {
+        channel.config ||= {};
+        channel.config.paymentSettings = clone(settings);
+      }
+      return settings;
+    } catch {
+      return existing;
+    }
+  }
+
+  async function openPaymentDialog() {
+    closeComposerMoreMenu();
+    const conversation = selectedConversation();
+    const route = selectedComposerRoute(conversation);
+    if (!conversation || !isWhatsAppRoute(route)) {
+      showToast("WhatsApp conversation required", "Payment requests can be sent from WhatsApp conversations only.", true);
+      return;
+    }
+    if (!hasChatReplyAccess(conversation)) {
+      showToast("Payment unavailable", "You do not have permission to reply in this conversation.", true);
+      return;
+    }
+    const windowState = timedReplyWindow(conversation, route);
+    if (!windowState.allowed) {
+      showToast("Reply window closed", "Payment requests need an open WhatsApp customer-care window. Send a template first if needed.", true);
+      return;
+    }
+    await ensurePaymentChannelSettingsForRoute(route);
+    const form = $("paymentForm");
+    form?.reset();
+    if ($("paymentOrderId")) $("paymentOrderId").value = buildPaymentOrderId();
+    if ($("paymentCurrency")) $("paymentCurrency").value = paymentChannelSettingsForRoute(route).currency || "INR";
+    if ($("paymentItemName")) $("paymentItemName").value = "";
+    if ($("paymentQuantity")) $("paymentQuantity").value = "1";
+    if ($("paymentTax")) $("paymentTax").value = "0";
+    if ($("paymentAmount")) $("paymentAmount").value = "";
+    state.paymentAutoBodyText = "";
+    state.paymentConversationId = conversation.conversationId;
+    applySelectedPaymentProduct(route, { forceBody: true, preferDefault: true });
+    $("paymentDialog").showModal();
+    loadConversationPaymentConfigurations(conversation.conversationId);
+  }
+
+  async function loadConversationPaymentConfigurations(conversationId) {
+    const status = $("paymentLoadStatus");
+    const select = $("paymentConfigSelect");
+    const submit = $("paymentSubmit");
+    if (!status || !select || !submit) return;
+    status.classList.remove("is-error");
+    status.textContent = "Loading payment configurations from Meta…";
+    select.disabled = true;
+    submit.disabled = true;
+    select.replaceChildren(new Option("Loading configurations…", ""));
+    try {
+      const conversation = state.conversations.find((item) => item.conversationId === conversationId);
+      const route = selectedComposerRoute(conversation);
+      const result = await state.api.getPaymentConfigurations(conversationId, route || {});
+      if (state.paymentConversationId !== conversationId) return;
+      const items = asItems(result?.items);
+      state.paymentConfigurations = items;
+      select.replaceChildren();
+      if (!items.length) {
+        select.append(new Option("No Active payment configurations", ""));
+        status.textContent = result?.allCount
+          ? "Meta returned payment configurations, but none are Active yet. Use an Active UPI VPA config, or finish Needs Testing for Razorpay/PayU/BillDesk/Zaakpay."
+          : "No Active payment configurations on this WhatsApp Business Account. Add one in WhatsApp Manager → Payment configurations.";
+        return;
+      }
+      select.append(new Option("Choose a configuration…", ""));
+      for (const item of items) {
+        const option = new Option(paymentConfigurationOptionLabel(item), item.configurationName);
+        option.dataset.providerType = item.providerType || item.providerName || "";
+        option.dataset.merchantVpa = item.merchantVpa || "";
+        select.append(option);
+      }
+      select.disabled = false;
+      const defaultConfigurationName = paymentChannelSettingsForRoute(route).defaultConfigurationName;
+      if (defaultConfigurationName && items.some((item) => item.configurationName === defaultConfigurationName)) {
+        select.value = defaultConfigurationName;
+      }
+      status.textContent = `${items.length} Active payment configuration${items.length === 1 ? "" : "s"} available.`;
+      const refresh = element("button", "inline-retry", "Refresh");
+      refresh.type = "button";
+      refresh.dataset.action = "reload-payment-configs";
+      status.append(document.createTextNode(" "), refresh);
+      syncPaymentSubmitState();
+    } catch (error) {
+      if (state.paymentConversationId !== conversationId) return;
+      status.classList.add("is-error");
+      status.replaceChildren(document.createTextNode(`Payment configurations could not be loaded: ${error.message} `));
+      const retry = element("button", "inline-retry", "Retry");
+      retry.type = "button";
+      retry.dataset.action = "reload-payment-configs";
+      status.append(retry);
+      select.replaceChildren(new Option("Configurations unavailable", ""));
+    }
+  }
+
+  function syncPaymentSubmitState() {
+    const submit = $("paymentSubmit");
+    const select = $("paymentConfigSelect");
+    if (!submit || !select) return;
+    const values = paymentFormValues();
+    const orderId = String($("paymentOrderId")?.value || "").trim();
+    const bodyText = String($("paymentBodyText")?.value || "").trim();
+    submit.disabled = !select.value
+      || select.disabled
+      || !orderId
+      || values.amount == null
+      || values.quantity == null
+      || values.tax == null
+      || !bodyText;
+  }
+
+  async function sendCurrentPaymentRequest(form) {
+    const conversationId = state.paymentConversationId || selectedConversation()?.conversationId;
+    if (!conversationId || !form) return;
+    const conversation = state.conversations.find((item) => item.conversationId === conversationId);
+    const route = selectedComposerRoute(conversation);
+    const select = $("paymentConfigSelect");
+    const selected = select?.selectedOptions?.[0];
+    const configurationName = String(select?.value || "").trim();
+    const providerType = String(selected?.dataset.providerType || "").trim();
+    const referenceId = String($("paymentOrderId")?.value || "").trim();
+    const amount = String($("paymentAmount")?.value || "").trim();
+    const tax = String($("paymentTax")?.value || "0").trim() || "0";
+    const currency = String($("paymentCurrency")?.value || "INR").trim().toUpperCase() || "INR";
+    const quantity = String($("paymentQuantity")?.value || "1").trim() || "1";
+    const itemName = String($("paymentItemName")?.value || "Service Charge").trim() || "Service Charge";
+    const bodyText = String($("paymentBodyText")?.value || "").trim();
+    if (!configurationName || !providerType) {
+      showToast("Choose a configuration", "Select an Active Meta payment configuration first.", true);
+      return;
+    }
+    if (!referenceId) {
+      showToast("Order ID missing", "Refresh the payment dialog to generate a new order ID.", true);
+      return;
+    }
+    if (!amount) {
+      showToast("Enter an amount", "Amount in INR is required.", true);
+      return;
+    }
+    if (!bodyText) {
+      showToast("Enter a message", "WhatsApp payment body text is required.", true);
+      return;
+    }
+    const submit = $("paymentSubmit");
+    const previous = submit.textContent;
+    submit.disabled = true;
+    submit.textContent = "Sending…";
+    try {
+      const result = await state.api.sendPaymentRequest(conversationId, {
+        configurationName,
+        providerType,
+        amount,
+        tax,
+        currency,
+        quantity: Number(quantity),
+        itemName,
+        bodyText,
+        referenceId,
+      }, route || {});
+      const fallback = `Payment request · ${itemName}`;
+      const message = normalizeMessage(result.item || result.message || {
+        text: fallback,
+        direction: "outbound",
+        status: "pending",
+        messageType: "payment_request",
+        ...route,
+      });
+      upsertMessage(conversationId, message);
+      if (conversation) {
+        conversation.lastMessage = conversationMessagePreview(message) || fallback;
+        conversation.lastMessageType = "payment_request";
+        conversation.lastMessageAt = message.timestamp;
+      }
+      closePaymentDialog();
+      upsertRenderedMessage(message, conversationId);
+      applyLocalAssignment(conversation, result.assignment);
+      renderConversationList();
+      showToast("Payment request sent", message.text || "The WhatsApp payment request is on its way.");
+    } catch (error) {
+      showToast("Payment request failed", error.message, true);
+    } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = previous;
+        syncPaymentSubmitState();
+      }
+    }
+  }
+
   function renderTemplateComposerPreview() {
     const section = $("templateMessagePreview");
     const host = $("templatePreviewContent");
@@ -8867,7 +13385,7 @@
     }
     if (model.location) host.append(element("div", "template-preview-location", `📍 ${model.location}`));
     if (model.header) host.append(element("strong", "template-preview-header", model.header));
-    if (model.body) host.append(element("p", "template-preview-body", model.body));
+    if (model.body) host.append(templatePreviewBody(model.body));
     if (model.footer) host.append(element("small", "template-preview-footer", model.footer));
     model.buttons.forEach((button) => {
       const action = element("span", "template-preview-action");
@@ -9011,7 +13529,56 @@
     $("templateSelect").value = "";
     state.templateConversationId = conversation.conversationId;
     $("templateDialog").showModal();
+    loadWhatsAppTemplateMappings().catch(() => {});
     loadConversationTemplates(conversation.conversationId);
+  }
+
+  function openNoteDialog() {
+    const conversation = selectedConversation();
+    if (!conversation) {
+      showToast("Choose a conversation", "Open a chat before adding an internal note.", true);
+      return;
+    }
+    if (!hasChatReplyAccess(conversation)) {
+      showToast("Notes unavailable", "You do not have permission to add notes in this conversation.", true);
+      return;
+    }
+    const form = $("noteForm");
+    form?.reset();
+    $("noteDialog")?.showModal();
+    requestAnimationFrame(() => $("noteInput")?.focus());
+  }
+
+  function closeNoteDialog() {
+    $("noteDialog")?.close();
+  }
+
+  async function saveConversationNote(form) {
+    const conversation = selectedConversation();
+    if (!conversation) return;
+    if (!hasChatReplyAccess(conversation)) {
+      showToast("Notes unavailable", "You do not have permission to add notes in this conversation.", true);
+      return;
+    }
+    const text = String(new FormData(form).get("text") || $("noteInput")?.value || "").trim();
+    if (!text) {
+      showToast("Note required", "Write a note before saving.", true);
+      return;
+    }
+    const submit = $("noteSubmit");
+    if (submit) submit.disabled = true;
+    try {
+      const result = await state.api.addNote(conversation.conversationId, text);
+      const message = normalizeMessage(result.message || result.item || result);
+      upsertMessage(conversation.conversationId, message);
+      upsertRenderedMessage(message, conversation.conversationId);
+      closeNoteDialog();
+      showToast("Note saved", "Only your team can see this note.");
+    } catch (error) {
+      showToast("Note was not saved", error.message, true);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   }
 
   async function sendCurrentTemplate(form) {
@@ -9142,10 +13709,21 @@
       showToast("Attachments unavailable", "File sending is currently available for WhatsApp, Telegram, Messenger, and Instagram conversations.", true);
       return;
     }
-    if (!whatsappReplyWindow(conversation).allowed) {
-      renderComposerState();
-      showToast("Use a WhatsApp template", "Attachments cannot be sent after the 24-hour reply window closes.", true);
-      return;
+    {
+      const route = selectedComposerRoute(conversation);
+      const windowState = timedReplyWindow(conversation, route);
+      if (isTimedReplyRoute(route) && !windowState.allowed) {
+        renderComposerState();
+        const providerLabel = windowState.providerLabel || timedReplyProviderLabel(route);
+        showToast(
+          isWhatsAppRoute(route) ? "Use a WhatsApp template" : `${providerLabel} window closed`,
+          isWhatsAppRoute(route)
+            ? "Attachments cannot be sent after the 24-hour reply window closes."
+            : `Attachments cannot be sent after the ${providerLabel} 24-hour messaging window closes.`,
+          true
+        );
+        return;
+      }
     }
     const queue = state.pendingAttachments.get(conversation.conversationId) || [];
     for (const file of files) {
@@ -9492,6 +14070,35 @@
       }
       return;
     }
+    if (type === "platform.notification") {
+      const membershipId = String(state.currentUser?.membershipId || "");
+      const targets = Array.isArray(event.membershipIds) ? event.membershipIds.map(String) : [];
+      if (targets.length && membershipId && !targets.includes(membershipId)) return;
+      const note = event.notification || {};
+      const notificationId = String(note.notificationId || "");
+      if (!notificationId) {
+        await loadPlatformNotifications();
+        return;
+      }
+      const existing = state.platformNotifications.find((item) => item.notificationId === notificationId);
+      if (!existing) {
+        state.platformNotifications.unshift({
+          notificationId,
+          title: note.title || "Notification",
+          body: note.body || "",
+          linkUrl: note.linkUrl || "",
+          deliveredAt: note.createdAt || new Date().toISOString(),
+          sentAt: note.createdAt || new Date().toISOString(),
+          readAt: "",
+          unread: true
+        });
+        state.platformNotificationUnread += 1;
+        renderPlatformNotifications();
+      } else {
+        await loadPlatformNotifications();
+      }
+      return;
+    }
     if (type === "workspace.updated") {
       const workspace = event.workspace || event.item || event.data;
       if (workspace && typeof workspace === "object") {
@@ -9618,7 +14225,112 @@
   }
 
   function androidPermissionHelp() {
-    return "In Android Chrome, tap the site-controls icon beside the address bar, open Permissions, and allow Notifications. If Chrome itself is blocked, open Android Settings → Apps → Chrome → Notifications.";
+    return "In Chrome's Permissions sheet, Notifications says Not allowed. Tap Reset permissions. The Android Allow notification switch does not change that. Then return here, turn Enable on, and tap Allow.";
+  }
+
+  function readNotificationPermission() {
+    return typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
+  }
+
+  async function resolveNotificationPermission() {
+    const direct = readNotificationPermission();
+    if (direct === "granted") return "granted";
+    try {
+      const permissionsApi = typeof navigator === "undefined" ? null : navigator.permissions;
+      const status = await permissionsApi?.query?.({ name: "notifications" });
+      if (status?.state === "granted") return "granted";
+      if (direct === "denied" || status?.state === "denied") return "denied";
+      if (status?.state === "prompt") return "default";
+    } catch { /* Permissions API is unavailable in some mobile browsers. */ }
+    return direct;
+  }
+
+  function requestNotificationPermission() {
+    return new Promise((resolve) => {
+      const finish = (value) => {
+        const current = readNotificationPermission();
+        if (current === "granted" || value === "granted") resolve("granted");
+        else resolve(value || current || "default");
+      };
+      try {
+        // Promise form only. Passing the deprecated callback makes Android Chrome
+        // settle with the previous "denied" value before the user taps Allow.
+        const result = Notification.requestPermission();
+        if (result && typeof result.then === "function") {
+          result.then(finish, () => finish(readNotificationPermission()));
+          return;
+        }
+        if (typeof result === "string") {
+          finish(result);
+          return;
+        }
+        Notification.requestPermission((value) => finish(value));
+      } catch {
+        try {
+          Notification.requestPermission((value) => finish(value));
+        } catch {
+          finish(readNotificationPermission());
+        }
+      }
+    });
+  }
+
+  function armNotificationRecheck() {
+    const key = "helixcer-notification-recheck";
+    try { sessionStorage.setItem(key, "1"); } catch { /* Private mode can block session storage. */ }
+    if (state.notificationRecheckArmed) return;
+    state.notificationRecheckArmed = true;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      let pending = false;
+      try { pending = sessionStorage.getItem(key) === "1"; } catch { pending = false; }
+      if (!pending) return;
+      try { sessionStorage.removeItem(key); } catch { /* Ignore storage failures. */ }
+      if (readNotificationPermission() === "granted") {
+        prepareBrowserPush().catch(() => {});
+        return;
+      }
+      // Android Chrome keeps the old "denied" value until the page loads again.
+      location.reload();
+    });
+  }
+
+  function waitForNotificationDecision(timeoutMs = 8000) {
+    return new Promise((resolve) => {
+      if (readNotificationPermission() === "granted") {
+        resolve("granted");
+        return;
+      }
+      let status = null;
+      let timer = 0;
+      let poll = 0;
+      const done = (value) => {
+        window.clearTimeout(timer);
+        window.clearInterval(poll);
+        status?.removeEventListener?.("change", onChange);
+        document.removeEventListener("visibilitychange", onVisible);
+        const current = readNotificationPermission();
+        resolve(current === "granted" ? "granted" : (value || current || "default"));
+      };
+      const onChange = () => {
+        const current = status?.state || readNotificationPermission();
+        if (current === "granted") done("granted");
+      };
+      const onVisible = () => {
+        if (readNotificationPermission() === "granted") done("granted");
+      };
+      timer = window.setTimeout(() => done(readNotificationPermission()), timeoutMs);
+      poll = window.setInterval(() => {
+        if (readNotificationPermission() === "granted") done("granted");
+      }, 400);
+      document.addEventListener("visibilitychange", onVisible);
+      const permissionsApi = typeof navigator === "undefined" ? null : navigator.permissions;
+      permissionsApi?.query?.({ name: "notifications" }).then((permissionStatus) => {
+        status = permissionStatus;
+        if (permissionStatus.state === "granted") done("granted");
+        else permissionStatus.addEventListener("change", onChange);
+      }).catch(() => {});
+    });
   }
 
   function renderNotificationSetting() {
@@ -9664,17 +14376,17 @@
       return;
     }
     const permission = Notification.permission;
-    const enabledOnDevice = permission === "granted" && state.notificationsEnabled && state.pushSubscriptionReady;
-    toggle.checked = permission === "granted" && state.notificationsEnabled;
+    const enabledOnDevice = state.notificationsEnabled && state.pushSubscriptionReady;
+    toggle.checked = enabledOnDevice || state.pushActionPending;
     toggle.disabled = state.pushActionPending;
     if (state.pushActionPending) {
-      status.textContent = permission === "granted"
-        ? "Creating this device's background notification subscription…"
-        : "Waiting for Chrome's notification permission…";
+      status.textContent = "Creating this device's background notification subscription…";
       return;
     }
-    if (permission === "granted" && state.notificationsEnabled && !state.pushSubscriptionReady) {
-      status.textContent = "Reconnecting background notifications. Your preference is saved; alerts may be delayed until reconnected.";
+    if (state.notificationsEnabled && !state.pushSubscriptionReady) {
+      status.textContent = permission === "denied"
+        ? `Notifications for this site are Not allowed in Chrome. ${androidPermissionHelp()}`
+        : "Notifications are not enabled yet. Allow Chrome's permission request, or allow Notifications in the site-controls icon beside the address bar.";
       return;
     }
     status.textContent = permission === "granted"
@@ -9682,7 +14394,7 @@
         ? "Background notifications are enabled on this device."
         : "Permission granted; background notifications are currently off.")
       : permission === "denied"
-        ? `Notifications are off because Chrome blocked permission. ${androidPermissionHelp()}`
+        ? `Notifications for this site are Not allowed in Chrome. ${androidPermissionHelp()}`
         : "Notifications are off. Chrome will ask for permission when you enable this setting.";
   }
 
@@ -9703,29 +14415,58 @@
       toggle.blur();
       return;
     }
+    // Subscribe inside the tap. Android Chrome treats pushManager.subscribe as the permission prompt
+    // and drops Allow when Notification.requestPermission runs after an await.
+    const initialPermission = typeof Notification === "undefined" ? "default" : (Notification.permission || "default");
+    if (initialPermission === "denied") {
+      // Chrome will not show Allow again. Another subscribe() call keeps the site blocked.
+      state.notificationsEnabled = true;
+      localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
+      state.pushSubscriptionReady = false;
+      state.pushActionPending = false;
+      armNotificationRecheck();
+      renderNotificationSetting();
+      showToast("Reset Chrome site permission", androidPermissionHelp(), true);
+      toggle.blur();
+      return;
+    }
+    const registrationReady = state.serviceWorkerRegistration;
+    const pushConfig = state.pushConfig;
+    let directSubscribe = null;
+    if (initialPermission !== "granted" && registrationReady?.pushManager && pushConfig?.available && pushConfig.publicKey) {
+      try {
+        directSubscribe = registrationReady.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey(pushConfig.publicKey)
+        });
+      } catch (error) {
+        directSubscribe = Promise.reject(error);
+      }
+    }
     state.pushActionPending = true;
     state.pushSubscriptionReady = false;
+    state.notificationsEnabled = true;
+    localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
     renderNotificationSetting();
-    if (Notification.permission !== "granted") {
-      let permission = "default";
-      try {
-        permission = await Notification.requestPermission();
-      } catch {
-        permission = Notification.permission || "default";
-      }
-      if (permission !== "granted") {
+    try {
+      if (directSubscribe) {
+        const subscription = await directSubscribe;
+        if (!subscription?.endpoint) throw new Error("Chrome did not create a Web Push subscription.");
+        await state.api.savePushSubscription({ deviceId: pushDeviceId(), subscription: subscription.toJSON() });
+        state.pushSubscriptionReady = true;
+        await registrationReady.showNotification("Helixcer notifications enabled", {
+          body: "This device can now receive new customer message alerts in the background.",
+          icon: "/assets/helixcer-chat-192.png?v=20261105-logo",
+          badge: "/assets/helixcer-chat-192.png?v=20261105-logo",
+          tag: "helixcer-notification-test",
+          data: { url: "/#inbox" }
+        }).catch(() => {});
         state.pushActionPending = false;
         renderNotificationSetting();
-        showToast("Chrome permission is still needed", permission === "denied"
-          ? androidPermissionHelp()
-          : `Chrome may show a quiet permission request. ${androidPermissionHelp()}`, true);
+        showToast("Background notifications enabled", "This device can receive alerts even when Helixcer Chat is closed.");
         toggle.blur();
         return;
       }
-    }
-    state.notificationsEnabled = true;
-    localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
-    try {
       const registration = await subscribeBrowserPush();
       await registration.showNotification("Helixcer notifications enabled", {
         body: "This device can now receive new customer message alerts in the background.",
@@ -9739,6 +14480,14 @@
     } catch (error) {
       state.pushSubscriptionReady = false;
       state.pushActionPending = false;
+      const blocked = error?.name === "NotAllowedError" || (typeof Notification !== "undefined" && Notification.permission === "denied");
+      if (blocked && initialPermission !== "granted") {
+        armNotificationRecheck();
+        renderNotificationSetting();
+        showToast("Reset Chrome site permission", androidPermissionHelp(), true);
+        toggle.blur();
+        return;
+      }
       renderNotificationSetting();
       scheduleBrowserPushRetry();
       showToast("Notifications reconnecting", "Your preference is saved. Background alerts will resume when the connection is restored.", true);
@@ -9775,11 +14524,13 @@
         scheduleBrowserPushRetry();
         return;
       }
-      if (!state.notificationsEnabled || Notification.permission !== "granted") {
+      if (!state.notificationsEnabled) {
         state.pushSubscriptionReady = false;
-        if (state.notificationsEnabled) {
-          await removeBrowserPushSubscription();
-        }
+        renderNotificationSetting();
+        return;
+      }
+      if (Notification.permission !== "granted") {
+        state.pushSubscriptionReady = false;
         renderNotificationSetting();
         return;
       }
@@ -9910,12 +14661,42 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
 
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"];
+  const INTEGRATION_DETAILS = {
+    tallyprime: { label: "TallyPrime" },
+  };
+
+  function integrationRoute(slug) {
+    return `integration/${slug}`;
+  }
+
+  function integrationSlugFromRoute(route) {
+    const match = String(route || "").match(/^integration\/([a-z0-9-]+)$/i);
+    return match ? match[1].toLowerCase() : "";
+  }
+
+  function isAppRoute(route) {
+    if (APP_ROUTES.includes(route)) return true;
+    const slug = integrationSlugFromRoute(route);
+    return Boolean(slug && INTEGRATION_DETAILS[slug]);
+  }
+
   function parseAppHash(value = location.hash) {
     const raw = String(value || "").replace(/^#/, "");
+    const legacyIntegration = raw.match(/^integration-([a-z0-9-]+)$/i);
+    if (legacyIntegration) {
+      const slug = legacyIntegration[1].toLowerCase();
+      if (INTEGRATION_DETAILS[slug]) return { route: integrationRoute(slug), conversationId: "" };
+    }
+    const integrationMatch = raw.match(/^integration\/([a-z0-9-]+)(?:\/.*)?$/i);
+    if (integrationMatch) {
+      const slug = integrationMatch[1].toLowerCase();
+      if (INTEGRATION_DETAILS[slug]) return { route: integrationRoute(slug), conversationId: "" };
+      return { route: "integrations", conversationId: "" };
+    }
     const separator = raw.indexOf("/");
     const requestedRoute = separator >= 0 ? raw.slice(0, separator) : raw;
-    const allowedRoutes = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "import-chat", "developer", "team", "roles", "workspace", "settings"];
-    const route = allowedRoutes.includes(requestedRoute) ? requestedRoute : "inbox";
+    const route = APP_ROUTES.includes(requestedRoute) ? requestedRoute : "inbox";
     if (route !== "inbox" || separator < 0) return { route, conversationId: "" };
     let conversationId = "";
     try { conversationId = decodeURIComponent(raw.slice(separator + 1)); }
@@ -9944,6 +14725,10 @@
     const target = parseAppHash();
     state.pendingConversationId = target.conversationId || null;
     setRoute(target.route, { preserveLocation: true });
+    if (target.route !== "inbox") {
+      const canonical = `#${target.route}`;
+      if (location.hash !== canonical) replaceAppHash(canonical);
+    }
     if (!openConversation || target.route !== "inbox" || state.authStatus !== "authenticated") return;
     if (target.conversationId) {
       enterDeepLinkedConversationList(target.conversationId);
@@ -9963,18 +14748,26 @@
   function setRoute(route, { preserveLocation = false } = {}) {
     closeContactRouteMenu();
     closeContactPlatformMenu();
-    if (!["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "import-chat", "developer", "team", "roles", "workspace", "settings"].includes(route)) route = "inbox";
+    if (!isAppRoute(route)) route = "inbox";
     // Permission demotions require an authenticated principal. Before /api/me
     // resolves, hasPermission is false for everything and would collapse every
     // deep link to Settings via the inbox fallback.
     if (state.currentUser) {
-      if (!hasPermission("channels.manage") && ["channels", "whatsapp-templates", "import-chat"].includes(route)) route = "inbox";
+      if (!hasPermission("channels.manage") && route === "channels") route = "inbox";
+      if (!hasPermission("channels.templates") && route === "whatsapp-templates") route = "inbox";
+      if (!hasPermission("channels.payments") && route === "whatsapp-payments") route = "inbox";
+      if (!hasPermission("channels.import") && route === "import-chat") route = "inbox";
+      if (!hasPermission("integrations.manage") && (route === "integrations" || integrationSlugFromRoute(route))) route = "inbox";
       if (!hasPermission("developer.manage") && route === "developer") route = "inbox";
       if (!hasPermission("team.manage") && route === "team") route = "inbox";
       if (!hasPermission("roles.manage") && route === "roles") route = "inbox";
+      if (!hasPermission("workspace.view") && route === "workspace") route = "inbox";
       if (!hasPermission("contacts.view") && route === "contacts") route = "inbox";
       if (!hasPermission("campaigns.view") && route === "campaigns") route = "inbox";
-      if (chatPermissionScope("view") === "none" && route === "inbox") route = "settings";
+      if (!hasPermission("automation.manage") && route === "automation") route = "inbox";
+      if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
+      if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
+      if (chatPermissionScope("view") === "none" && route === "inbox") route = permissionFallbackRoute();
     }
     if (!preserveLocation) {
       state.pendingConversationId = null;
@@ -9994,33 +14787,42 @@
       panel.hidden = !active;
       panel.classList.toggle("is-active", active);
     });
+    const integrationSectionActive = route === "integrations" || Boolean(integrationSlugFromRoute(route));
     document.querySelectorAll("[data-route]").forEach((button) => {
-      const active = button.dataset.route === route;
+      const buttonRoute = button.dataset.route;
+      const active = buttonRoute === route
+        || (buttonRoute === "integrations" && integrationSectionActive && button.classList.contains("nav-button"));
       button.classList.toggle("is-active", active);
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    const channelSectionActive = ["channels", "whatsapp-templates", "import-chat"].includes(route);
+    const channelSectionActive = ["channels", "whatsapp-templates", "whatsapp-payments", "import-chat"].includes(route);
     $("channelNavToggle").classList.toggle("is-active", channelSectionActive);
     if (channelSectionActive) {
       $("channelNavToggle").setAttribute("aria-expanded", "true");
       $("channelNavChildren").hidden = false;
       $("channelNavGroup").classList.add("is-open");
     }
-    if (route === "whatsapp-templates" || route === "import-chat") {
+    if (route === "whatsapp-templates" || route === "whatsapp-payments" || route === "import-chat") {
       $("channelDataNavToggle").setAttribute("aria-expanded", "true");
       $("channelDataNavChildren").hidden = false;
     }
+    const integrationSlug = integrationSlugFromRoute(route);
     const labels = {
       inbox: "Inbox", contacts: "Contacts", campaigns: "Campaign", channels: "Channels",
-      "whatsapp-templates": "WhatsApp Templates", "import-chat": "Import Chat",
-      developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", settings: "Settings",
+      "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
+      integrations: "Integration",
+      developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
+      settings: "Settings", support: "Support",
     };
-    $("pageTitle").textContent = labels[route];
-    updateBrowserTitle(labels[route]);
+    const pageLabel = labels[route] || INTEGRATION_DETAILS[integrationSlug]?.label || "Helixcer Chat";
+    $("pageTitle").textContent = pageLabel;
+    updateBrowserTitle(pageLabel);
     if (route === "settings") renderNotificationSetting();
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
+    if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
+    if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (route === "campaigns") renderCampaignsPage();
     if (route === "roles") loadRoles().catch(() => {});
@@ -10450,7 +15252,69 @@
   }
 
   function campaignBulkEligible(action, status) {
-    return ({ pause: ["queued", "sending"], resume: ["paused", "queued", "sending"], cancel: ["paused", "queued", "sending"] }[action] || []).includes(status);
+    return ({ pause: ["queued", "sending"], resume: ["paused", "queued", "sending"], cancel: ["paused", "queued", "sending", "scheduled"] }[action] || []).includes(status);
+  }
+
+  function toDatetimeLocalValue(date = new Date()) {
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function scheduledAtFromLocalInput(value) {
+    const raw = String(value || "").trim();
+    if (!raw) throw new Error("Choose a date and time.");
+    const when = new Date(raw);
+    if (Number.isNaN(when.getTime())) throw new Error("Schedule time is invalid.");
+    if (when.getTime() < Date.now() + 30 * 1000) throw new Error("Schedule time must be at least 30 seconds from now.");
+    return when.toISOString();
+  }
+
+  function requestCampaignSchedule(detailsNote = "") {
+    const dialog = $("campaignScheduleDialog");
+    const form = $("campaignScheduleForm");
+    const input = $("campaignScheduleAt");
+    const note = $("campaignScheduleNote");
+    if (!dialog || !form || !input) {
+      showToast("Schedule unavailable", "Reload the page to load the latest campaign scheduler.", true);
+      return Promise.resolve(null);
+    }
+    const min = new Date(Date.now() + 60 * 1000);
+    input.min = toDatetimeLocalValue(min);
+    input.value = toDatetimeLocalValue(new Date(Date.now() + 60 * 60 * 1000));
+    if (note) {
+      note.textContent = detailsNote || "";
+      note.hidden = !detailsNote;
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        form.removeEventListener("submit", onSubmit);
+        dialog.removeEventListener("cancel", onCancel);
+        dialog.removeEventListener("close", onClose);
+        if (dialog.open) dialog.close();
+        resolve(value);
+      };
+      const onSubmit = (event) => {
+        event.preventDefault();
+        try {
+          finish(scheduledAtFromLocalInput(input.value));
+        } catch (error) {
+          showToast("Choose a later time", error.message, true);
+        }
+      };
+      const onCancel = (event) => {
+        event.preventDefault();
+        finish(null);
+      };
+      const onClose = () => finish(null);
+      form.addEventListener("submit", onSubmit);
+      dialog.addEventListener("cancel", onCancel);
+      dialog.addEventListener("close", onClose);
+      dialog.showModal();
+      input.focus();
+    });
   }
 
   function renderCampaignBulkControls(items = filteredCampaignHistory()) {
@@ -10583,7 +15447,7 @@
         <td>${Number(campaign.deliveredCount || 0)}</td>
         <td>${Number(campaign.readCount || 0)}</td>
         <td>${Number(campaign.failedCount || 0)}</td>
-        <td>${escapeHtml(formatCampaignTime(campaign.createdAt))}</td>
+        <td>${escapeHtml(campaign.status === "scheduled" && campaign.scheduledAt ? `Sends ${formatCampaignTime(campaign.scheduledAt)}` : formatCampaignTime(campaign.createdAt))}</td>
         <td class="campaign-expand-col">
           <button class="campaign-expand-button" type="button" data-action="toggle-campaign-detail" data-campaign-id="${escapeHtml(campaign.campaignId)}" aria-expanded="${expanded ? "true" : "false"}" aria-label="${expanded ? "Hide campaign details" : "Show campaign details"}" title="${expanded ? "Collapse" : "Expand"}">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
@@ -10732,6 +15596,7 @@
       ["Delivered", campaign.deliveredCount ?? 0],
       ["Read", campaign.readCount ?? 0],
       ["Failed", campaign.failedCount ?? 0],
+      ["Scheduled for", campaign.scheduledAt ? formatCampaignTime(campaign.scheduledAt) : ""],
       ["Created", campaign.createdAt ? formatCampaignTime(campaign.createdAt) : ""],
       ["Updated", campaign.updatedAt ? formatCampaignTime(campaign.updatedAt) : ""],
       ["Completed", campaign.completedAt ? formatCampaignTime(campaign.completedAt) : ""],
@@ -11648,7 +16513,21 @@
       if (key === "profileId" || key === "channelProfileId") {
         return String(context.profileId || context.contact?.channelProfileId || "").trim();
       }
+      if (key === "email") return String(context.contact?.email || "").trim();
+      if (key === "phone") {
+        const phone = String(context.contact?.phone || "").trim();
+        return phone === "—" ? "" : phone;
+      }
       return String(context.contact?.[key] ?? "").trim();
+    }
+    if (source === "channel.name") {
+      return String(context.channel?.name || selectedCampaignChannel()?.name || "").trim();
+    }
+    if (source === "workspace.name") {
+      return String(state.workspace?.displayName || state.workspace?.name || "").trim();
+    }
+    if (source === "agent.displayName") {
+      return String(state.currentUser?.displayName || state.currentUser?.email || "").trim();
     }
     return value;
   }
@@ -11712,13 +16591,16 @@
       }
       const bodyText = fillTemplatePreviewText(String(templateLibraryComponent(template, "BODY")?.text || ""), values)
         || "No body text provided.";
-      preview.append(element("p", "template-preview-body", bodyText));
+      preview.append(templatePreviewBody(bodyText));
       const footerText = String(templateLibraryComponent(template, "FOOTER")?.text || "").trim();
       if (footerText) preview.append(element("small", "template-preview-footer", footerText));
       const buttons = templateLibraryButtons(template);
       if (buttons.length) {
         const buttonHost = element("div", "template-preview-buttons");
-        buttons.forEach((button) => buttonHost.append(element("span", "", String(button?.text || button?.type || "Action"))));
+        buttons.forEach((button) => {
+          const raw = String(button?.url || "");
+          appendTemplatePreviewButton(buttonHost, button, raw ? fillTemplatePreviewText(raw, values) : "");
+        });
         preview.append(buttonHost);
       }
       host.append(preview);
@@ -11741,6 +16623,12 @@
     host.append(bubble);
   }
 
+  function isApprovedWhatsAppTemplate(template) {
+    const status = String(template?.status || "").trim().toUpperCase();
+    // Missing status is treated as usable, matching conversation template sends.
+    return !status || status === "APPROVED";
+  }
+
   async function loadCampaignTemplates() {
     const status = $("campaignTemplateStatus");
     const channel = selectedCampaignChannel();
@@ -11748,13 +16636,23 @@
     if (status) status.textContent = "Loading approved templates…";
     try {
       if (!state.whatsappTemplatesLoaded) await loadWhatsAppTemplateLibrary();
+      await loadWhatsAppTemplateMappings();
       if (selectedCampaignChannel()?.channelId !== channel.channelId) return;
       state.campaigns.templates = (state.whatsappTemplates || [])
-        .filter((template) => !template.channelId || template.channelId === channel.channelId);
+        .filter((template) => !template.channelId || template.channelId === channel.channelId)
+        .filter(isApprovedWhatsAppTemplate);
+      const selectedKey = state.campaigns.templateKey || $("campaignTemplateSelect")?.value || "";
+      if (selectedKey && !state.campaigns.templates.some((template) => `${template.name}:${template.language?.code || template.language || ""}` === selectedKey)) {
+        state.campaigns.templateKey = "";
+        if ($("campaignTemplateSelect")) $("campaignTemplateSelect").value = "";
+        if ($("campaignTemplateSearch")) $("campaignTemplateSearch").value = "";
+      }
       renderCampaignTemplateOptions();
+      renderCampaignTemplateVariables();
+      renderCampaignMessagePreview();
       if (status) {
         status.textContent = state.campaigns.templates.length
-          ? `${state.campaigns.templates.length} templates available`
+          ? `${state.campaigns.templates.length} approved template${state.campaigns.templates.length === 1 ? "" : "s"} available`
           : "No approved templates found for this channel.";
       }
     } catch (error) {
@@ -11810,6 +16708,11 @@
       { value: "contact.company", label: "Company" },
       { value: "contact.tags", label: "Tags" },
       { value: "contact.profileId", label: "Messaging ID" },
+      { value: "contact.email", label: "Email" },
+      { value: "contact.phone", label: "Phone" },
+      { value: "channel.name", label: "Channel name" },
+      { value: "workspace.name", label: "Workspace name" },
+      { value: "agent.displayName", label: "Agent name" },
       { value: "constant", label: "Constant value" },
     );
     if (includeFields && state.campaigns.audienceSource === "upload") {
@@ -11822,7 +16725,11 @@
 
   function campaignSourceUsesContactField(source) {
     const value = String(source || "").trim();
-    return value.startsWith("contact.") || value.startsWith("field.");
+    return value.startsWith("contact.")
+      || value.startsWith("field.")
+      || value === "channel.name"
+      || value === "workspace.name"
+      || value === "agent.displayName";
   }
 
   function applyCampaignVariableValueState(row, sourceSelector, valueSelector) {
@@ -11875,8 +16782,13 @@
     }
     const descriptors = templateVariableDescriptors(template);
     const existing = new Map((state.campaigns.variableMappings || []).map((item) => [item.id, item]));
+    const savedMappings = savedWhatsAppTemplateMappings({
+      ...template,
+      channelId: template.channelId || selectedCampaignChannel()?.channelId || state.campaigns.channelId || "",
+    });
     const nextMappings = [];
     for (const descriptor of descriptors) {
+      const saved = findSavedTemplateMapping(savedMappings, descriptor) || {};
       const current = existing.get(descriptor.id) || {};
       const row = document.createElement("div");
       row.className = "campaign-variable-row";
@@ -11887,14 +16799,14 @@
           { value: "url", label: "Use URL" },
         ]
         : campaignVariableSourceOptions({ includeEmpty: true });
-      let source = String(current.source || "").trim();
+      let source = String(current.source || saved.source || "").trim();
       if (descriptor.kind === "media") {
         source = source === "url" ? "url" : "upload";
-      } else if (String(current.value || "").trim() && (!source || source === "constant")) {
+      } else if (String(current.value || saved.value || "").trim() && (!source || source === "constant")) {
         source = "constant";
       }
       const locked = descriptor.kind !== "media" && campaignSourceUsesContactField(source);
-      const valueText = locked ? "" : (current.value || "");
+      const valueText = locked ? "" : (current.value || (source === "constant" ? (saved.value || "") : "") || "");
       row.innerHTML = `
         <label class="field-label">${escapeHtml(descriptor.label)}
           <select class="text-field campaign-variable-source">${sourceOptions.map((option) => `<option value="${escapeHtml(option.value)}" ${option.value === source ? "selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}</select>
@@ -12127,52 +17039,27 @@
     return lines.join("\n");
   }
 
-  async function submitCampaign(event) {
-    event.preventDefault();
-    if (state.campaigns.submitting) return;
-    const name = $("campaignName")?.value?.trim();
-    const channel = selectedCampaignChannel();
-    if (!name) { showToast("Name required", "Enter a campaign name.", true); return; }
-    if (!channel) { showToast("Channel required", "Select a channel for this campaign.", true); return; }
-
+  function collectCampaignRecipients() {
     const audienceSource = state.campaigns.audienceSource === "upload" ? "upload" : "contacts";
     let recipients = [];
     if (audienceSource === "contacts") {
       const seen = new Set();
-      recipients = [];
       for (const rowKey of state.campaigns.audienceContactIds) {
         const { contactId } = parseCampaignAudienceRowKey(rowKey);
         if (!contactId || seen.has(contactId)) continue;
         seen.add(contactId);
         recipients.push({ contactId });
       }
-      if (!recipients.length) { showToast("Add contacts", "Select contacts and add them to the campaign list.", true); return; }
+      if (!recipients.length) throw new Error("Select contacts and add them to the campaign list.");
     } else {
-      if (!state.campaigns.uploadRows.length) { showToast("Upload contacts", "Upload a CSV or load a CSV URL first.", true); return; }
-      if (!state.campaigns.fieldMapping.profileId) {
-        showToast("Map messaging ID", "Map a CSV column to Messaging ID / Phone.", true);
-        return;
-      }
+      if (!state.campaigns.uploadRows.length) throw new Error("Upload a CSV or load a CSV URL first.");
+      if (!state.campaigns.fieldMapping.profileId) throw new Error("Map a CSV column to Messaging ID / Phone.");
       recipients = state.campaigns.uploadRows.map((row) => ({ row }));
     }
-    const confirmed = await requestConfirmation({
-      eyebrow: "Confirm campaign",
-      title: "Send this campaign?",
-      message: "Messages start sending immediately to every recipient in the list.",
-      note: campaignSendConfirmationDetails({
-        name,
-        channel,
-        audienceSource,
-        recipientCount: recipients.length,
-      }),
-      confirmLabel: "Send campaign",
-      danger: false,
-    });
-    if (!confirmed) {
-      resetCampaignCreateForm();
-      return;
-    }
+    return { audienceSource, recipients };
+  }
 
+  async function buildCampaignPayload({ name, channel, audienceSource, recipients, scheduledAt = "" }) {
     const payload = {
       name,
       channelId: channel.channelId,
@@ -12188,84 +17075,162 @@
         },
       },
     };
+    if (scheduledAt) payload.scheduledAt = scheduledAt;
 
-    const submit = $("campaignSubmit");
-    state.campaigns.submitting = true;
-    if (submit) { submit.disabled = true; submit.textContent = "Sending…"; }
-    try {
-      if (isWhatsAppCampaignChannel(channel)) {
-        const template = selectedCampaignTemplate();
-        if (!template) throw new Error("Choose a WhatsApp template.");
-        syncCampaignVariableMappingsFromDom();
-        const variableMappings = [];
-        let mediaPreview = null;
-        for (const mapping of state.campaigns.variableMappings) {
-          const row = $("campaignVariableFields")?.querySelector(`[data-variable-id="${CSS.escape(mapping.id)}"]`);
-          const source = row?.querySelector(".campaign-variable-source")?.value || mapping.source || "";
-          if (mapping.kind === "media") {
-            if (source === "upload") {
-              const file = row?.querySelector(".campaign-variable-file")?.files?.[0];
-              if (!file) throw new Error(`Upload a file for ${mapping.id}.`);
-              const form = new FormData();
-              form.append("file", file, file.name);
-              form.append("type", mapping.mediaType || "image");
-              form.append("channelId", channel.channelId);
-              const uploaded = await state.api.uploadCampaignTemplateMedia(form);
-              variableMappings.push({ ...mapping, source: "upload", value: uploaded.mediaId });
-              mediaPreview = {
-                filename: uploaded.filename || file.name,
-                mimeType: uploaded.mimeType || file.type || "",
-                size: Number(uploaded.size || file.size || 0),
-              };
-            } else {
-              const value = row?.querySelector(".campaign-variable-value")?.value?.trim() || mapping.value || "";
-              if (!value) throw new Error("Enter a media URL.");
-              variableMappings.push({ ...mapping, source: "url", value });
-            }
+    if (isWhatsAppCampaignChannel(channel)) {
+      const template = selectedCampaignTemplate();
+      if (!template) throw new Error("Choose a WhatsApp template.");
+      syncCampaignVariableMappingsFromDom();
+      const variableMappings = [];
+      let mediaPreview = null;
+      for (const mapping of state.campaigns.variableMappings) {
+        const row = $("campaignVariableFields")?.querySelector(`[data-variable-id="${CSS.escape(mapping.id)}"]`);
+        const source = row?.querySelector(".campaign-variable-source")?.value || mapping.source || "";
+        if (mapping.kind === "media") {
+          if (source === "upload") {
+            const file = row?.querySelector(".campaign-variable-file")?.files?.[0];
+            if (!file) throw new Error(`Upload a file for ${mapping.id}.`);
+            const form = new FormData();
+            form.append("file", file, file.name);
+            form.append("type", mapping.mediaType || "image");
+            form.append("channelId", channel.channelId);
+            const uploaded = await state.api.uploadCampaignTemplateMedia(form);
+            variableMappings.push({ ...mapping, source: "upload", value: uploaded.mediaId });
+            mediaPreview = {
+              filename: uploaded.filename || file.name,
+              mimeType: uploaded.mimeType || file.type || "",
+              size: Number(uploaded.size || file.size || 0),
+            };
           } else {
             const value = row?.querySelector(".campaign-variable-value")?.value?.trim() || mapping.value || "";
-            if (!source) throw new Error("Map every template variable.");
-            if ((source === "constant" || source === "manual") && !value) throw new Error("Enter a constant value for every manual variable.");
-            variableMappings.push({ ...mapping, source, value });
+            if (!value) throw new Error("Enter a media URL.");
+            variableMappings.push({ ...mapping, source: "url", value });
           }
+        } else {
+          const value = row?.querySelector(".campaign-variable-value")?.value?.trim() || mapping.value || "";
+          if (!source) throw new Error("Map every template variable.");
+          if ((source === "constant" || source === "manual") && !value) throw new Error("Enter a constant value for every manual variable.");
+          variableMappings.push({ ...mapping, source, value });
         }
-        payload.messageType = "template";
-        payload.template = {
-          name: template.name,
-          language: { code: template.language?.code || template.language || "en" },
-        };
-        payload.variableMappings = variableMappings;
-        if (mediaPreview) payload.mediaPreview = mediaPreview;
-      } else {
-        const text = $("campaignMessageText")?.value?.trim() || "";
-        if (!text) throw new Error("Compose a message.");
-        const textVariables = [...($("campaignTextVariableFields")?.querySelectorAll("[data-text-variable]") || [])].map((row) => ({
-          key: row.dataset.textVariable,
-          source: row.querySelector(".campaign-text-source")?.value || "",
-          value: row.querySelector(".campaign-text-value")?.value?.trim() || "",
-        }));
-        for (const item of textVariables) {
-          if (!item.source) throw new Error(`Map the {{${item.key}}} variable.`);
-          if (item.source === "constant" && !item.value) throw new Error(`Enter a constant for {{${item.key}}}.`);
-        }
-        payload.messageType = "text";
-        payload.text = text;
-        payload.textVariables = textVariables;
       }
+      payload.messageType = "template";
+      payload.template = {
+        name: template.name,
+        language: { code: template.language?.code || template.language || "en" },
+      };
+      payload.variableMappings = variableMappings;
+      if (mediaPreview) payload.mediaPreview = mediaPreview;
+    } else {
+      const text = $("campaignMessageText")?.value?.trim() || "";
+      if (!text) throw new Error("Compose a message.");
+      const textVariables = [...($("campaignTextVariableFields")?.querySelectorAll("[data-text-variable]") || [])].map((row) => ({
+        key: row.dataset.textVariable,
+        source: row.querySelector(".campaign-text-source")?.value || "",
+        value: row.querySelector(".campaign-text-value")?.value?.trim() || "",
+      }));
+      for (const item of textVariables) {
+        if (!item.source) throw new Error(`Map the {{${item.key}}} variable.`);
+        if (item.source === "constant" && !item.value) throw new Error(`Enter a constant for {{${item.key}}}.`);
+      }
+      payload.messageType = "text";
+      payload.text = text;
+      payload.textVariables = textVariables;
+    }
+    return payload;
+  }
 
-      const result = await state.api.createCampaign(payload, (uploaded,total) => {
+  async function submitCampaign(event) {
+    event.preventDefault();
+    await launchCampaign({ mode: "send" });
+  }
+
+  async function scheduleCampaign() {
+    await launchCampaign({ mode: "schedule" });
+  }
+
+  async function launchCampaign({ mode = "send" } = {}) {
+    if (state.campaigns.submitting) return;
+    const name = $("campaignName")?.value?.trim();
+    const channel = selectedCampaignChannel();
+    if (!name) { showToast("Name required", "Enter a campaign name.", true); return; }
+    if (!channel) { showToast("Channel required", "Select a channel for this campaign.", true); return; }
+
+    // Open the schedule picker immediately so the button always shows feedback,
+    // then validate audience before the final confirm.
+    let scheduledAt = "";
+    if (mode === "schedule") {
+      scheduledAt = await requestCampaignSchedule();
+      if (!scheduledAt) return;
+    }
+
+    let audienceSource;
+    let recipients;
+    try {
+      ({ audienceSource, recipients } = collectCampaignRecipients());
+    } catch (error) {
+      const title = mode === "schedule" ? "Cannot schedule" : "Cannot send";
+      showToast(title, error.message, true);
+      return;
+    }
+
+    const details = campaignSendConfirmationDetails({
+      name,
+      channel,
+      audienceSource,
+      recipientCount: recipients.length,
+    });
+
+    if (mode === "schedule") {
+      const confirmed = await requestConfirmation({
+        eyebrow: "Confirm schedule",
+        title: "Schedule this campaign?",
+        message: `Messages will start sending at ${formatCampaignTime(scheduledAt)}.`,
+        note: details,
+        confirmLabel: "Schedule campaign",
+        danger: false,
+      });
+      if (!confirmed) return;
+    } else {
+      const confirmed = await requestConfirmation({
+        eyebrow: "Confirm campaign",
+        title: "Send this campaign?",
+        message: "Messages start sending immediately to every recipient in the list.",
+        note: details,
+        confirmLabel: "Send campaign",
+        danger: false,
+      });
+      // Cancel only closes the confirm dialog and keeps the draft inputs/filters.
+      if (!confirmed) return;
+    }
+
+    const submit = $("campaignSubmit");
+    const scheduleButton = $("campaignSchedule");
+    state.campaigns.submitting = true;
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = mode === "schedule" ? "Scheduling…" : "Sending…";
+    }
+    if (scheduleButton) scheduleButton.disabled = true;
+    try {
+      const payload = await buildCampaignPayload({ name, channel, audienceSource, recipients, scheduledAt });
+      const result = await state.api.createCampaign(payload, (uploaded, total) => {
         if (submit) submit.textContent = `Uploading ${uploaded.toLocaleString()} / ${total.toLocaleString()}`;
       });
       if (result?.item) upsertCampaignItem(result.item);
-      showToast("Campaign queued", `${name} is sending. Delivery updates appear in history and the inbox.`);
+      if (mode === "schedule") {
+        showToast("Campaign scheduled", `${name} will start at ${formatCampaignTime(scheduledAt)}.`);
+      } else {
+        showToast("Campaign queued", `${name} is sending. Delivery updates appear in history and the inbox.`);
+      }
       resetCampaignCreateForm();
       showCampaignMode("history");
       await loadCampaigns();
     } catch (error) {
-      showToast("Campaign not sent", error.message, true);
+      showToast(mode === "schedule" ? "Campaign not scheduled" : "Campaign not sent", error.message, true);
     } finally {
       state.campaigns.submitting = false;
       if (submit) { submit.disabled = false; submit.textContent = "Review & send"; }
+      if (scheduleButton) scheduleButton.disabled = false;
     }
   }
 
@@ -12846,7 +17811,7 @@
   async function runImportChat(event) {
     event.preventDefault();
     if (state.importChat.importing) return;
-    if (!hasPermission("channels.manage")) {
+    if (!hasPermission("channels.import")) {
       showToast("Import unavailable", "You do not have permission to import chat history.", true);
       return;
     }
@@ -13003,6 +17968,118 @@
     const shouldOpen = typeof force === "boolean" ? force : menu.hidden;
     menu.hidden = !shouldOpen;
     $("userMenuButton").setAttribute("aria-expanded", String(shouldOpen));
+    if (shouldOpen) closeNotificationPanel();
+  }
+
+  function closeNotificationPanel() {
+    const panel = $("notificationPanel");
+    const button = $("notificationBellButton");
+    if (panel) panel.hidden = true;
+    if (button) button.setAttribute("aria-expanded", "false");
+    state.platformNotificationsOpen = false;
+  }
+
+  function toggleNotificationPanel(force) {
+    const panel = $("notificationPanel");
+    if (!panel) return;
+    const shouldOpen = typeof force === "boolean" ? force : panel.hidden;
+    panel.hidden = !shouldOpen;
+    $("notificationBellButton")?.setAttribute("aria-expanded", String(shouldOpen));
+    state.platformNotificationsOpen = shouldOpen;
+    if (shouldOpen) {
+      toggleUserMenu(false);
+      loadPlatformNotifications().catch(() => {});
+    }
+  }
+
+  function renderPlatformNotifications() {
+    const badge = $("notificationBellBadge");
+    const list = $("notificationPanelList");
+    if (!badge || !list) return;
+    const unread = Number(state.platformNotificationUnread || 0);
+    if (unread > 0) {
+      badge.hidden = false;
+      badge.textContent = unread > 99 ? "99+" : String(unread);
+    } else {
+      badge.hidden = true;
+      badge.textContent = "0";
+    }
+    const items = state.platformNotifications || [];
+    if (!items.length) {
+      list.replaceChildren(element("p", "notification-empty", "No notifications yet."));
+      return;
+    }
+    list.replaceChildren(...items.map((item) => {
+      const button = element("button", `notification-item${item.unread || !item.readAt ? " is-unread" : ""}`);
+      button.type = "button";
+      button.dataset.action = "open-platform-notification";
+      button.dataset.notificationId = item.notificationId;
+      if (item.linkUrl) button.dataset.linkUrl = item.linkUrl;
+      button.append(
+        element("strong", "", item.title || "Notification"),
+        element("span", "", item.body || ""),
+        element("em", "", relativeTime(item.sentAt || item.deliveredAt || ""))
+      );
+      return button;
+    }));
+  }
+
+  async function loadPlatformNotifications() {
+    if (!state.api || state.authStatus !== "authenticated" || state.platformNotificationsLoading) return;
+    state.platformNotificationsLoading = true;
+    try {
+      const data = await state.api.listPlatformNotifications();
+      state.platformNotifications = Array.isArray(data?.items) ? data.items : [];
+      state.platformNotificationUnread = Number(data?.unreadCount || 0);
+      renderPlatformNotifications();
+    } catch {
+      /* keep last known list */
+    } finally {
+      state.platformNotificationsLoading = false;
+    }
+  }
+
+  async function markPlatformNotificationRead(notificationId) {
+    if (!notificationId) return;
+    try {
+      await state.api.markPlatformNotificationRead(notificationId);
+      state.platformNotifications = state.platformNotifications.map((item) => (
+        item.notificationId === notificationId ? { ...item, readAt: new Date().toISOString(), unread: false } : item
+      ));
+      state.platformNotificationUnread = state.platformNotifications.filter((item) => item.unread || !item.readAt).length;
+      renderPlatformNotifications();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function markAllPlatformNotificationsRead() {
+    try {
+      await state.api.markAllPlatformNotificationsRead();
+      const now = new Date().toISOString();
+      state.platformNotifications = state.platformNotifications.map((item) => ({ ...item, readAt: item.readAt || now, unread: false }));
+      state.platformNotificationUnread = 0;
+      renderPlatformNotifications();
+    } catch (error) {
+      showToast("Could not update notifications", error.message, true);
+    }
+  }
+
+  async function openPlatformNotification(notificationId, linkUrl) {
+    await markPlatformNotificationRead(notificationId);
+    closeNotificationPanel();
+    const target = String(linkUrl || "").trim();
+    if (!target) return;
+    if (target.startsWith("#")) {
+      location.hash = target;
+      await applyLocationRoute();
+      return;
+    }
+    if (target.startsWith("/")) {
+      location.assign(target);
+      return;
+    }
+    if (/^https?:\/\//i.test(target)) window.open(target, "_blank", "noopener,noreferrer");
   }
 
   function setProfileFormBusy(busy) {
@@ -13015,6 +18092,23 @@
       field.disabled = busy;
     });
     $("profileSaveButton").disabled = busy;
+  }
+
+  function resetProfilePasswordSection() {
+    const user = state.currentUser;
+    if (!user) return;
+    const hasPassword = Boolean(user.hasPassword);
+    $("passwordSectionTitle").textContent = hasPassword ? "Change password" : "Set password";
+    $("passwordSectionHelp").textContent = hasPassword
+      ? "Update the password used for email sign-in."
+      : "Create a password so you can also sign in with email.";
+    $("profileCurrentPasswordField").hidden = !hasPassword;
+    $("profileCurrentPassword").required = hasPassword;
+    $("profileCurrentPassword").value = "";
+    $("profileNewPassword").value = "";
+    $("profileNewPasswordConfirm").value = "";
+    $("passwordSaveState").textContent = "";
+    $("passwordSaveButton").disabled = false;
   }
 
   function openProfileDialog() {
@@ -13034,25 +18128,9 @@
     $("profileCountry").value = user.country || "";
     $("profileSaveState").textContent = "";
     setProfileFormBusy(false);
+    resetProfilePasswordSection();
     $("profileDialog").showModal();
     $("profileDisplayName").focus();
-  }
-
-  function openPasswordDialog() {
-    const user = state.currentUser;
-    if (!user) return;
-    toggleUserMenu(false);
-    const hasPassword = Boolean(user.hasPassword);
-    $("passwordDialogTitle").textContent = hasPassword ? "Change password" : "Set password";
-    $("profileCurrentPasswordField").hidden = !hasPassword;
-    $("profileCurrentPassword").required = hasPassword;
-    $("profileCurrentPassword").value = "";
-    $("profileNewPassword").value = "";
-    $("profileNewPasswordConfirm").value = "";
-    $("passwordSaveState").textContent = "";
-    $("passwordSaveButton").disabled = false;
-    $("passwordDialog").showModal();
-    (hasPassword ? $("profileCurrentPassword") : $("profileNewPassword")).focus();
   }
 
   async function savePassword(form) {
@@ -13075,9 +18153,9 @@
         ...normalizeAuth(response),
         hasPassword: true,
       };
+      resetProfilePasswordSection();
       $("passwordSaveState").textContent = "Saved";
       showToast(hasPassword ? "Password updated" : "Password set");
-      $("passwordDialog").close();
     } catch (error) {
       $("passwordSaveState").textContent = "Not saved";
       $("passwordSaveButton").disabled = false;
@@ -13236,8 +18314,9 @@
     });
     $("channelIdInput").value = channel?.channelId || "";
     $("channelMetaVerifyToken").value = channel ? "" : generatePrivateToken();
-    $("channelProvider").value = channel?.connectorType || "whatsapp_cloud";
+    $("channelProvider").value = channel?.connectorType || "";
     $("channelProvider").disabled = Boolean(channel);
+    syncChannelProviderPicker();
     $("channelNameInput").value = channel?.name || "";
     $("channelEnabledInput").checked = channel?.enabled !== false;
     form.elements.wabaId.value = channel?.config?.wabaId || "";
@@ -13251,22 +18330,294 @@
     $("channelDialogTitle").textContent = channel ? `Edit ${channel.name}` : "Add a channel";
     $("channelSubmit").textContent = channel ? "Save changes" : "Save connection";
     $("channelDeleteButton").hidden = !channel;
-    syncChannelForm(channel?.connectorType || "whatsapp_cloud", Boolean(channel), channel?.setup || {});
+    const isEmbeddedWhatsApp = channel?.connectorType === "whatsapp_cloud"
+      && (channel.setup?.authMode === "embedded_signup" || channel.config?.authMode === "embedded_signup");
+    const isInstagramOauth = channel?.connectorType === "instagram"
+      && ["unified_login", "instagram_login"].includes(String(channel.setup?.authMode || channel.config?.authMode || ""));
+    const isMessengerOauth = channel?.connectorType === "facebook_messenger"
+      && String(channel.setup?.authMode || channel.config?.authMode || "") === "facebook_login";
+    // OAuth edits show Re-connect + account details; manual connections open API fields + Save.
+    state.providerSetupMode = isEmbeddedWhatsApp || isMessengerOauth
+      ? "facebook"
+      : isInstagramOauth
+        ? "login"
+        : (PROVIDER_SETUP_CHOOSERS.has(channel?.connectorType) ? "manual" : "");
+    syncChannelForm(channel?.connectorType || "", Boolean(channel), channel?.setup || {}, channel?.config || {});
     $("channelDialog").showModal();
   }
 
-  function syncChannelForm(provider, editing = Boolean($("channelIdInput").value), setup = {}) {
+  const DEFAULT_WHATSAPP_PROFILE_VERTICALS = Object.freeze([
+    { value: "", label: "Not set" },
+    { value: "OTHER", label: "Other" },
+    { value: "AUTO", label: "Automotive" },
+    { value: "BEAUTY", label: "Beauty, Spa and Salon" },
+    { value: "APPAREL", label: "Clothing and Apparel" },
+    { value: "EDU", label: "Education" },
+    { value: "ENTERTAIN", label: "Entertainment" },
+    { value: "EVENT_PLAN", label: "Event Planning and Service" },
+    { value: "FINANCE", label: "Finance and Banking" },
+    { value: "GROCERY", label: "Food and Grocery" },
+    { value: "GOVT", label: "Public Service" },
+    { value: "HOTEL", label: "Hotel and Lodging" },
+    { value: "HEALTH", label: "Medical and Health" },
+    { value: "NONPROFIT", label: "Non-profit" },
+    { value: "PROF_SERVICES", label: "Professional Services" },
+    { value: "RETAIL", label: "Shopping and Retail" },
+    { value: "TRAVEL", label: "Travel and Transportation" },
+    { value: "RESTAURANT", label: "Restaurant" },
+    { value: "ALCOHOL", label: "Alcoholic Beverages" },
+    { value: "ONLINE_GAMBLING", label: "Online Gambling & Gaming" },
+    { value: "PHYSICAL_GAMBLING", label: "Non-Online Gambling & Gaming" },
+    { value: "OTC_DRUGS", label: "Over-the-Counter Drugs" },
+  ]);
+
+  function setWhatsAppProfileStatus(message = "", isError = false) {
+    const status = $("whatsappProfileStatus");
+    if (!status) return;
+    status.textContent = message || "";
+    status.classList.toggle("is-error", Boolean(message && isError));
+    status.classList.toggle("is-ok", Boolean(message && !isError));
+  }
+
+  function setWhatsAppProfileLoading(loading = false) {
+    const form = $("whatsappProfileForm");
+    const loadingEl = $("whatsappProfileLoading");
+    const fields = $("whatsappProfileFields");
+    const submit = $("whatsappProfileSubmit");
+    if (form) {
+      form.classList.toggle("is-loading", Boolean(loading));
+      form.setAttribute("aria-busy", loading ? "true" : "false");
+    }
+    if (loadingEl) loadingEl.hidden = !loading;
+    if (fields) fields.hidden = Boolean(loading);
+    if (submit && loading) submit.disabled = true;
+  }
+
+  function fillWhatsAppProfileVerticalOptions(verticals, selected = "") {
+    const select = $("whatsappProfileVertical");
+    if (!select) return;
+    const rows = Array.isArray(verticals) && verticals.length ? verticals : DEFAULT_WHATSAPP_PROFILE_VERTICALS;
+    select.replaceChildren();
+    rows.forEach((row) => {
+      const option = document.createElement("option");
+      option.value = String(row?.value ?? "");
+      option.textContent = String(row?.label || row?.value || "Not set");
+      select.append(option);
+    });
+    const value = String(selected || "").toUpperCase();
+    select.value = [...select.options].some((option) => option.value === value) ? value : "";
+  }
+
+  function setWhatsAppProfilePicturePreview(url = "") {
+    const preview = $("whatsappProfilePicturePreview");
+    if (!preview) return;
+    preview.replaceChildren();
+    const src = String(url || "").trim();
+    if (!src) return;
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = "";
+    preview.append(image);
+  }
+
+  function fillWhatsAppProfileForm(profile = {}) {
+    const description = $("whatsappProfileDescription");
+    const address = $("whatsappProfileAddress");
+    const email = $("whatsappProfileEmail");
+    const website = $("whatsappProfileWebsite");
+    if (description) description.value = String(profile.description || "");
+    if (address) address.value = String(profile.address || "");
+    if (email) email.value = String(profile.email || "");
+    if (website) {
+      website.value = String(profile.website || (Array.isArray(profile.websites) ? profile.websites[0] : "") || "");
+    }
+    fillWhatsAppProfileVerticalOptions(state.whatsappProfileVerticals, profile.vertical || "");
+    setWhatsAppProfilePicturePreview(profile.profilePictureUrl || "");
+    const pictureInput = $("whatsappProfilePictureInput");
+    if (pictureInput) pictureInput.value = "";
+  }
+
+  async function openWhatsAppProfileDialog(channelId = "") {
+    if (!hasPermission("channels.manage")) {
+      showToast("Profile unavailable", "You do not have permission to manage channels.", true);
+      return;
+    }
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    if (!channel || channel.connectorType !== "whatsapp_cloud") {
+      showToast("Profile unavailable", "Choose a WhatsApp channel.", true);
+      return;
+    }
+    const dialog = $("whatsappProfileDialog");
+    const submit = $("whatsappProfileSubmit");
+    if (!dialog || !submit) {
+      showToast("Profile unavailable", "Reload the page and try again.", true);
+      return;
+    }
+    const channelIdInput = $("whatsappProfileChannelId");
+    const title = $("whatsappProfileDialogTitle");
+    if (channelIdInput) channelIdInput.value = channel.channelId;
+    if (title) title.textContent = `Profile · ${channel.name}`;
+    if (!dialog.open) dialog.showModal();
+    fillWhatsAppProfileVerticalOptions(DEFAULT_WHATSAPP_PROFILE_VERTICALS, "");
+    fillWhatsAppProfileForm({});
+    setWhatsAppProfileStatus("");
+    submit.disabled = true;
+    submit.textContent = "Save to Meta";
+    setWhatsAppProfileLoading(true);
+    try {
+      const result = await state.api.getWhatsAppBusinessProfile(channel.channelId);
+      if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
+      state.whatsappProfileVerticals = Array.isArray(result?.verticals) ? result.verticals : DEFAULT_WHATSAPP_PROFILE_VERTICALS;
+      fillWhatsAppProfileForm(result?.item || {});
+      setWhatsAppProfileLoading(false);
+      setWhatsAppProfileStatus("Loaded from Meta. Edit any fields and save.");
+      submit.disabled = false;
+    } catch (error) {
+      if ($("whatsappProfileChannelId")?.value !== channel.channelId) return;
+      setWhatsAppProfileLoading(false);
+      setWhatsAppProfileStatus(error.message || "Profile could not be loaded.", true);
+      submit.disabled = false;
+    }
+  }
+
+  async function saveWhatsAppProfile(form) {
+    const channelId = String($("whatsappProfileChannelId")?.value || "").trim();
+    if (!channelId) return;
+    const submit = $("whatsappProfileSubmit");
+    const pictureInput = $("whatsappProfilePictureInput");
+    const file = pictureInput?.files?.[0] || null;
+    submit.disabled = true;
+    submit.textContent = "Saving…";
+    setWhatsAppProfileStatus(file ? "Uploading profile picture to Meta…" : "Saving profile to Meta…");
+    try {
+      if (file) {
+        const formData = new FormData();
+        formData.set("channelId", channelId);
+        formData.set("file", file);
+        await state.api.uploadWhatsAppBusinessProfilePicture(formData);
+      }
+      const result = await state.api.updateWhatsAppBusinessProfile({
+        channelId,
+        description: String($("whatsappProfileDescription")?.value || "").trim(),
+        address: String($("whatsappProfileAddress")?.value || "").trim(),
+        email: String($("whatsappProfileEmail")?.value || "").trim(),
+        website: String($("whatsappProfileWebsite")?.value || "").trim(),
+        vertical: String($("whatsappProfileVertical")?.value || "").trim(),
+      });
+      fillWhatsAppProfileForm(result?.item || {
+        description: $("whatsappProfileDescription").value,
+        address: $("whatsappProfileAddress").value,
+        email: $("whatsappProfileEmail").value,
+        website: $("whatsappProfileWebsite").value,
+        vertical: $("whatsappProfileVertical").value,
+      });
+      setWhatsAppProfileStatus("Saved to Meta.");
+      showToast("WhatsApp profile updated", "Changes were saved to Meta.");
+      $("whatsappProfileDialog")?.close();
+    } catch (error) {
+      setWhatsAppProfileStatus(error.message || "Profile could not be saved.", true);
+      showToast("WhatsApp profile was not saved", error.message, true);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Save to Meta";
+    }
+  }
+
+  function setProviderSetupMode(mode = "") {
+    const normalized = String(mode || "").trim();
+    // manual → show credential fields; facebook/login → hide them and use OAuth
+    state.providerSetupMode = normalized === "manual" || normalized === "facebook" || normalized === "login"
+      ? normalized
+      : "";
+    const provider = $("channelProvider")?.value || "";
+    const channelId = $("channelIdInput")?.value || "";
+    const channel = state.channels.find((item) => item.channelId === channelId) || null;
+    syncChannelForm(provider, Boolean(channelId), channel?.setup || {}, channel?.config || {});
+  }
+
+  function fillConnectedDetail(id, value, fallback = "—") {
+    const node = $(id);
+    if (node) node.textContent = String(value || "").trim() || fallback;
+  }
+
+  function fillWhatsAppEmbeddedDetails(config = {}, setup = {}) {
+    const coexistence = Boolean(setup.coexistence || config.coexistence);
+    const eyebrow = $("whatsappEmbeddedEyebrow");
+    if (eyebrow) {
+      eyebrow.textContent = coexistence
+        ? "Connected with coexistence (WhatsApp Business app)"
+        : "Connected with Login with Facebook";
+    }
+    fillConnectedDetail("whatsappEmbeddedConnectionType", coexistence
+      ? "Coexistence — WhatsApp Business app + Cloud API"
+      : "Cloud API via Login with Facebook");
+    fillConnectedDetail("whatsappEmbeddedVerifiedName", setup.verifiedName || config.verifiedName, "Not verified yet");
+    fillConnectedDetail("whatsappEmbeddedPhoneNumber", setup.verifiedPhoneNumber || config.verifiedPhoneNumber, "Not verified yet");
+    fillConnectedDetail("whatsappEmbeddedWabaId", config.wabaId);
+    fillConnectedDetail("whatsappEmbeddedPhoneNumberId", config.phoneNumberId);
+    fillConnectedDetail("whatsappEmbeddedBusinessId", config.businessId, "Not provided");
+  }
+
+  function fillInstagramLoginDetails(config = {}, setup = {}) {
+    const username = setup.verifiedUsername || config.username || "";
+    fillConnectedDetail("instagramLoginUsername", username
+      ? `@${String(username).replace(/^@/, "")}`
+      : "", "Not available yet");
+    fillConnectedDetail("instagramLoginDisplayName", setup.verifiedName || config.verifiedName, "Not available yet");
+    fillConnectedDetail("instagramLoginAccountId", config.instagramAccountId || setup.verifiedProviderId);
+  }
+
+  function fillGoogleReviewsDetails(config = {}, setup = {}) {
+    fillConnectedDetail("googleReviewsConnectedLocationName",
+      setup.locationName || config.locationName || setup.verifiedName, "Connected with Google");
+    fillConnectedDetail("googleReviewsConnectedLocationId", config.locationId);
+    fillConnectedDetail("googleReviewsConnectedAccountName", setup.accountName || config.accountName);
+    fillConnectedDetail("googleReviewsConnectedAccountId", config.accountId);
+  }
+
+  function fillMessengerLoginDetails(config = {}, setup = {}) {
+    fillConnectedDetail("messengerLoginPageName",
+      setup.verifiedName || config.pageName, "Not available yet");
+    fillConnectedDetail("messengerLoginPageId", config.pageId || setup.verifiedProviderId);
+  }
+
+  function syncChannelForm(provider, editing = Boolean($("channelIdInput").value), setup = {}, config = {}) {
     const credentialKeys = {
       whatsappAccessToken: "accessToken", whatsappAppSecret: "appSecret",
       telegramBotToken: "botToken", telegramWebhookSecret: "webhookSecret",
       instagramAccessToken: "accessToken", instagramAppSecret: "appSecret",
       messengerAccessToken: "accessToken", messengerAppSecret: "appSecret",
     };
+    const selectedProvider = String(provider || "").trim();
+    if (!PROVIDER_SETUP_CHOOSERS.has(selectedProvider)) state.providerSetupMode = "";
+    const chooserProvider = PROVIDER_SETUP_CHOOSERS.has(selectedProvider);
+    const embeddedWhatsApp = selectedProvider === "whatsapp_cloud"
+      && (setup.authMode === "embedded_signup" || config.authMode === "embedded_signup");
+    const instagramOauth = selectedProvider === "instagram"
+      && ["unified_login", "instagram_login"].includes(String(setup.authMode || config.authMode || ""));
+    const messengerOauth = selectedProvider === "facebook_messenger"
+      && String(setup.authMode || config.authMode || "") === "facebook_login";
+    const showEmbeddedDetails = embeddedWhatsApp && editing && state.providerSetupMode !== "manual";
+    // Instagram Login edits: hide credential fields; show profile + Re-connect (same as WhatsApp FB).
+    const showInstagramOauthReconnect = instagramOauth && editing && state.providerSetupMode !== "manual";
+    const showMessengerOauthReconnect = messengerOauth && editing && state.providerSetupMode !== "manual";
+    const googleOauthConnected = selectedProvider === "google_reviews" && editing
+      && Boolean(setup.credentialsPresent || config.accountId || config.locationId);
+    const manualReady = chooserProvider
+      && !showEmbeddedDetails
+      && !showInstagramOauthReconnect
+      && !showMessengerOauthReconnect
+      && (editing || state.providerSetupMode === "manual");
     document.querySelectorAll("[data-provider-fields]").forEach((section) => {
-      const active = section.dataset.providerFields === provider;
+      const active = Boolean(selectedProvider) && section.dataset.providerFields === selectedProvider;
       section.hidden = !active;
       section.querySelectorAll("input,select,textarea").forEach((input) => {
-        input.disabled = !active;
+        const inManualGate = Boolean(input.closest(".provider-manual-fields"));
+        const fieldActive = active && (!inManualGate || manualReady);
+        input.disabled = !fieldActive;
+        if (!Object.prototype.hasOwnProperty.call(input.dataset, "defaultRequired")) {
+          input.dataset.defaultRequired = String(Boolean(input.required));
+        }
         if (input.classList.contains("secret-field")) {
           if (!Object.prototype.hasOwnProperty.call(input.dataset, "defaultPlaceholder")) {
             input.dataset.defaultPlaceholder = input.placeholder;
@@ -13274,8 +18625,8 @@
           const key = credentialKeys[input.name];
           const hasFieldState = key && setup.credentialFields && Object.prototype.hasOwnProperty.call(setup.credentialFields, key);
           const saved = Boolean(editing && (hasFieldState ? setup.credentialFields[key] : setup.credentialsPresent));
-          const showingSaved = Boolean(active && saved && (!input.value || input.value === SAVED_SECRET_MASK));
-          input.required = active && !saved;
+          const showingSaved = Boolean(fieldActive && saved && (!input.value || input.value === SAVED_SECRET_MASK));
+          input.required = fieldActive && !saved && input.dataset.defaultRequired === "true";
           input.placeholder = input.dataset.defaultPlaceholder;
           input.classList.toggle("is-saved", showingSaved);
           if (showingSaved) {
@@ -13286,15 +18637,168 @@
             delete input.dataset.savedCredential;
             input.removeAttribute("aria-label");
           }
+        } else if (inManualGate) {
+          input.required = fieldActive && input.dataset.defaultRequired === "true";
         }
       });
     });
+    document.querySelectorAll(".provider-manual-fields").forEach((fields) => {
+      const section = fields.closest("[data-provider-fields]");
+      const providerKey = section?.dataset.providerFields || "";
+      fields.hidden = !(selectedProvider === providerKey && manualReady);
+    });
+    const embeddedDetails = $("whatsappEmbeddedDetails");
+    if (embeddedDetails) {
+      embeddedDetails.hidden = !(selectedProvider === "whatsapp_cloud" && showEmbeddedDetails);
+      if (!embeddedDetails.hidden) fillWhatsAppEmbeddedDetails(config, setup);
+    }
+    const instagramDetails = $("instagramLoginDetails");
+    if (instagramDetails) {
+      instagramDetails.hidden = !(selectedProvider === "instagram" && showInstagramOauthReconnect);
+      if (!instagramDetails.hidden) fillInstagramLoginDetails(config, setup);
+    }
+    const googleDetails = $("googleReviewsDetails");
+    if (googleDetails) {
+      googleDetails.hidden = !(selectedProvider === "google_reviews" && googleOauthConnected);
+      if (!googleDetails.hidden) fillGoogleReviewsDetails(config, setup);
+    }
+    const messengerDetails = $("messengerLoginDetails");
+    if (messengerDetails) {
+      messengerDetails.hidden = !(selectedProvider === "facebook_messenger" && showMessengerOauthReconnect);
+      if (!messengerDetails.hidden) fillMessengerLoginDetails(config, setup);
+    }
+    document.querySelectorAll('.provider-setup-option[data-action="provider-setup-manual"]').forEach((button) => {
+      // WhatsApp / Facebook / Instagram: Manual Setup only for new connects.
+      // Editing hides it so already-connected channels show fields or Re-connect only.
+      if (PROVIDER_SETUP_CHOOSERS.has(button.dataset.provider)) button.hidden = Boolean(editing);
+      const active = selectedProvider === button.dataset.provider && manualReady && !button.hidden;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    const whatsappLogin = $("whatsappSetupFacebook");
+    const whatsappHelp = $("whatsappEmbeddedSignupHelp");
+    const embeddedAvailable = Boolean(state.whatsappEmbeddedSignup?.available && state.whatsappEmbeddedSignup?.appId
+      && state.whatsappEmbeddedSignup?.configId);
+    if (whatsappLogin) {
+      // New WhatsApp: Login with Facebook. Editing Facebook/coexistence: Re-connect only.
+      // Editing manual: hide Facebook CTA (fields only).
+      const showLogin = selectedProvider === "whatsapp_cloud"
+        && (!editing || embeddedWhatsApp);
+      whatsappLogin.hidden = !showLogin;
+      if (showLogin && embeddedAvailable) {
+        const reconnect = showEmbeddedDetails;
+        whatsappLogin.disabled = false;
+        whatsappLogin.removeAttribute("aria-disabled");
+        whatsappLogin.removeAttribute("title");
+        whatsappLogin.classList.toggle("is-active", showEmbeddedDetails || state.providerSetupMode === "facebook");
+        whatsappLogin.setAttribute("aria-pressed", String(showEmbeddedDetails || state.providerSetupMode === "facebook"));
+        syncWhatsAppFacebookLoginPresentation({ reconnect, busy: false });
+      } else {
+        whatsappLogin.disabled = true;
+        whatsappLogin.setAttribute("aria-disabled", "true");
+        whatsappLogin.setAttribute("title", embeddedAvailable ? "" : "Login with Facebook is not configured yet");
+        whatsappLogin.classList.remove("is-active");
+        whatsappLogin.setAttribute("aria-pressed", "false");
+        syncWhatsAppFacebookLoginPresentation({ reconnect: false, busy: false });
+      }
+    }
+    if (whatsappHelp) {
+      whatsappHelp.hidden = !(selectedProvider === "whatsapp_cloud" && embeddedAvailable && !manualReady && !showEmbeddedDetails);
+    }
+    const instagramLoginButton = $("instagramSetupLogin");
+    const instagramHelp = $("instagramLoginHelp");
+    const instagramLoginAvailable = Boolean(state.instagramLogin?.available
+      && state.instagramLogin?.appId
+      && state.instagramLogin?.configId);
+    if (instagramLoginButton) {
+      // Match WhatsApp: show login for new connects, or Re-connect when editing an OAuth link.
+      // Editing a manual Instagram channel hides the login CTA (credential fields only).
+      const showInstagramLogin = selectedProvider === "instagram" && (!editing || showInstagramOauthReconnect);
+      instagramLoginButton.hidden = !showInstagramLogin;
+      if (showInstagramLogin && instagramLoginAvailable) {
+        instagramLoginButton.disabled = false;
+        instagramLoginButton.removeAttribute("aria-disabled");
+        instagramLoginButton.removeAttribute("title");
+        instagramLoginButton.classList.toggle("is-active", state.providerSetupMode === "login" || showInstagramOauthReconnect);
+        instagramLoginButton.setAttribute("aria-pressed", String(state.providerSetupMode === "login" || showInstagramOauthReconnect));
+        instagramLoginButton.textContent = showInstagramOauthReconnect ? "Re-connect" : "Login with Instagram";
+      } else {
+        instagramLoginButton.disabled = true;
+        instagramLoginButton.setAttribute("aria-disabled", "true");
+        instagramLoginButton.setAttribute("title", instagramLoginAvailable ? "" : "Login with Instagram is not configured yet");
+        instagramLoginButton.classList.remove("is-active");
+        instagramLoginButton.setAttribute("aria-pressed", "false");
+        if (showInstagramLogin) instagramLoginButton.textContent = "Login with Instagram";
+      }
+    }
+    if (instagramHelp) {
+      instagramHelp.hidden = !(selectedProvider === "instagram" && instagramLoginAvailable && !manualReady && !showInstagramOauthReconnect);
+    }
+    const messengerLogin = $("messengerSetupFacebook");
+    const messengerHelp = $("messengerLoginHelp");
+    const messengerLoginAvailable = Boolean(state.messengerLogin?.available
+      && state.messengerLogin?.appId
+      && state.messengerLogin?.configId);
+    if (messengerLogin) {
+      // New Messenger: Continue with Facebook. Editing OAuth pages: Re-connect only.
+      // Editing manual: hide Facebook CTA (fields only).
+      const showMessengerLogin = selectedProvider === "facebook_messenger"
+        && (!editing || showMessengerOauthReconnect);
+      messengerLogin.hidden = !showMessengerLogin;
+      const label = messengerLogin.querySelector(".facebook-login-button-label");
+      if (showMessengerLogin && messengerLoginAvailable) {
+        messengerLogin.disabled = false;
+        messengerLogin.removeAttribute("aria-disabled");
+        messengerLogin.removeAttribute("title");
+        messengerLogin.classList.toggle("is-active", showMessengerOauthReconnect || state.providerSetupMode === "facebook");
+        messengerLogin.setAttribute("aria-pressed", String(showMessengerOauthReconnect || state.providerSetupMode === "facebook"));
+        if (label) label.textContent = showMessengerOauthReconnect ? "Re-connect" : "Continue with Facebook";
+      } else {
+        messengerLogin.disabled = true;
+        messengerLogin.setAttribute("aria-disabled", "true");
+        messengerLogin.setAttribute("title", messengerLoginAvailable ? "" : "Login with Facebook is not configured yet");
+        messengerLogin.classList.remove("is-active");
+        messengerLogin.setAttribute("aria-pressed", "false");
+        if (label && showMessengerLogin) label.textContent = "Continue with Facebook";
+      }
+    }
+    if (messengerHelp) {
+      messengerHelp.hidden = !(selectedProvider === "facebook_messenger" && messengerLoginAvailable
+        && !manualReady && !showMessengerOauthReconnect);
+    }
+    document.querySelectorAll(".provider-setup-chooser").forEach((chooser) => {
+      const section = chooser.closest("[data-provider-fields]");
+      const providerKey = section?.dataset.providerFields || "";
+      if (selectedProvider !== providerKey) {
+        chooser.hidden = true;
+        return;
+      }
+      // Hide the chooser when every option inside is hidden (e.g. editing a manual channel).
+      const hasVisibleOption = Array.from(chooser.querySelectorAll(".provider-setup-option"))
+        .some((button) => !button.hidden);
+      chooser.hidden = !hasVisibleOption;
+    });
     const googleConnected = Boolean(editing && setup.credentialsPresent);
     const googleNote = $("googleReviewsConnectedNote");
-    if (googleNote) googleNote.hidden = !(provider === "google_reviews" && googleConnected);
+    if (googleNote) googleNote.hidden = !(selectedProvider === "google_reviews" && googleConnected);
+    const googleConnect = $("googleReviewsConnectButton");
+    if (googleConnect) {
+      googleConnect.textContent = googleConnected ? "Reconnect" : "Connect with Google";
+    }
+    const googleConnectPanel = $("googleReviewsConnectPanel");
+    if (googleConnectPanel) {
+      const intro = googleConnectPanel.querySelector(":scope > .field-help:not(#googleReviewsConnectedNote)");
+      if (intro) intro.hidden = googleOauthConnected;
+    }
+    const enabledRow = document.querySelector("#channelForm .channel-enabled");
+    if (enabledRow) enabledRow.hidden = !selectedProvider;
     const submit = $("channelSubmit");
     if (submit) {
-      if (provider === "google_reviews" && !editing) {
+      const hideSubmit = !selectedProvider
+        || (selectedProvider === "google_reviews" && !editing)
+        || (chooserProvider && !manualReady && !showEmbeddedDetails
+          && !showInstagramOauthReconnect && !showMessengerOauthReconnect);
+      if (hideSubmit) {
         submit.hidden = true;
         submit.disabled = true;
       } else {
@@ -13302,9 +18806,6 @@
         submit.disabled = false;
         submit.textContent = editing ? "Save changes" : "Save connection";
       }
-    }
-    if (!editing && !$("channelNameInput").value.trim()) {
-      $("channelNameInput").value = `${providerProfiles[provider]?.label || "Channel"} connection`;
     }
   }
 
@@ -13321,22 +18822,37 @@
       return value === SAVED_SECRET_MASK ? "" : value;
     };
     const connectorType = form.elements.connectorType.value;
+    const channelId = String(values.get("channelId") || form.elements.channelId?.value || "").trim();
+    const existing = state.channels.find((item) => item.channelId === channelId) || null;
+    const embeddedWhatsApp = connectorType === "whatsapp_cloud"
+      && (existing?.setup?.authMode === "embedded_signup" || existing?.config?.authMode === "embedded_signup")
+      && state.providerSetupMode !== "manual";
     const config = connectorType === "whatsapp_cloud"
-      ? { wabaId: String(values.get("wabaId") || "").trim(), phoneNumberId: String(values.get("phoneNumberId") || "").trim(), apiVersion: "v26.0" }
+      ? (embeddedWhatsApp
+        ? {
+            apiVersion: "v26.0",
+            authMode: "embedded_signup",
+            ...(existing?.config?.coexistence || existing?.setup?.coexistence ? { coexistence: true } : {})
+          }
+        : { wabaId: String(values.get("wabaId") || "").trim(), phoneNumberId: String(values.get("phoneNumberId") || "").trim(), apiVersion: "v26.0" })
       : connectorType === "instagram"
         ? { instagramAccountId: String(values.get("instagramAccountId") || "").trim(), appId: String(values.get("instagramAppId") || "").trim(), username: String(values.get("instagramUsername") || "").trim(), authMode: "instagram_login", apiVersion: "v26.0" }
         : connectorType === "facebook_messenger"
           ? { pageId: String(values.get("messengerPageId") || "").trim(), appId: String(values.get("messengerAppId") || "").trim(), pageName: String(values.get("messengerPageName") || "").trim(), apiVersion: "v26.0" }
-          : {};
-    const credentialMap = connectorType === "whatsapp_cloud"
-      ? { accessToken: credentialValue("whatsappAccessToken"), appSecret: credentialValue("whatsappAppSecret"), verifyToken: credentialValue("metaVerifyToken") }
-      : connectorType === "telegram"
-        ? { botToken: credentialValue("telegramBotToken"), webhookSecret: credentialValue("telegramWebhookSecret") }
-        : connectorType === "facebook_messenger"
-          ? { accessToken: credentialValue("messengerAccessToken"), appSecret: credentialValue("messengerAppSecret"), verifyToken: credentialValue("metaVerifyToken") }
-          : connectorType === "google_reviews"
+          : connectorType === "amazon_in_seller"
             ? {}
-            : { accessToken: credentialValue("instagramAccessToken"), appSecret: credentialValue("instagramAppSecret"), verifyToken: credentialValue("metaVerifyToken") };
+            : {};
+    const credentialMap = embeddedWhatsApp
+      ? {}
+      : connectorType === "whatsapp_cloud"
+        ? { accessToken: credentialValue("whatsappAccessToken"), appSecret: credentialValue("whatsappAppSecret"), verifyToken: credentialValue("metaVerifyToken") }
+        : connectorType === "telegram"
+          ? { botToken: credentialValue("telegramBotToken"), webhookSecret: credentialValue("telegramWebhookSecret") }
+          : connectorType === "facebook_messenger"
+            ? { accessToken: credentialValue("messengerAccessToken"), appSecret: credentialValue("messengerAppSecret"), verifyToken: credentialValue("metaVerifyToken") }
+            : (connectorType === "google_reviews" || connectorType === "amazon_in_seller")
+              ? {}
+              : { accessToken: credentialValue("instagramAccessToken"), appSecret: credentialValue("instagramAppSecret"), verifyToken: credentialValue("metaVerifyToken") };
     const credentials = Object.fromEntries(Object.entries(credentialMap)
       .map(([key, value]) => [key, String(value || "").trim()])
       .filter(([, value]) => value));
@@ -13357,6 +18873,378 @@
     }
     const url = state.api.googleReviewsConnectUrl({ name, channelId });
     location.assign(url);
+  }
+
+  async function startInstagramLogin() {
+    const name = $("channelNameInput")?.value?.trim() || "";
+    if (!name) {
+      showToast("Connection name required", "Enter a connection name, then try Login with Instagram again.", true);
+      $("channelNameInput")?.focus();
+      return;
+    }
+    if (state.api.isDemo) {
+      showToast("Demo mode", "Login with Instagram is simulated in demo mode. Use a live workspace to connect an Instagram account.");
+      return;
+    }
+    const button = $("instagramSetupLogin");
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "Connecting…";
+    }
+    try {
+      let config = state.instagramLogin;
+      if (!config?.available) {
+        config = await state.api.getInstagramLoginConfig();
+        state.instagramLogin = config;
+      }
+      if (!config?.available) {
+        showToast("Login with Instagram unavailable", "Instagram Business Login is not configured on this Helixcer API yet.", true);
+        return;
+      }
+      const channelId = $("channelIdInput")?.value || "";
+      location.assign(state.api.instagramLoginConnectUrl({ name, channelId }));
+    } catch (error) {
+      showToast("Login with Instagram failed", error.message, true);
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = "Login with Instagram";
+      }
+    }
+  }
+
+  async function startMessengerLogin() {
+    const name = $("channelNameInput")?.value?.trim() || "";
+    if (!name) {
+      showToast("Connection name required", "Enter a connection name, then try Continue with Facebook again.", true);
+      $("channelNameInput")?.focus();
+      return;
+    }
+    if (state.api.isDemo) {
+      showToast("Demo mode", "Login with Facebook for Messenger is simulated in demo mode. Use a live workspace to connect a Page.");
+      return;
+    }
+    const button = $("messengerSetupFacebook");
+    const label = button?.querySelector(".facebook-login-button-label");
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      if (label) label.textContent = "Connecting…";
+    }
+    try {
+      let config = state.messengerLogin;
+      if (!config?.available) {
+        config = await state.api.getMessengerLoginConfig();
+        state.messengerLogin = config;
+      }
+      if (!config?.available) {
+        showToast("Login with Facebook unavailable", "Messenger Login with Facebook is not configured on this Helixcer API yet.", true);
+        return;
+      }
+      const channelId = $("channelIdInput")?.value || "";
+      location.assign(state.api.messengerLoginConnectUrl({ name, channelId }));
+    } catch (error) {
+      showToast("Login with Facebook failed", error.message, true);
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        if (label) label.textContent = "Continue with Facebook";
+      }
+    }
+  }
+
+  async function consumeMessengerOAuthReturn() {
+    const params = new URLSearchParams(location.search);
+    const connected = String(params.get("messenger_connected") || "").trim();
+    const oauthError = String(params.get("messenger_error") || "").trim();
+    const channelId = String(params.get("messenger_channel") || "").trim();
+    const pageName = String(params.get("messenger_page") || "").trim();
+    if (!connected && !oauthError) return;
+    params.delete("messenger_connected");
+    params.delete("messenger_error");
+    params.delete("messenger_channel");
+    params.delete("messenger_page");
+    const cleanQuery = params.toString();
+    history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash || "#channels"}`);
+    setRoute("channels");
+    if (oauthError) {
+      showToast("Messenger was not connected", oauthError, true);
+      return;
+    }
+    await loadAll();
+    if (channelId) state.expandedChannelIds.add(channelId);
+    renderChannels();
+    showToast(
+      "Messenger connected",
+      pageName
+        ? `${pageName} is linked with Login with Facebook.`
+        : "Facebook Page is linked with Login with Facebook."
+    );
+  }
+
+  async function consumeInstagramOAuthReturn() {
+    const params = new URLSearchParams(location.search);
+    const connected = String(params.get("instagram_connected") || "").trim();
+    const oauthError = String(params.get("instagram_error") || "").trim();
+    const channelId = String(params.get("instagram_channel") || "").trim();
+    const username = String(params.get("instagram_username") || "").trim();
+    if (!connected && !oauthError) return;
+    params.delete("instagram_connected");
+    params.delete("instagram_error");
+    params.delete("instagram_channel");
+    params.delete("instagram_username");
+    const cleanQuery = params.toString();
+    history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash || "#channels"}`);
+    setRoute("channels");
+    if (oauthError) {
+      showToast("Instagram was not connected", oauthError, true);
+      return;
+    }
+    await loadAll();
+    if (channelId) state.expandedChannelIds.add(channelId);
+    renderChannels();
+    showToast(
+      "Instagram connected",
+      username
+        ? `@${username} is linked with Login with Instagram.`
+        : "Your Instagram professional account is linked."
+    );
+  }
+
+  async function startWhatsAppEmbeddedSignup() {
+    const name = $("channelNameInput")?.value?.trim() || "";
+    if (!name) {
+      showToast("Connection name required", "Enter a connection name, then try Login with Facebook again.", true);
+      $("channelNameInput")?.focus();
+      return;
+    }
+    if (state.api.isDemo) {
+      showToast("Demo mode", "WhatsApp Login with Facebook is simulated in demo mode.");
+      return;
+    }
+    const button = $("whatsappSetupFacebook");
+    setWhatsAppFacebookLoginBusy(true);
+    try {
+      let config = state.whatsappEmbeddedSignup;
+      if (!config?.available) {
+        config = await state.api.getWhatsAppEmbeddedSignupConfig();
+        state.whatsappEmbeddedSignup = config;
+      }
+      if (!config?.available || !config.appId || !config.configId) {
+        throw new Error("Login with Facebook is not configured on this Helixcer workspace yet.");
+      }
+      await ensureFacebookSdk(config);
+      const session = await launchWhatsAppEmbeddedSignup(config);
+      const result = await state.api.completeWhatsAppEmbeddedSignup({
+        code: session.code,
+        wabaId: session.wabaId,
+        phoneNumberId: session.phoneNumberId,
+        businessId: session.businessId || "",
+        event: session.event || "FINISH",
+        name,
+        channelId: $("channelIdInput")?.value || "",
+        enabled: $("channelEnabledInput")?.checked !== false,
+      });
+      $("channelDialog")?.close();
+      await loadAll();
+      setRoute("channels");
+      showToast(
+        result.created ? "WhatsApp connected" : "WhatsApp updated",
+        `${result.name || name} is linked through Login with Facebook.`
+      );
+    } catch (error) {
+      if (String(error?.message || "").toLowerCase().includes("cancel")) {
+        showToast("Signup cancelled", "Facebook signup was closed before finishing.");
+      } else {
+        showToast("WhatsApp was not connected", error.message || "Login with Facebook failed.", true);
+      }
+    } finally {
+      setWhatsAppFacebookLoginBusy(false);
+      if (button) {
+        const channelId = $("channelIdInput")?.value || "";
+        const channel = state.channels.find((item) => item.channelId === channelId) || null;
+        syncChannelForm(
+          $("channelProvider")?.value || "",
+          Boolean(channelId),
+          channel?.setup || {},
+          channel?.config || {}
+        );
+      }
+    }
+  }
+
+  function syncWhatsAppFacebookLoginPresentation({ reconnect = false, busy = false } = {}) {
+    const button = $("whatsappSetupFacebook");
+    if (!button) return;
+    const label = button.querySelector(".facebook-login-button-label");
+    const text = busy ? "Loading..." : (reconnect ? "Re-connect" : "Login with Facebook");
+    button.classList.toggle("is-reconnect", Boolean(reconnect));
+    button.classList.toggle("is-busy", Boolean(busy));
+    button.setAttribute("aria-busy", String(Boolean(busy)));
+    button.setAttribute("aria-label", text);
+    if (label) label.textContent = text;
+  }
+
+  function setWhatsAppFacebookLoginBusy(busy) {
+    const button = $("whatsappSetupFacebook");
+    if (!button) return;
+    const reconnect = button.classList.contains("is-reconnect");
+    if (busy) {
+      button.disabled = true;
+      button.removeAttribute("aria-disabled");
+      syncWhatsAppFacebookLoginPresentation({ reconnect, busy: true });
+      return;
+    }
+    syncWhatsAppFacebookLoginPresentation({ reconnect, busy: false });
+  }
+
+  function ensureFacebookSdk(config) {
+    if (window.FB && state.facebookSdkAppId === config.appId) {
+      return Promise.resolve(window.FB);
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const settle = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        fn(value);
+      };
+      const finish = () => {
+        try {
+          window.FB.init({
+            appId: config.appId,
+            autoLogAppEvents: true,
+            xfbml: false,
+            version: config.graphVersion || "v22.0",
+          });
+          state.facebookSdkAppId = config.appId;
+          settle(resolve, window.FB);
+        } catch (error) {
+          settle(reject, error);
+        }
+      };
+      if (window.FB) {
+        finish();
+        return;
+      }
+      const previous = window.fbAsyncInit;
+      window.fbAsyncInit = function fbAsyncInit() {
+        if (typeof previous === "function") previous();
+        finish();
+      };
+      const existing = document.getElementById("facebook-jssdk");
+      if (!existing) {
+        const script = document.createElement("script");
+        script.id = "facebook-jssdk";
+        script.async = true;
+        script.defer = true;
+        // Avoid crossorigin so a CSP/CORS mismatch cannot block classic script execution.
+        script.src = "https://connect.facebook.net/en_US/sdk.js";
+        script.onerror = () => settle(reject, new Error(
+          "Facebook SDK failed to load. Allow connect.facebook.net in this browser (disable blockers for Helixcer), then try again."
+        ));
+        document.head.appendChild(script);
+      }
+      window.setTimeout(() => {
+        if (!window.FB) {
+          settle(reject, new Error("Facebook SDK timed out while loading. Check that connect.facebook.net is reachable."));
+        }
+      }, 15000);
+    });
+  }
+
+  function launchWhatsAppEmbeddedSignup(config) {
+    return new Promise((resolve, reject) => {
+      const pending = {
+        code: "",
+        wabaId: "",
+        phoneNumberId: "",
+        businessId: "",
+        event: "",
+        settled: false,
+      };
+      state.whatsappEmbeddedSignupPending = pending;
+
+      const cleanup = () => {
+        window.removeEventListener("message", onMessage);
+        if (state.whatsappEmbeddedSignupPending === pending) state.whatsappEmbeddedSignupPending = null;
+      };
+
+      const tryResolve = () => {
+        if (pending.settled) return;
+        if (!pending.code || !pending.wabaId || !pending.phoneNumberId) return;
+        pending.settled = true;
+        cleanup();
+        resolve({
+          code: pending.code,
+          wabaId: pending.wabaId,
+          phoneNumberId: pending.phoneNumberId,
+          businessId: pending.businessId,
+          event: pending.event || "FINISH",
+        });
+      };
+
+      const onMessage = (event) => {
+        if (!String(event.origin || "").endsWith("facebook.com")) return;
+        let data = event.data;
+        if (typeof data === "string") {
+          try { data = JSON.parse(data); } catch { return; }
+        }
+        if (!data || data.type !== "WA_EMBEDDED_SIGNUP") return;
+        if (data.event === "CANCEL") {
+          if (!pending.settled) {
+            pending.settled = true;
+            cleanup();
+            reject(new Error("cancelled"));
+          }
+          return;
+        }
+        if (data.event === "ERROR") {
+          if (!pending.settled) {
+            pending.settled = true;
+            cleanup();
+            reject(new Error(data.data?.error_message || "Meta Embedded Signup reported an error."));
+          }
+          return;
+        }
+        const payload = data.data || {};
+        pending.wabaId = String(payload.messaging_account_ids?.[0] || payload.waba_id || pending.wabaId || "");
+        pending.phoneNumberId = String(payload.phone_number_id || pending.phoneNumberId || "");
+        pending.businessId = String(payload.business_id || pending.businessId || "");
+        pending.event = String(data.event || pending.event || "FINISH");
+        tryResolve();
+      };
+
+      window.addEventListener("message", onMessage);
+      window.FB.login((response) => {
+        if (!response?.authResponse?.code) {
+          if (!pending.settled) {
+            pending.settled = true;
+            cleanup();
+            reject(new Error(response?.status === "unknown" ? "cancelled" : "Facebook did not return a signup code."));
+          }
+          return;
+        }
+        pending.code = String(response.authResponse.code || "");
+        // Session message can arrive slightly after the code callback.
+        window.setTimeout(() => {
+          if (!pending.settled && pending.code && (!pending.wabaId || !pending.phoneNumberId)) {
+            pending.settled = true;
+            cleanup();
+            reject(new Error("Meta finished login but did not return a WhatsApp account and phone number."));
+          } else {
+            tryResolve();
+          }
+        }, 2500);
+        tryResolve();
+      }, {
+        config_id: config.configId,
+        response_type: "code",
+        override_default_response_type: true,
+        extras: { version: "v5" },
+      });
+    });
   }
 
   async function consumeGoogleReviewsOAuthReturn() {
@@ -13474,13 +19362,26 @@
       if (!channelId) {
         $("channelIdInput").value = savedChannelId;
         $("channelProvider").disabled = true;
+        syncChannelProviderPicker();
         $("channelDialogTitle").textContent = `Edit ${payload.name}`;
       }
       $("channelDialog").close();
       await loadAll();
       setRoute("channels");
-      if (!payload.enabled) showToast(channelId ? "Connection updated" : "Connection added", `${payload.name} is saved but disabled.`);
-      else showToast("Connection saved", `${payload.name} was saved without running provider verification. Use Verify connection whenever you are ready.`);
+      const savedChannel = state.channels.find((item) => item.channelId === savedChannelId) || null;
+      const amazonMailbox = payload.connectorType === "amazon_in_seller"
+        ? String(savedChannel?.setup?.inboundEmail || savedChannel?.config?.inboundEmail || "").trim()
+        : "";
+      if (!payload.enabled) {
+        showToast(channelId ? "Connection updated" : "Connection added", `${payload.name} is saved but disabled.`);
+      } else if (amazonMailbox && !channelId) {
+        showToast(
+          "Amazon India Seller channel ready",
+          `Add ${amazonMailbox} in Amazon.in Seller Central → Notification Preferences → Buyer Messages.`
+        );
+      } else {
+        showToast("Connection saved", `${payload.name} was saved without running provider verification. Use Verify connection whenever you are ready.`);
+      }
     } catch (error) {
       showToast("Connection was not saved", error.message, true);
     } finally {
@@ -13664,16 +19565,203 @@
     }
   }
 
-  function finishConfirmation(confirmed, { close = true } = {}) {
-    const resolve = state.confirmationResolve;
-    state.confirmationResolve = null;
+  async function registerWhatsAppWebhook(channelId, button) {
+    if (!channelId || !button) return;
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Registering…";
+    try {
+      const result = await state.api.registerWhatsAppWebhook(channelId);
+      await loadAll();
+      setRoute("channels");
+      showToast(
+        result.health === "connected" ? "WhatsApp webhook registered" : "WhatsApp webhook updated",
+        result.health === "connected"
+          ? `${channel?.name || "WhatsApp"} is subscribed to Helixcer's callback.`
+          : "Meta accepted the subscription. Send a test message if the webhook step is still pending."
+      );
+    } catch (error) {
+      showToast("Webhook was not registered", error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
+  async function registerInstagramWebhook(channelId, button) {
+    if (!channelId || !button) return;
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Registering…";
+    try {
+      const result = await state.api.registerWhatsAppWebhook(channelId);
+      await loadAll();
+      setRoute("channels");
+      showToast(
+        result.subscribedAppsAt ? "Instagram account subscribed" : "Instagram webhook updated",
+        result.health === "connected"
+          ? `${channel?.name || "Instagram"} is subscribed to Helixcer's shared app webhook.`
+          : "Account subscribed. Verify Callback URL https://api.chat.helixcer.com/webhooks/instagram-app in Meta if the webhook step is still pending."
+      );
+    } catch (error) {
+      showToast("Webhook was not registered", error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
+  async function registerMessengerWebhook(channelId, button) {
+    if (!channelId || !button) return;
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Registering…";
+    try {
+      const result = await state.api.registerWhatsAppWebhook(channelId);
+      await loadAll();
+      setRoute("channels");
+      showToast(
+        result.subscribedAppsAt ? "Facebook Page subscribed" : "Messenger webhook updated",
+        result.health === "connected"
+          ? `${channel?.name || "Messenger"} is subscribed to Helixcer's shared Messenger webhook.`
+          : "Page subscribed. In Meta → Messenger → Settings → Webhooks, confirm Callback URL https://api.chat.helixcer.com/webhooks/facebook-messenger-app and subscribe to messages."
+      );
+    } catch (error) {
+      showToast("Webhook was not registered", error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
+  async function syncWhatsAppCoexistenceHistory(channelId, button) {
+    if (!channelId || !button) return;
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Starting…";
+    try {
+      await state.api.syncWhatsAppCoexistenceHistory(channelId);
+      await loadAll();
+      setRoute("channels");
+      showToast(
+        "WhatsApp history sync started",
+        `${channel?.name || "WhatsApp"} contact names and chat history will appear in Helixcer as Meta delivers them. You can cancel anytime.`
+      );
+    } catch (error) {
+      showToast("History sync did not start", error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
+  async function cancelWhatsAppCoexistenceSync(channelId, button) {
+    if (!channelId || !button) return;
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Cancelling…";
+    try {
+      const result = await state.api.cancelWhatsAppCoexistenceSync(channelId);
+      await loadAll();
+      setRoute("channels");
+      const imported = Number(result?.coexistenceSync?.imported || 0);
+      showToast(
+        "History sync cancelled",
+        imported
+          ? `${imported} messages already imported stay in Helixcer. Later chunks will be ignored.`
+          : `${channel?.name || "WhatsApp"} will ignore further Meta history chunks.`
+      );
+    } catch (error) {
+      showToast("Could not cancel sync", error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
+  async function syncGoogleReviewsChannel(channelId, button) {
+    if (!channelId || !button) return;
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Syncing…";
+    try {
+      const result = await state.api.syncGoogleReviews(channelId);
+      await loadAll();
+      setRoute("channels");
+      const imported = Number(result?.imported || 0);
+      const updated = Number(result?.updated || 0);
+      showToast(
+        "Google Reviews synced",
+        imported || updated
+          ? `${channel?.name || "Google Reviews"}: ${imported} new, ${updated} updated.`
+          : `${channel?.name || "Google Reviews"} is up to date.`
+      );
+    } catch (error) {
+      showToast("Google Reviews sync failed", error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
+  function setConfirmationBusy(busy, label = state.confirmationLabel || "Working…") {
+    state.confirmationBusy = Boolean(busy);
     const dialog = $("confirmationDialog");
-    if (close && dialog.open) dialog.close();
+    const submit = $("confirmationSubmit");
+    const cancel = dialog?.querySelector('[data-action="cancel-confirmation"]');
+    if (cancel) cancel.disabled = state.confirmationBusy;
+    if (!submit) return;
+    submit.disabled = state.confirmationBusy;
+    submit.classList.toggle("is-busy", state.confirmationBusy);
+    submit.setAttribute("aria-busy", state.confirmationBusy ? "true" : "false");
+    submit.replaceChildren();
+    if (state.confirmationBusy) {
+      const spinner = document.createElement("span");
+      spinner.className = "confirmation-submit-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      submit.append(spinner, document.createTextNode(label || "Working…"));
+    } else {
+      submit.textContent = label || state.confirmationLabel || "Confirm";
+    }
+  }
+
+  function closeConfirmation() {
+    setConfirmationBusy(false, state.confirmationLabel || "Confirm");
+    state.confirmationKeepOpen = false;
+    const dialog = $("confirmationDialog");
+    if (dialog?.open) dialog.close();
+  }
+
+  function finishConfirmation(confirmed, { close = true } = {}) {
+    if (state.confirmationBusy && !confirmed) return;
+    const resolve = state.confirmationResolve;
+    const keepOpen = Boolean(confirmed && state.confirmationKeepOpen);
+    state.confirmationResolve = null;
+    if (!keepOpen) state.confirmationKeepOpen = false;
+    const dialog = $("confirmationDialog");
+    if (close && !keepOpen && dialog.open) dialog.close();
     if (resolve) resolve(Boolean(confirmed));
   }
 
-  function requestConfirmation({ eyebrow = "Confirm deletion", title, message, note = "", confirmLabel = "Delete", danger = true }) {
+  function requestConfirmation({
+    eyebrow = "Confirm deletion",
+    title,
+    message,
+    note = "",
+    confirmLabel = "Delete",
+    danger = true,
+    keepOpenOnConfirm = false,
+  } = {}) {
     if (state.confirmationResolve) finishConfirmation(false);
+    state.confirmationKeepOpen = Boolean(keepOpenOnConfirm);
+    state.confirmationLabel = confirmLabel;
+    setConfirmationBusy(false, confirmLabel);
     $("confirmationEyebrow").textContent = eyebrow;
     $("confirmationTitle").textContent = title;
     $("confirmationMessage").textContent = message;
@@ -13681,6 +19769,8 @@
     noteEl.textContent = note;
     noteEl.hidden = !note;
     noteEl.classList.toggle("is-info", !danger && Boolean(note));
+    const symbol = $("confirmationDialog")?.querySelector(".confirmation-symbol");
+    if (symbol) symbol.classList.toggle("is-info", !danger);
     const submit = $("confirmationSubmit");
     submit.textContent = confirmLabel;
     submit.classList.toggle("danger-button", danger);
@@ -13800,8 +19890,11 @@
     hideConversationStatusToast();
     closeConversationActionMenu();
     closeComposerRouteMenu();
+    closeEmojiPicker();
+    closeComposerMoreMenu();
     saveComposerDraft(conversationId);
     if (state.templateConversationId === conversationId) closeTemplateDialog();
+    if (state.paymentConversationId === conversationId) closePaymentDialog();
     if (state.inboxFocusConversationId) {
       clearDeepLinkedConversationList();
       state.filters = new Set(["open"]);
@@ -14002,6 +20095,132 @@
     }
   }
 
+  async function beginContactMergeFlow() {
+    if (!hasPermission("contacts.edit")) {
+      showToast("Merge unavailable", "You need permission to edit contacts.", true);
+      return;
+    }
+    if (state.bulkActionBusy) return;
+    if (!state.contactSelectMode) {
+      setContactSelectMode(true);
+      showToast("Select contacts to merge", "Tick 2 or more contacts, then click Merge again.");
+      $("contactSelectToggle")?.focus();
+      return;
+    }
+    await bulkMergeContacts();
+  }
+
+  async function bulkMergeContacts() {
+    const ids = [...state.selectedContactIds];
+    if (!hasPermission("contacts.edit") || state.bulkActionBusy) return;
+    if (ids.length < 2) {
+      showToast("Select more contacts", "Choose at least two contacts to merge into one chat.", true);
+      return;
+    }
+    const selected = ids
+      .map((contactId) => state.contacts.find((contact) => contact.contactId === contactId))
+      .filter(Boolean);
+    const primary = selected[0];
+    const confirmed = await requestConfirmation({
+      eyebrow: "Merge contacts",
+      title: `Merge ${ids.length} contacts?`,
+      message: `All selected contacts become one person${primary?.displayName ? ` (“${primary.displayName}”)` : ""}. Their messages move into a single chat, and platform IDs are combined.`,
+      note: "Reply routing stays on each message’s original channel. Duplicate contacts are removed after the chat is merged.",
+      confirmLabel: `Merge ${ids.length} contacts`,
+      danger: false,
+      keepOpenOnConfirm: true,
+    });
+    if (!confirmed) return;
+    state.bulkActionBusy = true;
+    setConfirmationBusy(true, "Merging…");
+    renderContactBulkBar();
+    try {
+      const result = await state.api.mergeContacts({
+        contactIds: ids,
+        primaryContactId: primary?.contactId || ids[0],
+      });
+      const survivorId = String(result.contactId || primary?.contactId || ids[0]);
+      const mergedIds = new Set(asItems(result.mergedContactIds).map(String));
+      const removedConversationIds = new Set(asItems(result.removedConversationIds).map(String));
+      const survivorConversationId = String(result.conversationId || "");
+
+      for (const conversationId of removedConversationIds) {
+        const moving = state.messages.get(conversationId) || [];
+        if (survivorConversationId && moving.length) {
+          const existing = state.messages.get(survivorConversationId) || [];
+          state.messages.set(survivorConversationId, [...existing, ...moving]
+            .sort((left, right) => String(left.timestamp).localeCompare(String(right.timestamp))));
+        }
+        state.messages.delete(conversationId);
+        state.conversationRevisions.delete(conversationId);
+      }
+
+      state.contacts = state.contacts.filter((contact) => !mergedIds.has(contact.contactId));
+      if (result.item) {
+        const normalized = normalizeContact(result.item);
+        const index = state.contacts.findIndex((contact) => contact.contactId === survivorId);
+        if (index >= 0) state.contacts[index] = { ...state.contacts[index], ...normalized };
+        else state.contacts.unshift(normalized);
+      }
+
+      const keptConversations = [];
+      const seenConversationIds = new Set();
+      for (const conversation of state.conversations) {
+        if (removedConversationIds.has(conversation.conversationId)) continue;
+        let next = conversation;
+        if (mergedIds.has(conversation.contactId) || conversation.contactId === survivorId) {
+          next = {
+            ...conversation,
+            contactId: survivorId,
+            conversationId: survivorConversationId || conversation.conversationId,
+            subject: result.item?.displayName || conversation.subject,
+          };
+        }
+        if (seenConversationIds.has(next.conversationId)) continue;
+        seenConversationIds.add(next.conversationId);
+        keptConversations.push(next);
+      }
+      state.conversations = keptConversations;
+      if (survivorConversationId && result.conversation) {
+        const index = state.conversations.findIndex((conversation) => conversation.conversationId === survivorConversationId);
+        const incoming = normalizeConversation({
+          ...(index >= 0 ? state.conversations[index] : {}),
+          ...result.conversation,
+          conversationId: survivorConversationId,
+          contactId: survivorId,
+        });
+        if (index >= 0) state.conversations[index] = incoming;
+        else state.conversations.unshift(incoming);
+      }
+
+      if (mergedIds.has(state.selectedContactId) || state.selectedContactId === survivorId) {
+        closeContactEditor();
+      }
+      if (removedConversationIds.has(state.selectedConversationId)) {
+        if (survivorConversationId) await selectConversation(survivorConversationId, { updateUrl: true });
+        else clearSelectedConversation({ updateUrl: false });
+      } else if (state.selectedConversationId === survivorConversationId) {
+        await refreshMessages(survivorConversationId);
+      }
+
+      state.selectedContactIds = new Set();
+      state.contactSelectMode = false;
+      state.contactListCatalogue = null;
+      renderCounts();
+      renderChannels();
+      renderConversationList();
+      renderContacts();
+      closeConfirmation();
+      showToast("Contacts merged", "Chats and platform IDs are now on one contact.");
+    } catch (error) {
+      setConfirmationBusy(false, state.confirmationLabel || `Merge ${ids.length} contacts`);
+      showToast("Could not merge contacts", error?.message || "Try again.", true);
+    } finally {
+      state.bulkActionBusy = false;
+      renderContactBulkBar();
+    }
+  }
+
   function contactFor(conversation) {
     return state.contacts.find((contact) => contact.contactId === conversation.contactId) || null;
   }
@@ -14029,6 +20248,62 @@
 
   function channelStyle(channel) {
     return channelStyles[channel?.connectorType] || channelStyles.generic;
+  }
+
+  function renderChannelProviderMenu() {
+    const select = $("channelProvider");
+    const menu = $("channelProviderMenu");
+    if (!select || !menu) return;
+    menu.replaceChildren();
+    [...select.options].forEach((option) => {
+      if (!option.value) return;
+      const item = element("button", "channel-provider-option");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.dataset.providerValue = option.value;
+      item.setAttribute("aria-selected", select.value === option.value ? "true" : "false");
+      item.append(providerLogo(option.value, "channel-provider-logo"));
+      item.append(element("span", "", option.textContent));
+      menu.append(item);
+    });
+  }
+
+  function syncChannelProviderPicker() {
+    const select = $("channelProvider");
+    const trigger = $("channelProviderTrigger");
+    const label = $("channelProviderLabel");
+    const logo = $("channelProviderLogo");
+    const menu = $("channelProviderMenu");
+    if (!select || !trigger || !label || !logo || !menu) return;
+    const selected = select.selectedOptions[0];
+    label.textContent = selected?.textContent || "Select a provider";
+    logo.replaceChildren();
+    if (select.value) logo.append(providerLogo(select.value, "channel-provider-logo"));
+    trigger.disabled = select.disabled;
+    trigger.setAttribute("aria-expanded", "false");
+    menu.hidden = true;
+    menu.querySelectorAll("[data-provider-value]").forEach((item) => {
+      item.setAttribute("aria-selected", item.dataset.providerValue === select.value ? "true" : "false");
+    });
+  }
+
+  function closeChannelProviderMenu() {
+    const menu = $("channelProviderMenu");
+    const trigger = $("channelProviderTrigger");
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    trigger?.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleChannelProviderMenu() {
+    const select = $("channelProvider");
+    const menu = $("channelProviderMenu");
+    const trigger = $("channelProviderTrigger");
+    if (!select || !menu || !trigger || select.disabled) return;
+    const opening = menu.hidden;
+    if (!menu.childElementCount) renderChannelProviderMenu();
+    menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", String(opening));
   }
 
   function providerLogo(connectorType, className = "provider-logo") {
@@ -14238,7 +20513,56 @@
     if (!event.repeat) sendCurrentMessage();
   }
 
+  let layoutViewportHeight = 0;
+
+  function syncVisualViewportInsets() {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const height = Math.max(1, Math.round(vv?.height || window.innerHeight || 0));
+    const offsetTop = Math.max(0, Math.round(vv?.offsetTop || 0));
+    const layoutHeight = Math.max(height, Math.round(window.innerHeight || height));
+    if (!layoutViewportHeight) layoutViewportHeight = layoutHeight;
+    const keyboardOpen = usesMobileComposerKeyboard() && height < layoutViewportHeight * 0.88;
+    if (!keyboardOpen) layoutViewportHeight = Math.max(layoutHeight, height);
+    root.style.setProperty("--vv-height", `${height}px`);
+    root.style.setProperty("--vv-offset-top", `${offsetTop}px`);
+    const wasOpen = root.classList.contains("vv-keyboard-open");
+    root.classList.toggle("vv-keyboard-open", keyboardOpen);
+    if (keyboardOpen && window.scrollY) window.scrollTo(0, 0);
+    if (keyboardOpen && !wasOpen) {
+      const thread = $("messageThread");
+      if (thread) thread.scrollTop = thread.scrollHeight;
+    }
+  }
+
+  function scrollViewportFitFieldIntoView(target) {
+    const field = target?.closest?.("input, textarea, select, [role='combobox']");
+    const dialog = field?.closest?.("dialog.viewport-fit-modal");
+    if (!dialog?.open || !field) return;
+    window.requestAnimationFrame(() => {
+      try {
+        field.scrollIntoView({ block: "center", inline: "nearest" });
+      } catch {
+        field.scrollIntoView();
+      }
+    });
+  }
+
   function bindEvents() {
+    syncVisualViewportInsets();
+    window.visualViewport?.addEventListener("resize", syncVisualViewportInsets);
+    window.visualViewport?.addEventListener("scroll", syncVisualViewportInsets);
+    window.addEventListener("resize", syncVisualViewportInsets);
+    document.addEventListener("focusin", (event) => {
+      scrollViewportFitFieldIntoView(event.target);
+      if (event.target?.id !== "messageInput") return;
+      window.setTimeout(syncVisualViewportInsets, 50);
+      window.setTimeout(syncVisualViewportInsets, 300);
+    });
+    document.addEventListener("focusout", (event) => {
+      if (event.target?.id !== "messageInput") return;
+      window.setTimeout(syncVisualViewportInsets, 80);
+    });
     document.addEventListener("click", (event) => {
       if (state.contactRouteMenu &&
           !state.contactRouteMenu.menu.contains(event.target) &&
@@ -14253,6 +20577,13 @@
       if (!event.target.closest(".conversation-filter-desktop")) closeConversationFilterMenu();
       if (!event.target.closest(".conversation-menu-wrap")) closeConversationActionMenu();
       if (!event.target.closest(".composer-route-wrap")) closeComposerRouteMenu();
+      if (!event.target.closest(".composer-emoji-wrap")) closeEmojiPicker();
+      if (!event.target.closest(".composer-more-wrap")) closeComposerMoreMenu();
+      if (!event.target.closest(".channel-provider-picker")) closeChannelProviderMenu();
+      if (!event.target.closest(".notification-bell-wrap") && !event.target.closest("[data-action='toggle-notifications']")) {
+        closeNotificationPanel();
+      }
+      if (!event.target.closest(".user-menu-wrap")) toggleUserMenu(false);
       const routeButton = event.target.closest("[data-route]");
       if (routeButton) { setRoute(routeButton.dataset.route); return; }
       const actionButton = event.target.closest("[data-action]");
@@ -14271,6 +20602,24 @@
         }
         if (actionButton.dataset.action === "toggle-channel-data-nav") {
           toggleSidebarNavigation("channelDataNavToggle", "channelDataNavChildren");
+          return;
+        }
+        if (actionButton.dataset.action === "insert-payment-variable") {
+          const field = $("whatsappPaymentMessageTemplate");
+          if (!field) return;
+          const token = String(actionButton.dataset.variableToken || "");
+          const start = field.selectionStart ?? field.value.length;
+          const end = field.selectionEnd ?? field.value.length;
+          field.setRangeText(token, start, end, "end");
+          field.focus();
+          return;
+        }
+        if (actionButton.dataset.action === "remove-payment-product") {
+          const settings = activeWhatsAppPaymentSettings();
+          settings.products = settings.products.filter((item) => item.id !== actionButton.dataset.productId);
+          settings.defaultProductId = settings.products[0]?.id || "";
+          state.paymentChannelSettings = settings;
+          renderWhatsAppPaymentProductList();
           return;
         }
         if (actionButton.dataset.action === "toggle-template-filter") {
@@ -14320,6 +20669,18 @@
           resetCampaignCreateForm();
           showCampaignMode("history");
           loadCampaigns().catch(() => {});
+          return;
+        }
+        if (actionButton.dataset.action === "campaign-schedule") {
+          event.preventDefault();
+          scheduleCampaign().catch((error) => {
+            showToast("Schedule failed", error?.message || "Unable to open the schedule picker.", true);
+          });
+          return;
+        }
+        if (actionButton.dataset.action === "close-campaign-schedule") {
+          const dialog = $("campaignScheduleDialog");
+          if (dialog?.open) dialog.close();
           return;
         }
         if (actionButton.dataset.action === "campaign-show-create") {
@@ -14433,12 +20794,125 @@
           loadWhatsAppTemplateLibrary({ refresh: true });
           return;
         }
+        if (actionButton.dataset.action === "open-create-whatsapp-template") {
+          try {
+            openCreateWhatsAppTemplateDialog();
+            if (!state.whatsappTemplatesLoaded) loadWhatsAppTemplateLibrary().catch(() => {});
+          } catch (error) {
+            console.error("open-create-whatsapp-template failed", error);
+            showToast("Could not open create template", error?.message || "Reload the page and try again.", true);
+          }
+          return;
+        }
+        if (actionButton.dataset.action === "open-map-whatsapp-templates") {
+          openMapWhatsAppTemplatesDialog().catch((error) => {
+            console.error("open-map-whatsapp-templates failed", error);
+            showToast("Could not open Map Templates", error?.message || "Reload the page and try again.", true);
+          });
+          return;
+        }
+        if (actionButton.dataset.action === "close-map-whatsapp-templates") {
+          closeMapWhatsAppTemplatesDialog();
+          return;
+        }
+        if (actionButton.dataset.action === "copy-whatsapp-template-name") {
+          copyWhatsAppTemplateName(actionButton.dataset.templateName);
+          return;
+        }
+        if (actionButton.dataset.action === "edit-whatsapp-template") {
+          const template = findWhatsAppTemplateFromAction(actionButton);
+          if (!template) {
+            showToast("Template not found", "Refresh Templates and try again.", true);
+            return;
+          }
+          try {
+            openEditWhatsAppTemplateDialog(template);
+          } catch (error) {
+            console.error("edit-whatsapp-template failed", error);
+            showToast("Could not open edit template", error?.message || "Reload the page and try again.", true);
+          }
+          return;
+        }
+        if (actionButton.dataset.action === "delete-whatsapp-template") {
+          deleteWhatsAppTemplateFromEditor();
+          return;
+        }
+        if (actionButton.dataset.action === "close-create-whatsapp-template") {
+          closeCreateWhatsAppTemplateDialog();
+          return;
+        }
+        if (actionButton.dataset.action === "add-create-template-button") {
+          addCreateTemplateButtonRow();
+          return;
+        }
+        if (actionButton.dataset.action === "add-create-template-body-variable") {
+          insertCreateTemplateBodyVariable();
+          return;
+        }
+        if (actionButton.dataset.action === "add-create-template-header-variable") {
+          insertCreateTemplateHeaderVariable();
+          return;
+        }
+        if (actionButton.dataset.action === "add-create-template-url-variable") {
+          insertCreateTemplateUrlVariable(actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "format-create-template-body") {
+          applyCreateTemplateBodyFormat(actionButton.dataset.format);
+          return;
+        }
+        if (actionButton.dataset.action === "remove-create-template-button") {
+          actionButton.closest(".create-template-button-row")?.remove();
+          renderCreateTemplatePreview();
+          return;
+        }
         if (actionButton.dataset.deleteApiKey) {
           deleteDeveloperApiKey(actionButton.dataset.deleteApiKey, actionButton);
           return;
         }
         if (actionButton.dataset.action === "verify-channel") {
           verifyChannelConnection(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "register-whatsapp-webhook") {
+          registerWhatsAppWebhook(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "register-instagram-webhook") {
+          registerInstagramWebhook(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "register-messenger-webhook") {
+          registerMessengerWebhook(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "sync-whatsapp-coexistence-history") {
+          syncWhatsAppCoexistenceHistory(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "cancel-whatsapp-coexistence-sync") {
+          cancelWhatsAppCoexistenceSync(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "sync-google-reviews") {
+          syncGoogleReviewsChannel(actionButton.dataset.channelId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "provider-setup-manual") {
+          setProviderSetupMode("manual");
+          return;
+        }
+        if (actionButton.dataset.action === "provider-setup-login") {
+          if (actionButton.dataset.provider === "whatsapp_cloud") {
+            setProviderSetupMode("facebook");
+            startWhatsAppEmbeddedSignup();
+          } else if (actionButton.dataset.provider === "instagram") {
+            setProviderSetupMode("login");
+            startInstagramLogin();
+          } else if (actionButton.dataset.provider === "facebook_messenger") {
+            setProviderSetupMode("facebook");
+            startMessengerLogin();
+          }
           return;
         }
         if (actionButton.dataset.action === "connect-google-reviews") {
@@ -14454,6 +20928,14 @@
         }
         if (actionButton.dataset.action === "edit-channel") {
           openChannelDialog(actionButton.dataset.channelId);
+          return;
+        }
+        if (actionButton.dataset.action === "edit-whatsapp-profile") {
+          openWhatsAppProfileDialog(actionButton.dataset.channelId);
+          return;
+        }
+        if (actionButton.dataset.action === "close-whatsapp-profile") {
+          $("whatsappProfileDialog")?.close();
           return;
         }
         if (actionButton.dataset.action === "toggle-channel") {
@@ -14473,7 +20955,8 @@
           return;
         }
         if (actionButton.dataset.action === "copy-channel-id") {
-          copyDeveloperApiValue(actionButton.dataset.copyValue, "Channel ID copied");
+          const copyToast = String(actionButton.dataset.copyToast || "").trim() || "Channel ID copied";
+          copyDeveloperApiValue(actionButton.dataset.copyValue, copyToast);
           return;
         }
         if (actionButton.dataset.action === "copy-webhook-token") {
@@ -14504,6 +20987,12 @@
           openContactIdentityDefault(actionButton.dataset.contactId, actionButton.dataset.identityId);
           return;
         }
+        if (actionButton.dataset.action === "open-contact-chat") {
+          openContactChat(actionButton.dataset.contactId).catch((error) => {
+            showToast("Conversation could not be opened", error?.message || "Try again.", true);
+          });
+          return;
+        }
         if (actionButton.dataset.action === "choose-contact-identity-route") {
           chooseContactIdentityRoute(actionButton.dataset.contactId, actionButton.dataset.identityId, actionButton);
           return;
@@ -14524,10 +21013,13 @@
         const actions = {
           "toggle-composer-route-menu": toggleComposerRouteMenu,
           "toggle-user-menu": () => toggleUserMenu(),
+          "toggle-notifications": () => toggleNotificationPanel(),
+          "mark-all-notifications-read": () => { markAllPlatformNotificationsRead().catch(() => {}); },
+          "open-platform-notification": () => {
+            openPlatformNotification(actionButton.dataset.notificationId, actionButton.dataset.linkUrl).catch(() => {});
+          },
           "open-profile": openProfileDialog,
           "close-profile": () => $("profileDialog").close(),
-          "open-password": openPasswordDialog,
-          "close-password": () => $("passwordDialog").close(),
           "show-forgot-password": () => {
             setAuthPanel("forgot");
             setAuthAlert("");
@@ -14550,8 +21042,16 @@
           "bulk-delete-conversations": () => { bulkDeleteConversations().catch(() => {}); },
           "toggle-contact-select": () => setContactSelectMode(!state.contactSelectMode),
           "bulk-delete-contacts": () => { bulkDeleteContacts().catch(() => {}); },
+          "bulk-merge-contacts": () => { bulkMergeContacts().catch(() => {}); },
+          "merge-contacts": () => { beginContactMergeFlow().catch(() => {}); },
           "open-channel": () => openChannelDialog(),
           "close-channel-dialog": () => $("channelDialog").close(),
+          "edit-whatsapp-profile": () => {
+            openWhatsAppProfileDialog(actionButton.dataset.channelId).catch((error) => {
+              showToast("WhatsApp profile could not be opened", error?.message || "Try again.", true);
+            });
+          },
+          "close-whatsapp-profile": () => $("whatsappProfileDialog")?.close(),
           "delete-channel": deleteEditingChannel,
           "close-webhook-token": () => $("webhookTokenDialog").close(),
           "generate-webhook-token": () => {
@@ -14575,14 +21075,21 @@
           "close-attachment-preview": closeAttachmentPreview,
           "open-template": openTemplateDialog,
           "close-template": closeTemplateDialog,
+          "open-payment": openPaymentDialog,
+          "close-payment": closePaymentDialog,
+          "review-payment-request": () => openPaymentRequestReview(
+            actionButton.dataset.messageId,
+            actionButton.dataset.paymentIntent
+          ),
+          "close-payment-request-view": () => $("paymentRequestViewDialog")?.close(),
+          "reload-payment-configs": () => state.paymentConversationId
+            && loadConversationPaymentConfigurations(state.paymentConversationId),
+          "open-note": openNoteDialog,
+          "close-note": closeNoteDialog,
           "reload-templates": () => state.templateConversationId && loadConversationTemplates(state.templateConversationId, { refresh: true }),
-          "insert-greeting": () => {
-            const input = $("messageInput");
-            const name = selectedConversation()?.subject?.split(" ")[0] || "there";
-            input.value = `Hi ${name}, `;
-            resizeComposer();
-            input.focus();
-          },
+          "toggle-emoji-picker": () => toggleEmojiPicker(),
+          "toggle-composer-more": () => toggleComposerMoreMenu(),
+          "insert-emoji": () => insertComposerEmoji(actionButton.dataset.emoji),
           "open-invite": openInviteDialog,
           "close-invite": () => $("inviteDialog").close(),
           "open-create-role": () => { $("createRoleForm").reset(); $("createRoleDialog").showModal(); },
@@ -14590,13 +21097,37 @@
           "save-role": () => { saveSelectedRole().catch(() => {}); },
           "delete-role": () => { deleteSelectedRole().catch(() => {}); },
           "invite-select-all-channels": toggleInviteSelectAllChannels,
+          "automation-select-all-channels": () => toggleAutomationSelectAllChannels(actionButton.dataset.automationChannels || "greeting"),
           "copy-invite-link": copyInviteLink,
           "open-api-key": openApiKeyDialog,
           "close-api-key": closeApiKeyDialog,
+          "open-create-whatsapp-template": () => {
+            try {
+              openCreateWhatsAppTemplateDialog();
+              if (!state.whatsappTemplatesLoaded) loadWhatsAppTemplateLibrary().catch(() => {});
+            } catch (error) {
+              console.error("open-create-whatsapp-template failed", error);
+              showToast("Could not open create template", error?.message || "Reload the page and try again.", true);
+            }
+          },
+          "close-create-whatsapp-template": closeCreateWhatsAppTemplateDialog,
+          "add-create-template-button": () => addCreateTemplateButtonRow(),
+          "add-create-template-body-variable": () => insertCreateTemplateBodyVariable(),
+          "add-create-template-header-variable": () => insertCreateTemplateHeaderVariable(),
+          "add-create-template-url-variable": () => insertCreateTemplateUrlVariable(actionButton),
+          "format-create-template-body": () => applyCreateTemplateBodyFormat(actionButton.dataset.format),
+          "remove-create-template-button": () => {
+            const row = actionButton.closest(".create-template-button-row");
+            row?.remove();
+            renderCreateTemplatePreview();
+          },
           "copy-api-base": () => copyDeveloperApiValue($("developerApiBase").textContent, "API base URL copied"),
           "copy-api-key": () => copyDeveloperApiValue($("apiKeyOutput").value, "API key copied"),
           "copy-workspace-id": () => copyDeveloperApiValue($("workspaceId").value, "Workspace ID copied"),
-          "cancel-confirmation": () => finishConfirmation(false),
+          "cancel-confirmation": () => {
+            if (state.confirmationBusy) return;
+            finishConfirmation(false);
+          },
         };
         actions[actionButton.dataset.action]?.();
       }
@@ -14653,8 +21184,14 @@
       toggleInboxSelectAll();
     });
     $("contactSelectAll")?.addEventListener("click", (event) => {
+      // Keep this a controlled checkbox: ignore the native toggle and drive
+      // checked state from selection so the mark does not lag or flicker.
       event.preventDefault();
       toggleContactSelectAll();
+    });
+    $("contactSelectAll")?.addEventListener("change", (event) => {
+      event.preventDefault();
+      syncContactSelectAllCheckbox();
     });
     $("conversationList").addEventListener("scroll", () => {
       // Resume auto-load after a tab-focus pause once the user scrolls again.
@@ -14676,9 +21213,19 @@
     });
     messageThread.addEventListener("pointerdown", (event) => {
       const row = event.target.closest(".message-row[data-replyable='true']");
-      if (!row || event.button > 0 || event.target.closest("button,a,input,video,audio")) return;
-      replySwipe = { row, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, offset: 0, horizontal: false };
-      row.setPointerCapture?.(event.pointerId);
+      // Ignore interactive controls so mobile taps (payment CTAs, links, inputs) stay clickable.
+      if (!row || event.button > 0 || event.target.closest("button,a,input,textarea,select,video,audio,label,.message-payment-actions,.message-template-actions")) return;
+      replySwipe = {
+        row,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        offset: 0,
+        horizontal: false,
+        captured: false,
+      };
+      // Delay setPointerCapture until a horizontal swipe is confirmed; capturing on
+      // pointerdown swallows taps on mobile webviews even near child buttons.
     });
     messageThread.addEventListener("pointermove", (event) => {
       if (!replySwipe || replySwipe.pointerId !== event.pointerId) return;
@@ -14689,24 +21236,34 @@
         replySwipe = null;
         return;
       }
-      replySwipe.horizontal = true;
+      if (!replySwipe.horizontal) {
+        replySwipe.horizontal = true;
+        if (!replySwipe.captured) {
+          replySwipe.row.setPointerCapture?.(event.pointerId);
+          replySwipe.captured = true;
+        }
+      }
       replySwipe.offset = Math.max(0, Math.min(72, dx));
       replySwipe.row.style.setProperty("--reply-swipe", `${replySwipe.offset}px`);
       replySwipe.row.classList.toggle("is-swipe-ready", replySwipe.offset >= 52);
     });
     const finishReplySwipe = (event) => {
       if (!replySwipe || (event.pointerId !== undefined && replySwipe.pointerId !== event.pointerId)) return;
-      const { row, offset } = replySwipe;
+      const { row, offset, horizontal, captured, pointerId } = replySwipe;
+      if (captured) {
+        try { row.releasePointerCapture?.(pointerId); } catch { /* already released */ }
+      }
       row.style.removeProperty("--reply-swipe");
       row.classList.remove("is-swipe-ready");
       replySwipe = null;
-      if (offset >= 52) startReplyToMessage(row.dataset.messageId);
+      if (horizontal && offset >= 52) startReplyToMessage(row.dataset.messageId);
     };
     messageThread.addEventListener("pointerup", finishReplySwipe);
     messageThread.addEventListener("pointercancel", finishReplySwipe);
 
     $("contactTableBody").addEventListener("click", (event) => {
-      const row = event.target.closest("[data-contact-id]");
+      if (event.target.closest("[data-action]")) return;
+      const row = event.target.closest("tr[data-contact-id]");
       if (!row) return;
       if (state.contactSelectMode) {
         toggleContactSelection(row.dataset.contactId);
@@ -14716,7 +21273,8 @@
     });
     $("contactTableBody").addEventListener("keydown", (event) => {
       if (!['Enter', ' '].includes(event.key)) return;
-      const row = event.target.closest("[data-contact-id]");
+      if (event.target.closest("[data-action]")) return;
+      const row = event.target.closest("tr[data-contact-id]");
       if (!row) return;
       event.preventDefault();
       if (state.contactSelectMode) {
@@ -14801,8 +21359,10 @@
     });
     $("refreshButton").addEventListener("click", () => state.route === "whatsapp-templates"
       ? loadWhatsAppTemplateLibrary({ refresh: true })
+      : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage()
       : state.route === "import-chat" ? renderImportChatPage()
-      : state.route === "workspace" ? loadWorkspaceProfile({ force: true }) : loadAll());
+      : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
+      : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
     $("mobileMenu").addEventListener("click", openMobileMenu);
     $("mobileScrim").addEventListener("click", closeMobileMenu);
     $("mobileBack").addEventListener("click", () => clearSelectedConversation());
@@ -14816,6 +21376,10 @@
     $("workspaceProfileForm").addEventListener("submit", (event) => {
       event.preventDefault();
       saveWorkspaceProfile(event.currentTarget);
+    });
+    $("automationForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveAutomationSettings(event.currentTarget);
     });
     $("profileForm").addEventListener("submit", (event) => {
       event.preventDefault();
@@ -14855,8 +21419,30 @@
       event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
       event.target.setCustomValidity("");
     });
+    $("whatsappPaymentsForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveWhatsAppPaymentSettings();
+    });
+    $("whatsappPaymentChannelSelect")?.addEventListener("change", (event) => {
+      loadWhatsAppPaymentSettings(event.target.value, { force: true }).catch((error) => {
+        setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+      });
+    });
+    $("whatsappPaymentAddProduct")?.addEventListener("click", addWhatsAppPaymentProduct);
+    $("whatsappPaymentReset")?.addEventListener("click", () => {
+      loadWhatsAppPaymentSettings($("whatsappPaymentChannelSelect")?.value || "", { force: true }).catch((error) => {
+        setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
+      });
+    });
     $("importChatForm").addEventListener("submit", runImportChat);
     $("campaignCreateForm")?.addEventListener("submit", submitCampaign);
+    $("campaignSchedule")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      scheduleCampaign().catch((error) => {
+        showToast("Schedule failed", error?.message || "Unable to open the schedule picker.", true);
+      });
+    });
     $("campaignChannelTrigger")?.addEventListener("click", (event) => {
       event.preventDefault();
       document.querySelectorAll("[data-campaign-filter], [data-campaign-history-filter]").forEach((host) => {
@@ -15093,6 +21679,7 @@
       if (!conversation) return;
       const previous = conversation.status;
       const next = event.target.value;
+      syncChatHeaderPills();
       if (conversationStatusLeaveTimer) {
         clearTimeout(conversationStatusLeaveTimer);
         conversationStatusLeaveTimer = 0;
@@ -15142,6 +21729,7 @@
     });
 
     $("conversationAssignee").addEventListener("change", async (event) => {
+      syncChatHeaderPills();
       const conversation = selectedConversation();
       if (!conversation) return;
       const previous = conversation.assignedTo;
@@ -15161,16 +21749,37 @@
 
     $("channelForm").addEventListener("submit", (event) => { event.preventDefault(); saveChannel(event.currentTarget); });
     $("webhookTokenForm").addEventListener("submit", (event) => { event.preventDefault(); saveWebhookVerifyToken(event.currentTarget); });
+    $("whatsappProfileForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveWhatsAppProfile(event.currentTarget);
+    });
+    $("whatsappProfilePictureInput")?.addEventListener("change", () => {
+      const file = $("whatsappProfilePictureInput")?.files?.[0];
+      if (!file) return;
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        setWhatsAppProfilePicturePreview(URL.createObjectURL(file));
+      }
+    });
     $("googleReviewsLocationForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       confirmGoogleReviewsLocation(event.currentTarget);
     });
+    renderChannelProviderMenu();
+    syncChannelProviderPicker();
+    $("channelProviderTrigger")?.addEventListener("click", () => toggleChannelProviderMenu());
+    $("channelProviderMenu")?.addEventListener("click", (event) => {
+      const option = event.target.closest("[data-provider-value]");
+      const select = $("channelProvider");
+      if (!option || !select || select.disabled) return;
+      select.value = option.dataset.providerValue;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     $("channelProvider").addEventListener("change", (event) => {
-      const nameInput = $("channelNameInput");
-      if (!nameInput.value.trim() || /^(WhatsApp|Telegram|Instagram|Messenger|Google Reviews) connection$/.test(nameInput.value.trim())) {
-        nameInput.value = `${providerProfiles[event.target.value]?.label || "Channel"} connection`;
-      }
-      syncChannelForm(event.target.value, false, {});
+      syncChannelProviderPicker();
+      state.providerSetupMode = "";
+      const channelId = $("channelIdInput")?.value || "";
+      const channel = state.channels.find((item) => item.channelId === channelId) || null;
+      syncChannelForm(event.target.value, Boolean(channelId), channel?.setup || {}, channel?.config || {});
     });
     $("contactForm").addEventListener("submit", (event) => { event.preventDefault(); createContact(event.currentTarget); });
     $("contactEditForm").addEventListener("submit", (event) => { event.preventDefault(); saveContactEdits(event.currentTarget); });
@@ -15255,6 +21864,211 @@
     renderTagInput(tagInputRoot("edit"), []);
     renderTagInput(tagInputRoot("create"), []);
     $("templateForm").addEventListener("submit", (event) => { event.preventDefault(); sendCurrentTemplate(event.currentTarget); });
+    $("paymentForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendCurrentPaymentRequest(event.currentTarget);
+    });
+    $("paymentConfigSelect")?.addEventListener("change", syncPaymentSubmitState);
+    $("paymentCurrency")?.addEventListener("change", () => syncPaymentFormDerivedFields({ forceBody: true }));
+    const paymentItemName = $("paymentItemName");
+    const paymentProductOptions = $("paymentProductOptions");
+    const paymentProductToggle = $("paymentProductToggle");
+    const paymentProductClear = $("paymentProductClear");
+    const paymentProductCombobox = $("paymentProductCombobox");
+    const paymentOrderId = $("paymentOrderId");
+    paymentOrderId?.addEventListener("focus", () => selectPaymentFieldText(paymentOrderId));
+    paymentOrderId?.addEventListener("click", () => selectPaymentFieldText(paymentOrderId));
+    const openPaymentProductMenu = ({ query } = {}) => {
+      const nextQuery = query == null
+        ? (paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value)
+        : query;
+      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), { query: nextQuery, open: true });
+    };
+    // Select text for quick edit, but do not auto-open the menu on focus/click.
+    // Open only via the chevron, typing, or ArrowDown so outside taps can dismiss it cleanly.
+    paymentItemName?.addEventListener("focus", () => {
+      selectPaymentFieldText(paymentItemName);
+      syncPaymentProductClearVisibility();
+    });
+    paymentItemName?.addEventListener("click", () => {
+      selectPaymentFieldText(paymentItemName);
+      syncPaymentProductClearVisibility();
+    });
+    const dismissPaymentProductMenuIfOutside = (event) => {
+      if (!$("paymentDialog")?.open) return;
+      if (event.target.closest("#paymentProductCombobox")) return;
+      closePaymentProductMenu();
+    };
+    // Capture on both the dialog and document so taps on non-input form areas always dismiss.
+    $("paymentDialog")?.addEventListener("pointerdown", dismissPaymentProductMenuIfOutside, true);
+    document.addEventListener("pointerdown", dismissPaymentProductMenuIfOutside, true);
+    $("paymentForm")?.addEventListener("focusin", (event) => {
+      if (event.target.closest("#paymentProductCombobox")) return;
+      closePaymentProductMenu();
+    });
+    paymentItemName?.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget;
+      if (next && paymentProductCombobox?.contains(next)) return;
+      queueMicrotask(() => {
+        if (paymentProductCombobox?.contains(document.activeElement)) return;
+        if (document.activeElement === paymentItemName) return;
+        closePaymentProductMenu();
+        syncPaymentProductClearVisibility();
+      });
+    });
+    paymentItemName?.addEventListener("input", () => {
+      invalidatePaymentProductSelection(paymentItemName);
+      const matched = paymentProductByLabel(paymentItemName.value);
+      if (matched) {
+        paymentItemName.dataset.selectedLabel = matched.label;
+        paymentItemName.dataset.selectedProductId = matched.id;
+        applyPaymentProductFields(matched, { forceBody: true });
+      }
+      populatePaymentProductOptions(selectedComposerRoute(selectedConversation()), {
+        query: paymentItemName.value === paymentItemName.dataset.selectedLabel ? "" : paymentItemName.value,
+        open: true,
+      });
+      syncPaymentProductClearVisibility();
+      syncPaymentFormDerivedFields();
+    });
+    paymentItemName?.addEventListener("keydown", (event) => {
+      const menu = paymentProductOptions;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        openPaymentProductMenu();
+        menu?.querySelector(".searchable-combobox-option")?.focus();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closePaymentProductMenu();
+      }
+    });
+    paymentProductClear?.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    paymentProductClear?.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!paymentItemName) return;
+      paymentItemName.value = "";
+      invalidatePaymentProductSelection(paymentItemName);
+      closePaymentProductMenu();
+      syncPaymentProductClearVisibility();
+      syncPaymentFormDerivedFields({ forceBody: true });
+      paymentItemName.focus();
+    });
+    paymentProductToggle?.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const shouldOpen = Boolean(paymentProductOptions?.hidden);
+      if (shouldOpen) {
+        openPaymentProductMenu({ query: "" });
+        paymentItemName?.focus();
+        selectPaymentFieldText(paymentItemName);
+      } else {
+        closePaymentProductMenu();
+      }
+    });
+    paymentProductOptions?.addEventListener("click", (event) => {
+      const option = event.target.closest(".searchable-combobox-option");
+      if (!option) return;
+      choosePaymentProduct(option.dataset.value, option.dataset.label || option.textContent);
+    });
+    paymentProductOptions?.addEventListener("keydown", (event) => {
+      if (event.target.matches(".searchable-combobox-option")) {
+        searchableComboboxOptionKeydown(event, paymentItemName, paymentProductOptions);
+      }
+    });
+    for (const id of ["paymentAmount", "paymentQuantity", "paymentTax", "paymentCurrency"]) {
+      $(id)?.addEventListener("input", () => syncPaymentFormDerivedFields());
+    }
+    for (const id of ["paymentQuantity", "paymentAmount", "paymentTax"]) {
+      const field = $(id);
+      field?.addEventListener("focus", () => selectPaymentFieldText(field));
+      field?.addEventListener("click", () => selectPaymentFieldText(field));
+    }
+    $("paymentBodyText")?.addEventListener("input", () => {
+      const body = $("paymentBodyText");
+      if (body && body.value !== state.paymentAutoBodyText) {
+        // Keep custom edits; auto-prefill resumes only after clearing the field.
+      }
+      syncPaymentSubmitState();
+    });
+    $("noteForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveConversationNote(event.currentTarget).catch(() => {});
+    });
+    $("createWhatsAppTemplateForm")?.addEventListener("submit", submitCreateWhatsAppTemplate);
+    $("mapWhatsAppTemplatesForm")?.addEventListener("submit", submitMapWhatsAppTemplates);
+    $("mapTemplateCombobox")?.addEventListener("mousedown", (event) => {
+      if (event.target.closest(".searchable-combobox-menu")) return;
+      const menu = $("mapTemplateOptions");
+      const alreadyOpen = menu && !menu.hidden;
+      const onToggle = Boolean(event.target.closest(".searchable-combobox-toggle"));
+      if (onToggle) {
+        event.preventDefault();
+        openMapTemplateMenu({ toggle: true });
+        return;
+      }
+      if (!alreadyOpen) openMapTemplateMenu();
+    });
+    $("mapTemplateSearch")?.addEventListener("click", () => {
+      openMapTemplateMenu();
+    });
+    $("mapTemplateSearch")?.addEventListener("input", (event) => {
+      // Typing clears the "selected label" shortcut so filtering is strict.
+      if (event.target.dataset.selectedLabel && event.target.value !== event.target.dataset.selectedLabel) {
+        delete event.target.dataset.selectedLabel;
+      }
+      filterMapTemplateOptions(event.target.value);
+      setSearchableComboboxOpen(event.target, $("mapTemplateOptions"), true);
+    });
+    $("mapTemplateSearch")?.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" && $("mapTemplateOptions")?.hidden) {
+        event.preventDefault();
+        openMapTemplateMenu();
+        return;
+      }
+      searchableComboboxInputKeydown(event, event.currentTarget, $("mapTemplateOptions"));
+    });
+    $("mapTemplateOptions")?.addEventListener("keydown", (event) => {
+      if (!event.target.classList.contains("searchable-combobox-option")) return;
+      searchableComboboxOptionKeydown(event, $("mapTemplateSearch"), $("mapTemplateOptions"));
+    });
+    $("mapWhatsAppTemplatesDialog")?.addEventListener("click", (event) => {
+      if (event.target === event.currentTarget) closeMapWhatsAppTemplatesDialog();
+    });
+    document.addEventListener("mousedown", (event) => {
+      if (event.target.closest("[data-keep-template-selection]")) event.preventDefault();
+    });
+    document.addEventListener("click", (event) => {
+      const search = $("mapTemplateSearch");
+      const menu = $("mapTemplateOptions");
+      if (!search || !menu || menu.hidden) return;
+      if (event.target.closest("#mapTemplateCombobox")) return;
+      setSearchableComboboxOpen(search, menu, false);
+    });
+    ["createTemplateHeaderFormat", "createTemplateHeaderText", "createTemplateHeaderMedia", "createTemplateBodyText", "createTemplateFooterText", "createTemplateParameterFormat"]
+      .forEach((id) => {
+        const node = $(id);
+        if (!node) return;
+        node.addEventListener("input", () => {
+          if (id === "createTemplateHeaderFormat") syncCreateTemplateHeaderFields();
+          else if (id === "createTemplateHeaderText") renderCreateTemplateHeaderExamples();
+          else if (id === "createTemplateBodyText") renderCreateTemplateBodyExamples();
+          else if (id === "createTemplateParameterFormat") {
+            syncCreateTemplateBodyHint();
+            renderCreateTemplatePreview();
+          } else renderCreateTemplatePreview();
+        });
+        node.addEventListener("change", () => {
+          if (id === "createTemplateHeaderFormat") syncCreateTemplateHeaderFields();
+          else if (id === "createTemplateParameterFormat") {
+            syncCreateTemplateBodyHint();
+            renderCreateTemplatePreview();
+          } else renderCreateTemplatePreview();
+        });
+      });
     $("templateDialog").addEventListener("close", () => {
       revokeTemplatePreviewUrl();
       state.templateConversationId = null;
@@ -15270,14 +22084,32 @@
       createRoleFromForm(event.currentTarget).catch(() => {});
     });
     $("apiKeyForm").addEventListener("submit", (event) => { event.preventDefault(); createDeveloperApiKey(event.currentTarget); });
-    $("confirmationForm").addEventListener("submit", (event) => { event.preventDefault(); finishConfirmation(true); });
-    $("confirmationDialog").addEventListener("cancel", (event) => { event.preventDefault(); finishConfirmation(false); });
+    $("confirmationForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (state.confirmationBusy) return;
+      finishConfirmation(true);
+    });
+    $("confirmationDialog").addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (state.confirmationBusy) return;
+      finishConfirmation(false);
+    });
     $("confirmationDialog").addEventListener("close", () => {
+      if (state.confirmationBusy) {
+        state.confirmationBusy = false;
+        state.confirmationKeepOpen = false;
+      }
       if (state.confirmationResolve) finishConfirmation(false, { close: false });
     });
     $("inviteRole").addEventListener("change", updateInviteRoleHelp);
     $("inviteChannelOptions")?.addEventListener("change", (event) => {
       if (event.target?.matches?.('input[type="checkbox"]')) updateInviteSelectAllLabel();
+    });
+    $("automationGreetingChannelOptions")?.addEventListener("change", (event) => {
+      if (event.target?.matches?.('input[type="checkbox"]')) updateAutomationSelectAllLabel("greeting");
+    });
+    $("automationOooChannelOptions")?.addEventListener("change", (event) => {
+      if (event.target?.matches?.('input[type="checkbox"]')) updateAutomationSelectAllLabel("ooo");
     });
     $("roleListSearch")?.addEventListener("input", renderRolesPage);
     $("rolePermissionSearch")?.addEventListener("input", applyRolePermissionSearch);
@@ -15359,6 +22191,9 @@
         closeContactRouteMenu({ restoreFocus: true });
         closeContactPlatformMenu({ restoreFocus: true });
         closeConversationActionMenu({ restoreFocus: true });
+        closeComposerRouteMenu({ restoreFocus: true });
+        closeEmojiPicker({ restoreFocus: true });
+        closeComposerMoreMenu({ restoreFocus: true });
         closeTemplateFilterMenus("", { restoreFocus: true });
         closeConversationFilterMenu({ restoreFocus: true });
         closeMobileMenu();
