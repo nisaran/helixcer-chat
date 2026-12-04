@@ -6660,6 +6660,16 @@
     return [hours, minutes, remainder].map((value) => String(value).padStart(2, "0")).join(":");
   }
 
+  function replyWindowUrgency(expiresAt, now = Date.now()) {
+    const expiryTime = new Date(expiresAt).getTime();
+    if (!Number.isFinite(expiryTime)) return "";
+    const remainingMs = expiryTime - Number(now);
+    if (!(remainingMs > 0)) return "red";
+    if (remainingMs <= 5 * 60 * 60 * 1000) return "red";
+    if (remainingMs <= 12 * 60 * 60 * 1000) return "orange";
+    return "";
+  }
+
   function selectedRouteReplyWindow(conversation = selectedConversation()) {
     if (!conversation) return null;
     const route = selectedComposerRoute(conversation);
@@ -6715,6 +6725,7 @@
     host.hidden = true;
     textHost.textContent = "";
     host.removeAttribute("data-expired");
+    host.removeAttribute("data-urgency");
     host.title = "";
     host.setAttribute("aria-label", "Reply window remaining");
   }
@@ -6743,13 +6754,15 @@
         stopWhatsAppReplyCountdown({ hide: true });
         return;
       }
-      const remaining = replyWindowCountdownText(
-        windowState.expiresAt ? new Date(windowState.expiresAt).toISOString() : ""
-      );
+      const expiresAt = windowState.expiresAt ? new Date(windowState.expiresAt).toISOString() : "";
+      const remaining = replyWindowCountdownText(expiresAt);
       const expired = !windowState.expiresAt || Number(windowState.expiresAt) <= Date.now();
+      const urgency = expired ? "red" : replyWindowUrgency(expiresAt);
       host.hidden = false;
       textHost.textContent = remaining || "00:00:00";
       host.dataset.expired = String(expired);
+      if (urgency) host.dataset.urgency = urgency;
+      else host.removeAttribute("data-urgency");
       host.title = expired
         ? `${providerLabel} reply window expired`
         : `${providerLabel} reply window: ${textHost.textContent} remaining`;

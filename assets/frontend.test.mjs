@@ -1258,11 +1258,28 @@ test("the chat header shows a live reply-window countdown for WhatsApp, Facebook
 
   const formatterStart = app.indexOf("function replyWindowCountdownText");
   const formatterEnd = app.indexOf("function selectedRouteReplyWindow", formatterStart);
-  const { replyWindowCountdownText } = Function(`${app.slice(formatterStart, formatterEnd)}\nreturn { replyWindowCountdownText };`)();
+  const { replyWindowCountdownText, replyWindowUrgency } = Function(`${app.slice(formatterStart, formatterEnd)}\nreturn { replyWindowCountdownText, replyWindowUrgency };`)();
   const now = Date.parse("2026-10-29T00:00:00.000Z");
   assert.equal(replyWindowCountdownText(new Date(now + ((18 * 3600 + 45 * 60 + 23) * 1000)).toISOString(), now), "18:45:23");
   assert.equal(replyWindowCountdownText(new Date(now - 1000).toISOString(), now), "00:00:00");
   assert.equal(replyWindowCountdownText("not-a-date", now), "");
+  assert.equal(replyWindowUrgency(new Date(now + 18 * 3600 * 1000).toISOString(), now), "");
+  assert.equal(replyWindowUrgency(new Date(now + 12 * 3600 * 1000 + 1000).toISOString(), now), "");
+  assert.equal(replyWindowUrgency(new Date(now + 12 * 3600 * 1000).toISOString(), now), "orange");
+  assert.equal(replyWindowUrgency(new Date(now + 8 * 3600 * 1000).toISOString(), now), "orange");
+  assert.equal(replyWindowUrgency(new Date(now + 5 * 3600 * 1000 + 1000).toISOString(), now), "orange");
+  assert.equal(replyWindowUrgency(new Date(now + 5 * 3600 * 1000).toISOString(), now), "red");
+  assert.equal(replyWindowUrgency(new Date(now + 30 * 60 * 1000).toISOString(), now), "red");
+  assert.equal(replyWindowUrgency(new Date(now).toISOString(), now), "red");
+  assert.equal(replyWindowUrgency(new Date(now - 1000).toISOString(), now), "red");
+  assert.match(timerSource(), /const urgency = expired \? "red"/);
+  assert.match(styles, /\.reply-window-bar\[data-urgency="orange"\]/);
+  assert.match(styles, /\.reply-window-bar\[data-urgency="red"\]/);
+  assert.match(timerSource(), /host\.dataset\.urgency = urgency/);
+
+  function timerSource() {
+    return app.slice(app.indexOf("function stopWhatsAppReplyCountdown"), app.indexOf("function closeComposerRouteMenu"));
+  }
 
   assert.match(app, /function isTimedReplyRoute/);
   assert.match(app, /function selectedRouteReplyWindow/);
