@@ -2148,6 +2148,37 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   font-size: 10px;
   white-space: nowrap;
 }
+.create-template-format-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.create-template-format-button {
+  min-width: 26px;
+  min-height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: white;
+  color: #24312e;
+  padding: 0 6px;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.create-template-format-button.is-italic {
+  font-style: italic;
+  font-weight: 400;
+}
+#createTemplateBodyText,
+#createTemplateHeaderText,
+#createTemplateFooterText,
+.create-template-button-row input.text-field {
+  font-family: Arial, sans-serif;
+  font-style: normal;
+  font-weight: 400;
+}
 .create-template-fields .text-field,
 .create-template-button-row .text-field {
   box-sizing: border-box;

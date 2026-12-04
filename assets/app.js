@@ -9859,9 +9859,8 @@
     }
   }
 
-  function nextCreateTemplateBodyVariableKey() {
+  function nextCreateTemplateVariableKey(existing, place) {
     const named = $("createTemplateParameterFormat")?.value === "named";
-    const existing = createTemplatePlaceholders($("createTemplateBodyText")?.value || "");
     if (!named) {
       const numbers = existing.map((key) => Number(key)).filter((value) => Number.isInteger(value) && value > 0);
       return String(numbers.length ? Math.max(...numbers) + 1 : 1);
@@ -9874,31 +9873,101 @@
       return "";
     }
     if (existing.includes(key)) {
-      showToast("Variable exists", `{{${key}}} is already in the body text.`, true);
+      showToast("Variable exists", `{{${key}}} is already in the ${place}.`, true);
       return "";
     }
     return key;
   }
 
-  function insertCreateTemplateBodyVariable() {
-    const textarea = $("createTemplateBodyText");
-    if (!textarea) return;
-    const key = nextCreateTemplateBodyVariableKey();
-    if (!key) return;
-    const token = `{{${key}}}`;
-    const start = Number.isInteger(textarea.selectionStart) ? textarea.selectionStart : textarea.value.length;
-    const end = Number.isInteger(textarea.selectionEnd) ? textarea.selectionEnd : start;
-    const before = textarea.value.slice(0, start);
-    const after = textarea.value.slice(end);
+  function insertTextAtTemplateCursor(field, token) {
+    const start = Number.isInteger(field.selectionStart) ? field.selectionStart : field.value.length;
+    const end = Number.isInteger(field.selectionEnd) ? field.selectionEnd : start;
+    const before = field.value.slice(0, start);
+    const after = field.value.slice(end);
     const needsLeadingSpace = before && !/\s$/.test(before) && !before.endsWith("{");
     const needsTrailingSpace = after && !/^\s/.test(after) && !after.startsWith("}");
     const insert = `${needsLeadingSpace ? " " : ""}${token}${needsTrailingSpace ? " " : ""}`;
-    textarea.value = `${before}${insert}${after}`;
+    field.value = `${before}${insert}${after}`;
     const cursor = before.length + insert.length;
-    textarea.focus();
-    textarea.setSelectionRange(cursor, cursor);
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus();
+    field.setSelectionRange(cursor, cursor);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function insertCreateTemplateBodyVariable() {
+    const textarea = $("createTemplateBodyText");
+    if (!textarea) return;
+    const key = nextCreateTemplateVariableKey(createTemplatePlaceholders(textarea.value), "body text");
+    if (!key) return;
+    insertTextAtTemplateCursor(textarea, `{{${key}}}`);
     renderCreateTemplateBodyExamples();
+  }
+
+  function insertCreateTemplateHeaderVariable() {
+    const input = $("createTemplateHeaderText");
+    if (!input || $("createTemplateHeaderFormat")?.value !== "TEXT") return;
+    const existing = createTemplatePlaceholders(input.value);
+    if (existing.length >= 1) {
+      showToast("Header variable limit", "A text header may include at most one variable.", true);
+      return;
+    }
+    const key = nextCreateTemplateVariableKey(existing, "header text");
+    if (!key) return;
+    insertTextAtTemplateCursor(input, `{{${key}}}`);
+    renderCreateTemplateHeaderExamples();
+  }
+
+  function applyCreateTemplateBodyFormat(format) {
+    const textarea = $("createTemplateBodyText");
+    if (!textarea) return;
+    const marker = format === "italic" ? "_" : "*";
+    const start = Number.isInteger(textarea.selectionStart) ? textarea.selectionStart : textarea.value.length;
+    const end = Number.isInteger(textarea.selectionEnd) ? textarea.selectionEnd : start;
+    const value = textarea.value;
+    const selected = value.slice(start, end);
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const wrapped = selected.length >= marker.length * 2 && selected.startsWith(marker) && selected.endsWith(marker);
+    const around = Boolean(selected) && before.endsWith(marker) && after.startsWith(marker);
+    let next = value;
+    let selStart = start;
+    let selEnd = end;
+    if (wrapped) {
+      const inner = selected.slice(marker.length, selected.length - marker.length);
+      next = before + inner + after;
+      selStart = before.length;
+      selEnd = selStart + inner.length;
+    } else if (around) {
+      next = before.slice(0, -marker.length) + selected + after.slice(marker.length);
+      selStart = before.length - marker.length;
+      selEnd = selStart + selected.length;
+    } else {
+      const inner = selected || "text";
+      next = `${before}${marker}${inner}${marker}${after}`;
+      selStart = before.length + marker.length;
+      selEnd = selStart + inner.length;
+    }
+    textarea.value = next;
+    textarea.focus();
+    textarea.setSelectionRange(selStart, selEnd);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function insertCreateTemplateUrlVariable(source) {
+    const row = source?.closest?.(".create-template-button-row");
+    if (!row) return;
+    const typeSelect = row.querySelector('[data-create-template-button-field="type"]');
+    const urlMode = row.querySelector('[data-create-template-button-field="urlMode"]');
+    const urlInput = row.querySelector('[data-create-template-button-field="url"]');
+    if (!typeSelect || typeSelect.value !== "URL" || !urlMode || !urlInput) return;
+    if (urlMode.value !== "dynamic") {
+      urlMode.value = "dynamic";
+      urlMode.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (!/\{\{\s*1\s*\}\}$/.test(urlInput.value.trim())) {
+      urlInput.value = ensureCreateTemplateDynamicUrl(urlInput.value);
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    urlInput.focus();
   }
 
   function createTemplateExampleMap(prefix) {
@@ -9982,7 +10051,13 @@
     urlInput.placeholder = "https://example.com/store";
     urlInput.value = initialUrlMode === "dynamic" ? ensureCreateTemplateDynamicUrl(initialUrl) : initialUrl;
     const urlHint = element("span", "field-hint", "Use a fixed link, or choose Dynamic URL to append one variable at the end.");
-    urlLabel.append(urlInput, urlHint);
+    const urlVariable = element("button", "secondary-button compact-button create-template-add-variable", "+ Variable");
+    urlVariable.type = "button";
+    urlVariable.dataset.action = "add-create-template-url-variable";
+    urlVariable.title = "Add {{1}} at the end of the link";
+    const urlHintRow = element("span", "create-template-body-hint-row");
+    urlHintRow.append(urlHint, urlVariable);
+    urlLabel.append(urlInput, urlHintRow);
 
     const phoneLabel = element("label", "field-label", "Phone number");
     const phoneInput = document.createElement("input");
@@ -20680,6 +20755,18 @@
           insertCreateTemplateBodyVariable();
           return;
         }
+        if (actionButton.dataset.action === "add-create-template-header-variable") {
+          insertCreateTemplateHeaderVariable();
+          return;
+        }
+        if (actionButton.dataset.action === "add-create-template-url-variable") {
+          insertCreateTemplateUrlVariable(actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "format-create-template-body") {
+          applyCreateTemplateBodyFormat(actionButton.dataset.format);
+          return;
+        }
         if (actionButton.dataset.action === "remove-create-template-button") {
           actionButton.closest(".create-template-button-row")?.remove();
           renderCreateTemplatePreview();
@@ -20932,6 +21019,9 @@
           "close-create-whatsapp-template": closeCreateWhatsAppTemplateDialog,
           "add-create-template-button": () => addCreateTemplateButtonRow(),
           "add-create-template-body-variable": () => insertCreateTemplateBodyVariable(),
+          "add-create-template-header-variable": () => insertCreateTemplateHeaderVariable(),
+          "add-create-template-url-variable": () => insertCreateTemplateUrlVariable(actionButton),
+          "format-create-template-body": () => applyCreateTemplateBodyFormat(actionButton.dataset.format),
           "remove-create-template-button": () => {
             const row = actionButton.closest(".create-template-button-row");
             row?.remove();
@@ -21853,6 +21943,9 @@
     });
     $("mapWhatsAppTemplatesDialog")?.addEventListener("click", (event) => {
       if (event.target === event.currentTarget) closeMapWhatsAppTemplatesDialog();
+    });
+    document.addEventListener("mousedown", (event) => {
+      if (event.target.closest("[data-keep-template-selection]")) event.preventDefault();
     });
     document.addEventListener("click", (event) => {
       const search = $("mapTemplateSearch");

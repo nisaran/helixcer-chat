@@ -366,6 +366,19 @@ test("WhatsApp template library aggregates, previews, searches, and multi-filter
   assert.match(styles, /\.template-filter:nth-child\(even\) \.template-filter-menu/);
 });
 
+test("create WhatsApp template text is Arial and can insert WhatsApp bold, italic, and variables", () => {
+  assert.match(html, /data-action="format-create-template-body"[^>]*data-format="bold"/);
+  assert.match(html, /data-action="format-create-template-body"[^>]*data-format="italic"/);
+  assert.match(html, /data-action="add-create-template-header-variable"/);
+  assert.match(app, /function applyCreateTemplateBodyFormat/);
+  assert.match(app, /const marker = format === "italic" \? "_" : "\*"/);
+  assert.match(app, /function insertCreateTemplateHeaderVariable/);
+  assert.match(app, /A text header may include at most one variable/);
+  assert.match(app, /function insertCreateTemplateUrlVariable/);
+  assert.match(app, /add-create-template-url-variable/);
+  assert.match(styles, /#createTemplateBodyText,\s*\n#createTemplateHeaderText,\s*\n#createTemplateFooterText[\s\S]*font-family:\s*Arial,\s*sans-serif;\s*\n\s*font-style:\s*normal;\s*\n\s*font-weight:\s*400/);
+});
+
 test("create WhatsApp template dialog defaults language to English en", () => {
   assert.match(app, /\["en", "English"\], \["en_US", "English \(US\)"\]/);
   assert.match(app, /languageSelect\.value = "en";/);

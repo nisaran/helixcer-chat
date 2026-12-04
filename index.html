@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261204-template-button-url">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-template-format">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-template-button-url" defer></script>
+  <script src="./assets/app.js?v=20261204-template-format" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1919,9 +1919,13 @@
                   <option value="DOCUMENT">Document</option>
                 </select>
               </label>
-              <label class="field-label form-span" id="createTemplateHeaderTextWrap" hidden>Header text
+              <div class="field-label form-span" id="createTemplateHeaderTextWrap" hidden>Header text
                 <input class="text-field" name="headerText" id="createTemplateHeaderText" maxlength="60" placeholder="Order update for {{1}}">
-              </label>
+                <span class="create-template-body-hint-row">
+                  <span class="field-hint">One variable, such as {{1}}.</span>
+                  <button class="secondary-button compact-button create-template-add-variable" type="button" data-action="add-create-template-header-variable" data-keep-template-selection title="Insert one variable at the cursor">+ Variable</button>
+                </span>
+              </div>
               <label class="field-label form-span" id="createTemplateHeaderMediaWrap" hidden>Sample media
                 <input class="text-field" type="file" name="headerMedia" id="createTemplateHeaderMedia" accept="">
                 <span class="field-hint" id="createTemplateHeaderMediaHint">Meta reviews this sample with the template. Actual media is chosen when you send.</span>
@@ -1932,13 +1936,17 @@
 
           <fieldset class="create-template-section">
             <legend>Body</legend>
-            <label class="field-label">Message text
+            <div class="field-label">Message text
               <textarea class="text-field workspace-textarea" name="bodyText" id="createTemplateBodyText" required rows="3" maxlength="1024" placeholder="Hi {{1}}, your order {{2}} is confirmed."></textarea>
               <span class="create-template-body-hint-row">
                 <span class="field-hint" id="createTemplateBodyHint">Use numbered variables such as {{1}} and {{2}}. Sample values are required for every variable.</span>
-                <button class="secondary-button compact-button create-template-add-variable" type="button" data-action="add-create-template-body-variable" title="Insert variable at cursor">+ Variable</button>
+                <span class="create-template-format-actions">
+                  <button class="create-template-format-button" type="button" data-action="format-create-template-body" data-format="bold" data-keep-template-selection title="Bold. WhatsApp shows *text* in bold">B</button>
+                  <button class="create-template-format-button is-italic" type="button" data-action="format-create-template-body" data-format="italic" data-keep-template-selection title="Italic. WhatsApp shows _text_ in italic">I</button>
+                  <button class="secondary-button compact-button create-template-add-variable" type="button" data-action="add-create-template-body-variable" data-keep-template-selection title="Insert variable at cursor">+ Variable</button>
+                </span>
               </span>
-            </label>
+            </div>
             <div class="create-template-examples" id="createTemplateBodyExamples"></div>
           </fieldset>
 
