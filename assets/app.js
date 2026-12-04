@@ -4575,6 +4575,7 @@
         else updateWorkspaceIdentity(state.workspaceProfile);
       }
       state.channels = asItems(data.channels).map(normalizeChannel);
+      if (integrationSlugFromRoute(state.route) === "website-widget") renderWebsiteWidgetIntegration();
       if (data.whatsappEmbeddedSignup && typeof data.whatsappEmbeddedSignup === "object") {
         state.whatsappEmbeddedSignup = data.whatsappEmbeddedSignup;
       }
@@ -4658,6 +4659,7 @@
         else updateWorkspaceIdentity(state.workspaceProfile);
       }
       state.channels = asItems(data.channels).map(normalizeChannel);
+      if (integrationSlugFromRoute(state.route) === "website-widget") renderWebsiteWidgetIntegration();
       if (data.whatsappEmbeddedSignup && typeof data.whatsappEmbeddedSignup === "object") {
         state.whatsappEmbeddedSignup = data.whatsappEmbeddedSignup;
       }
@@ -14706,8 +14708,86 @@
 
   const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"];
   const INTEGRATION_DETAILS = {
+    "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
   };
+  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261204-website-widget";
+
+  function websiteWidgetPhoneDigits(value) {
+    return String(value || "").replace(/\D/g, "");
+  }
+
+  function websiteWidgetSnippet({ phone, position } = {}) {
+    const digits = websiteWidgetPhoneDigits(phone);
+    const side = position === "left" ? "left" : "right";
+    return `<!-- Helixcer WhatsApp website widget. Paste before </body>. -->\n<script src="${WEBSITE_WIDGET_SCRIPT}" data-phone="${digits}" data-position="${side}" async></script>`;
+  }
+
+  function websiteWidgetPhone(channel) {
+    const setup = channel?.setup || {};
+    const config = channel?.config || {};
+    return websiteWidgetPhoneDigits(setup.verifiedPhoneNumber || config.verifiedPhoneNumber || "");
+  }
+
+  function renderWebsiteWidgetIntegration() {
+    const select = $("websiteWidgetChannel");
+    if (!select) return;
+    const channels = whatsappImportChannels();
+    const usable = channels.filter((channel) => websiteWidgetPhone(channel).length >= 8);
+    const previous = select.value;
+    select.replaceChildren();
+    usable.forEach((channel) => {
+      const option = document.createElement("option");
+      option.value = channel.channelId;
+      option.textContent = `${channel.name || channel.channelId} · +${websiteWidgetPhone(channel)}`;
+      select.append(option);
+    });
+    if (usable.some((channel) => channel.channelId === previous)) select.value = previous;
+    const empty = $("websiteWidgetEmpty");
+    const hasChannel = usable.length > 0;
+    select.hidden = !hasChannel;
+    select.closest("label").hidden = !hasChannel;
+    if (empty) {
+      empty.hidden = hasChannel;
+      empty.textContent = channels.length
+        ? "The WhatsApp channel needs a verified phone number before a website widget can be created."
+        : "Add a WhatsApp channel before creating a website widget.";
+    }
+    syncWebsiteWidgetCode();
+  }
+
+  function syncWebsiteWidgetCode() {
+    const select = $("websiteWidgetChannel");
+    const channel = whatsappImportChannels().find((item) => item.channelId === select?.value);
+    const phone = websiteWidgetPhone(channel);
+    const position = $("websiteWidgetPosition")?.value === "left" ? "left" : "right";
+    const code = $("websiteWidgetCode");
+    const copy = $("websiteWidgetCopy");
+    if (code) code.value = phone ? websiteWidgetSnippet({ phone, position }) : "";
+    if (copy) copy.disabled = !phone;
+    const frame = $("websiteWidgetPreview");
+    if (!frame) return;
+    if (!phone) {
+      frame.removeAttribute("srcdoc");
+      return;
+    }
+    const scriptUrl = new URL("./assets/whatsapp-widget.js", location.href).href;
+    frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#f4f7f6;}</style></head><body><script src="${scriptUrl}" data-phone="${phone}" data-position="${position}"><\/script></body></html>`;
+  }
+
+  async function copyWebsiteWidgetCode() {
+    const code = $("websiteWidgetCode");
+    const value = String(code?.value || "");
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast("Widget code copied", "Paste it before </body> on the client website.");
+    } catch {
+      code?.focus();
+      code?.select();
+      showToast("Copy the selected code", "Your browser blocked automatic clipboard access.");
+    }
+  }
 
   function integrationRoute(slug) {
     return `integration/${slug}`;
@@ -14867,6 +14947,7 @@
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
+    if (integrationSlug === "website-widget") renderWebsiteWidgetIntegration();
     if (route === "campaigns") renderCampaignsPage();
     if (route === "roles") loadRoles().catch(() => {});
     if (route === "contacts") {
@@ -21424,6 +21505,9 @@
       event.preventDefault();
       saveAutomationSettings(event.currentTarget);
     });
+    $("websiteWidgetChannel")?.addEventListener("change", syncWebsiteWidgetCode);
+    $("websiteWidgetPosition")?.addEventListener("change", syncWebsiteWidgetCode);
+    $("websiteWidgetCopy")?.addEventListener("click", () => copyWebsiteWidgetCode());
     $("profileForm").addEventListener("submit", (event) => {
       event.preventDefault();
       saveProfile(event.currentTarget);
