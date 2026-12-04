@@ -7,12 +7,35 @@
   const title = script.getAttribute("data-title") || "Hi there!";
   const message = script.getAttribute("data-message") || "We are here to help you! Chat with us on WhatsApp for any queries.";
   const buttonLabel = script.getAttribute("data-label") || "Start chat";
+  const icon = ["whatsapp", "chat", "message", "headset", "phone"].includes(script.getAttribute("data-icon"))
+    ? script.getAttribute("data-icon")
+    : "whatsapp";
+  const fonts = {
+    arial: "Arial, Helvetica, sans-serif",
+    georgia: "Georgia, serif",
+    verdana: "Verdana, Geneva, sans-serif",
+    trebuchet: "\"Trebuchet MS\", sans-serif",
+    courier: "\"Courier New\", Courier, monospace",
+  };
+  const font = fonts[script.getAttribute("data-font")] ? script.getAttribute("data-font") : "arial";
+  const size = ["small", "medium", "large"].includes(script.getAttribute("data-size"))
+    ? script.getAttribute("data-size")
+    : "medium";
+  const startOpen = script.getAttribute("data-open") === "true";
+  const icons = {
+    whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.7-1.2A9 9 0 1 0 12 3Zm4.8 12.8c-.2.6-1.2 1.1-2 1.2-.5.1-1.2.2-3.5-.7-2.8-1.2-4.6-4.1-4.7-4.3-.2-.2-1.2-1.6-1.2-3s.8-2.1 1.1-2.4c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.4.7c-.1.2-.2.3-.1.5.4.7 1.1 1.5 1.8 2 .8.5 1.4.7 1.6.8.2.1.4.1.5-.1l.8-.9c.2-.2.4-.2.6-.1l1.8.8c.2.1.4.2.4.4 0 .1 0 .6-.2 1.2Z"/>',
+    chat: '<path d="M5 6.5h14a1.5 1.5 0 0 1 1.5 1.5v6.2a1.5 1.5 0 0 1-1.5 1.5H9.2L5.4 19v-3.3H5A1.5 1.5 0 0 1 3.5 14.2V8A1.5 1.5 0 0 1 5 6.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    message: '<path d="M4 6.5h16v11H4z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    headset: '<path d="M5 13v-1a7 7 0 0 1 14 0v1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M5 13h2.2A1.8 1.8 0 0 1 9 14.8V17a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 17v-2.2A1.8 1.8 0 0 1 5.8 13H5Zm14 0h-.8A1.8 1.8 0 0 0 16.4 14.8V17a1.8 1.8 0 0 0 1.8 1.8h1.4A1.8 1.8 0 0 0 21.4 17v-2.2a1.8 1.8 0 0 0-1.8-1.8H19Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+    phone: '<path d="M8.2 4.8h2.1l1 2.4-1.3 1.1a11 11 0 0 0 5.7 5.7l1.1-1.3 2.4 1v2.1c0 .7-.6 1.3-1.3 1.2A14.2 14.2 0 0 1 6.9 6.1c-.1-.7.5-1.3 1.3-1.3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  };
 
   const mount = () => {
     if (!document.body || document.getElementById("hx-whatsapp-widget")) return;
     const host = document.createElement("div");
     host.id = "hx-whatsapp-widget";
-    if (position === "left") host.className = "left";
+    host.className = ["size-" + size, position === "left" ? "left" : ""].filter(Boolean).join(" ");
+    host.style.fontFamily = fonts[font];
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>
@@ -40,7 +63,11 @@
         }
         .panel[hidden] { display: none; }
         h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
-        p { margin: 12px 0 0; color: #3d4946; font-size: 16px; line-height: 1.45; }
+        p { margin: 12px 0 0; color: #3d4946; font-size: 16px; line-height: 1.45; white-space: pre-line; }
+        :host(.size-small) h2 { font-size: 20px; }
+        :host(.size-small) p, :host(.size-small) a { font-size: 14px; }
+        :host(.size-large) h2 { font-size: 30px; }
+        :host(.size-large) p, :host(.size-large) a { font-size: 18px; }
         a {
           display: flex;
           align-items: center;
@@ -83,16 +110,19 @@
         <h2></h2>
         <p></p>
         <a target="_blank" rel="noopener noreferrer">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.7-1.2A9 9 0 1 0 12 3Zm4.8 12.8c-.2.6-1.2 1.1-2 1.2-.5.1-1.2.2-3.5-.7-2.8-1.2-4.6-4.1-4.7-4.3-.2-.2-1.2-1.6-1.2-3s.8-2.1 1.1-2.4c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.4.7c-.1.2-.2.3-.1.5.4.7 1.1 1.5 1.8 2 .8.5 1.4.7 1.6.8.2.1.4.1.5-.1l.8-.9c.2-.2.4-.2.6-.1l1.8.8c.2.1.4.2.4.4 0 .1 0 .6-.2 1.2Z"/></svg>
+          <svg viewBox="0 0 24 24" data-icon aria-hidden="true"></svg>
           <span></span>
         </a>
         <small>Powered by Helixcer</small>
       </div>
       <button class="launcher" type="button" aria-expanded="false" aria-label="Open WhatsApp chat">
-        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.7-1.2A9 9 0 1 0 12 3Zm4.8 12.8c-.2.6-1.2 1.1-2 1.2-.5.1-1.2.2-3.5-.7-2.8-1.2-4.6-4.1-4.7-4.3-.2-.2-1.2-1.6-1.2-3s.8-2.1 1.1-2.4c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.4.7c-.1.2-.2.3-.1.5.4.7 1.1 1.5 1.8 2 .8.5 1.4.7 1.6.8.2.1.4.1.5-.1l.8-.9c.2-.2.4-.2.6-.1l1.8.8c.2.1.4.2.4.4 0 .1 0 .6-.2 1.2Z"/></svg>
+        <svg class="mark" viewBox="0 0 24 24" data-icon aria-hidden="true"></svg>
         <svg class="close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
     `;
+    shadow.querySelectorAll("[data-icon]").forEach((node) => {
+      node.innerHTML = icons[icon];
+    });
     shadow.querySelector("h2").textContent = title;
     shadow.querySelector("p").textContent = message;
     const link = shadow.querySelector("a");
@@ -111,6 +141,7 @@
       if (event.key === "Escape") setOpen(false);
     });
     document.body.append(host);
+    if (startOpen) setOpen(true);
   };
 
   if (document.body) mount();

@@ -314,8 +314,15 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(html, /id="websiteWidgetPosition"/);
   assert.match(html, /id="websiteWidgetCode"/);
   assert.match(html, /id="websiteWidgetCopy"/);
+  assert.match(html, /id="websiteWidgetIcon"/);
+  assert.match(html, /id="websiteWidgetFont"/);
+  assert.match(html, /id="websiteWidgetSize"/);
+  assert.match(html, /id="websiteWidgetMessage"/);
   assert.match(html, /<option value="right">Bottom right<\/option>/);
   assert.match(html, /<option value="left">Bottom left<\/option>/);
+  assert.match(html, /<option value="headset">Headset<\/option>/);
+  assert.match(html, /<option value="georgia">Georgia<\/option>/);
+  assert.match(html, /<option value="large">Large<\/option>/);
   assert.match(app, /"website-widget":\s*\{\s*label:\s*"Website Widget"/);
   assert.match(app, /integrationSlug === "website-widget"/);
   assert.match(styles, /\.website-widget-layout/);
@@ -332,6 +339,22 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(right, /https:\/\/app\.chat\.helixcer\.com\/assets\/whatsapp-widget\.js/);
   assert.match(right, /Paste before <\/body>/);
   assert.match(websiteWidgetSnippet({ phone: "9199", position: "left" }), /data-position="left"/);
+  const styled = websiteWidgetSnippet({
+    phone: "916282010794",
+    position: "left",
+    icon: "headset",
+    font: "georgia",
+    size: "large",
+    message: 'Hello "team" & friends',
+  });
+  assert.match(styled, /data-icon="headset"/);
+  assert.match(styled, /data-font="georgia"/);
+  assert.match(styled, /data-size="large"/);
+  assert.match(styled, /data-message="Hello &quot;team&quot; &amp; friends"/);
+  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge" }), /data-icon="whatsapp" data-font="arial" data-size="medium"/);
+  assert.match(widget, /data-icon/);
+  assert.match(widget, /data-font/);
+  assert.match(widget, /data-size/);
 });
 
 test("Integration opens a grid page; TallyPrime card shows logo, detail, and connector download", () => {

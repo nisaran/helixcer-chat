@@ -14711,16 +14711,43 @@
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
   };
-  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261204-website-widget";
+  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261204-widget-style";
+  const WEBSITE_WIDGET_ICONS = new Set(["whatsapp", "chat", "message", "headset", "phone"]);
+  const WEBSITE_WIDGET_FONTS = new Set(["arial", "georgia", "verdana", "trebuchet", "courier"]);
+  const WEBSITE_WIDGET_SIZES = new Set(["small", "medium", "large"]);
 
   function websiteWidgetPhoneDigits(value) {
     return String(value || "").replace(/\D/g, "");
   }
 
-  function websiteWidgetSnippet({ phone, position } = {}) {
+  function websiteWidgetAttr(value) {
+    return String(value || "")
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+  }
+
+  function websiteWidgetChoice(value, allowed, fallback) {
+    return allowed.has(value) ? value : fallback;
+  }
+
+  function websiteWidgetSnippet({ phone, position, icon, font, size, message } = {}) {
     const digits = websiteWidgetPhoneDigits(phone);
     const side = position === "left" ? "left" : "right";
-    return `<!-- Helixcer WhatsApp website widget. Paste before </body>. -->\n<script src="${WEBSITE_WIDGET_SCRIPT}" data-phone="${digits}" data-position="${side}" async></script>`;
+    const chosenIcon = websiteWidgetChoice(icon, WEBSITE_WIDGET_ICONS, "whatsapp");
+    const chosenFont = websiteWidgetChoice(font, WEBSITE_WIDGET_FONTS, "arial");
+    const chosenSize = websiteWidgetChoice(size, WEBSITE_WIDGET_SIZES, "medium");
+    const text = String(message || "").trim();
+    const attrs = [
+      `data-phone="${digits}"`,
+      `data-position="${side}"`,
+      `data-icon="${chosenIcon}"`,
+      `data-font="${chosenFont}"`,
+      `data-size="${chosenSize}"`,
+    ];
+    if (text) attrs.push(`data-message="${websiteWidgetAttr(text)}"`);
+    return `<!-- Helixcer WhatsApp website widget. Paste before </body>. -->\n<script src="${WEBSITE_WIDGET_SCRIPT}" ${attrs.join(" ")} async></script>`;
   }
 
   function websiteWidgetPhone(channel) {
@@ -14761,9 +14788,13 @@
     const channel = whatsappImportChannels().find((item) => item.channelId === select?.value);
     const phone = websiteWidgetPhone(channel);
     const position = $("websiteWidgetPosition")?.value === "left" ? "left" : "right";
+    const icon = websiteWidgetChoice($("websiteWidgetIcon")?.value, WEBSITE_WIDGET_ICONS, "whatsapp");
+    const font = websiteWidgetChoice($("websiteWidgetFont")?.value, WEBSITE_WIDGET_FONTS, "arial");
+    const size = websiteWidgetChoice($("websiteWidgetSize")?.value, WEBSITE_WIDGET_SIZES, "medium");
+    const message = String($("websiteWidgetMessage")?.value || "");
     const code = $("websiteWidgetCode");
     const copy = $("websiteWidgetCopy");
-    if (code) code.value = phone ? websiteWidgetSnippet({ phone, position }) : "";
+    if (code) code.value = phone ? websiteWidgetSnippet({ phone, position, icon, font, size, message }) : "";
     if (copy) copy.disabled = !phone;
     const frame = $("websiteWidgetPreview");
     if (!frame) return;
@@ -14772,7 +14803,16 @@
       return;
     }
     const scriptUrl = new URL("./assets/whatsapp-widget.js", location.href).href;
-    frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#f4f7f6;}</style></head><body><script src="${scriptUrl}" data-phone="${phone}" data-position="${position}"><\/script></body></html>`;
+    const previewAttrs = [
+      `data-phone="${phone}"`,
+      `data-position="${position}"`,
+      `data-icon="${icon}"`,
+      `data-font="${font}"`,
+      `data-size="${size}"`,
+      `data-message="${websiteWidgetAttr(message)}"`,
+      `data-open="true"`,
+    ].join(" ");
+    frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#f4f7f6;}</style></head><body><script src="${scriptUrl}" ${previewAttrs}><\/script></body></html>`;
   }
 
   async function copyWebsiteWidgetCode() {
@@ -21505,8 +21545,9 @@
       event.preventDefault();
       saveAutomationSettings(event.currentTarget);
     });
-    $("websiteWidgetChannel")?.addEventListener("change", syncWebsiteWidgetCode);
-    $("websiteWidgetPosition")?.addEventListener("change", syncWebsiteWidgetCode);
+    ["websiteWidgetChannel", "websiteWidgetPosition", "websiteWidgetIcon", "websiteWidgetFont", "websiteWidgetSize"]
+      .forEach((id) => $(id)?.addEventListener("change", syncWebsiteWidgetCode));
+    $("websiteWidgetMessage")?.addEventListener("input", syncWebsiteWidgetCode);
     $("websiteWidgetCopy")?.addEventListener("click", () => copyWebsiteWidgetCode());
     $("profileForm").addEventListener("submit", (event) => {
       event.preventDefault();

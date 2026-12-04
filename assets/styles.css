@@ -3122,6 +3122,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .integration-surface.is-website-widget { max-width: 980px; }
 .website-widget-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
 .website-widget-form { display: grid; gap: 14px; }
+.website-widget-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .website-widget-code { min-height: 132px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.5; }
 .website-widget-code-actions { display: grid; gap: 8px; justify-items: start; }
 .website-widget-preview { height: 460px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: #f4f7f6; }
@@ -3132,6 +3133,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   .integrations-grid { grid-template-columns: 1fr; }
   .integration-hero { grid-template-columns: 1fr; }
   .website-widget-layout { grid-template-columns: 1fr; }
+  .website-widget-options { grid-template-columns: 1fr; }
   .website-widget-preview { height: 380px; }
 }
 .support-surface { display: grid; gap: 0; max-width: 720px; overflow: hidden; }
