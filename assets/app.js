@@ -5900,7 +5900,15 @@
     card.setAttribute("aria-label", `${referral.sourceType === "post" ? "Post" : "Ad"} from Click to WhatsApp: ${referral.headline || referral.body || "Ad"}`);
 
     if (mediaUrl) {
-      const media = element("div", "message-referral-media");
+      const adUrl = referral.sourceUrl || referral.videoUrl;
+      const media = adUrl ? document.createElement("a") : element("div", "message-referral-media");
+      if (adUrl) {
+        media.className = "message-referral-media is-link";
+        media.href = adUrl;
+        media.target = "_blank";
+        media.rel = "noopener noreferrer";
+        media.setAttribute("aria-label", `Open ${referral.sourceType === "post" ? "post" : "ad"}: ${referral.headline || "Click to WhatsApp"}`);
+      }
       if (referral.mediaType === "video") media.classList.add("is-video");
       const image = document.createElement("img");
       image.src = mediaUrl;
@@ -5922,16 +5930,6 @@
     if (referral.headline) body.append(element("div", "message-referral-headline", referral.headline));
     if (referral.body) body.append(element("p", "message-referral-text", referral.body));
     card.append(body);
-
-    if (referral.sourceUrl) {
-      const link = document.createElement("a");
-      link.className = "message-referral-link";
-      link.href = referral.sourceUrl;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = "View ad";
-      card.append(link);
-    }
     return card;
   }
 
