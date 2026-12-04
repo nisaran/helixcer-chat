@@ -315,6 +315,8 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(html, /id="websiteWidgetCode"/);
   assert.match(html, /id="websiteWidgetCopy"/);
   assert.match(html, /id="websiteWidgetIcon"/);
+  assert.match(html, /id="websiteWidgetColor"/);
+  assert.match(html, /<option value="purple">Purple<\/option>/);
   assert.match(html, /id="websiteWidgetFont"/);
   assert.match(html, /id="websiteWidgetSize"/);
   assert.match(html, /id="websiteWidgetMessage"/);
@@ -345,13 +347,16 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
     icon: "headset",
     font: "georgia",
     size: "large",
+    color: "blue",
     message: 'Hello "team" & friends',
   });
   assert.match(styled, /data-icon="headset"/);
+  assert.match(styled, /data-color="blue"/);
   assert.match(styled, /data-font="georgia"/);
   assert.match(styled, /data-size="large"/);
   assert.match(styled, /data-message="Hello &quot;team&quot; &amp; friends"/);
-  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge" }), /data-icon="whatsapp" data-font="arial" data-size="medium"/);
+  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-icon="whatsapp" data-color="green" data-font="arial" data-size="medium"/);
+  assert.match(widget, /whatsapp-widget\.png/);
   assert.match(widget, /data-icon/);
   assert.match(widget, /data-font/);
   assert.match(widget, /data-size/);
