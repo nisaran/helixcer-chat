@@ -306,6 +306,34 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(styles, /\.nav-submenu/);
 });
 
+test("Website Widget integration builds a copyable WhatsApp snippet", async () => {
+  const widget = await readFile(new URL("./whatsapp-widget.js", import.meta.url), "utf8");
+  assert.match(html, /data-route="integration\/website-widget"/);
+  assert.match(html, /id="integrationWebsiteWidgetRoute" data-route-panel="integration\/website-widget"/);
+  assert.match(html, /id="websiteWidgetChannel"/);
+  assert.match(html, /id="websiteWidgetPosition"/);
+  assert.match(html, /id="websiteWidgetCode"/);
+  assert.match(html, /id="websiteWidgetCopy"/);
+  assert.match(html, /<option value="right">Bottom right<\/option>/);
+  assert.match(html, /<option value="left">Bottom left<\/option>/);
+  assert.match(app, /"website-widget":\s*\{\s*label:\s*"Website Widget"/);
+  assert.match(app, /integrationSlug === "website-widget"/);
+  assert.match(styles, /\.website-widget-layout/);
+  assert.match(widget, /https:\/\/wa\.me\/\$\{phone\}/);
+  assert.match(widget, /data-position/);
+  assert.match(widget, /attachShadow/);
+  const start = app.indexOf("const WEBSITE_WIDGET_SCRIPT");
+  const end = app.indexOf("function websiteWidgetPhone(", start);
+  const { websiteWidgetSnippet, websiteWidgetPhoneDigits } = Function(`${app.slice(start, end)}\nreturn { websiteWidgetSnippet, websiteWidgetPhoneDigits };`)();
+  assert.equal(websiteWidgetPhoneDigits("+91 62820 10794"), "916282010794");
+  const right = websiteWidgetSnippet({ phone: "+91 62820 10794", position: "right" });
+  assert.match(right, /data-phone="916282010794"/);
+  assert.match(right, /data-position="right"/);
+  assert.match(right, /https:\/\/app\.chat\.helixcer\.com\/assets\/whatsapp-widget\.js/);
+  assert.match(right, /Paste before <\/body>/);
+  assert.match(websiteWidgetSnippet({ phone: "9199", position: "left" }), /data-position="left"/);
+});
+
 test("Integration opens a grid page; TallyPrime card shows logo, detail, and connector download", () => {
   assert.match(html, /data-route="integrations"[^>]*data-permission="integrations\.manage"/);
   assert.doesNotMatch(html, /id="integrationNavGroup"/);

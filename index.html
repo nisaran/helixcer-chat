@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261204-reply-timer-gray">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-website-widget">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-reply-timer-gray" defer></script>
+  <script src="./assets/app.js?v=20261204-website-widget" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1323,11 +1323,18 @@
           <div>
             <p class="eyebrow">Connect your tools</p>
             <h2 id="integrationsTitle">Integration</h2>
-            <p>Choose an integration to connect accounts software and other systems to Helixcer Chat.</p>
+            <p>Choose an integration to connect a website, accounts software, and other systems to Helixcer Chat.</p>
           </div>
         </div>
         <section class="surface settings-surface integrations-surface" aria-label="Available integrations">
           <div class="integrations-grid">
+            <button class="integration-card" type="button" data-route="integration/website-widget" aria-label="Open Website Widget integration">
+              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-website-widget" alt=""></span>
+              <span class="integration-card-body">
+                <strong>Website Widget</strong>
+                <span>Add a WhatsApp chat button to a client website.</span>
+              </span>
+            </button>
             <button class="integration-card" type="button" data-route="integration/tallyprime" aria-label="Open TallyPrime integration">
               <span class="integration-card-logo" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261122-integrations-grid" alt=""></span>
               <span class="integration-card-body">
@@ -1335,6 +1342,43 @@
                 <span>Send WhatsApp messages for sales, receipts, and outstanding reminders from Tally.</span>
               </span>
             </button>
+          </div>
+        </section>
+      </section>
+
+      <section class="route content-route integration-route" id="integrationWebsiteWidgetRoute" data-route-panel="integration/website-widget" aria-labelledby="integrationWebsiteWidgetTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <button class="integration-back" type="button" data-route="integrations">← All integrations</button>
+            <p class="eyebrow">Integration</p>
+            <h2 id="integrationWebsiteWidgetTitle">Website Widget</h2>
+            <p>Choose a WhatsApp channel and where the button sits. Copy the snippet into the client website, just before the closing body tag.</p>
+          </div>
+        </div>
+        <section class="surface settings-surface integration-surface is-website-widget" aria-label="Website widget integration">
+          <div class="website-widget-layout">
+            <div class="website-widget-form">
+              <label class="field-label">WhatsApp channel
+                <select class="text-field" id="websiteWidgetChannel"></select>
+              </label>
+              <label class="field-label">Widget position
+                <select class="text-field" id="websiteWidgetPosition">
+                  <option value="right">Bottom right</option>
+                  <option value="left">Bottom left</option>
+                </select>
+              </label>
+              <p class="field-help" id="websiteWidgetEmpty" hidden>Add a WhatsApp channel before creating a website widget.</p>
+              <label class="field-label">Website code
+                <textarea class="text-field website-widget-code" id="websiteWidgetCode" readonly rows="6" spellcheck="false" aria-label="Website widget code"></textarea>
+              </label>
+              <div class="website-widget-code-actions">
+                <button class="primary-button" id="websiteWidgetCopy" type="button">Copy code</button>
+                <p class="field-help">Paste the snippet before <code>&lt;/body&gt;</code> on the client website. The button opens a WhatsApp chat for the selected channel.</p>
+              </div>
+            </div>
+            <div class="website-widget-preview">
+              <iframe id="websiteWidgetPreview" title="Website widget preview"></iframe>
+            </div>
           </div>
         </section>
       </section>
