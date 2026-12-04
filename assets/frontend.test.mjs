@@ -371,6 +371,11 @@ test("create WhatsApp template text is Arial and can insert WhatsApp bold, itali
   assert.match(html, /data-action="format-create-template-body"[^>]*data-format="italic"/);
   assert.match(html, /data-action="add-create-template-header-variable"/);
   assert.match(app, /function applyCreateTemplateBodyFormat/);
+  assert.match(app, /function appendWhatsAppFormattedText/);
+  assert.match(app, /document\.createElement\(match\[1\] != null \? "strong" : "em"\)/);
+  assert.match(app, /templatePreviewBody\(draft\.preview\.bodyText \|\| "Body text will appear here\."\)/);
+  assert.match(styles, /\.template-preview-body strong\s*\{[^}]*font-weight:\s*700/);
+  assert.match(styles, /\.template-preview-body em\s*\{[^}]*font-style:\s*italic/);
   assert.match(app, /const marker = format === "italic" \? "_" : "\*"/);
   assert.match(app, /function insertCreateTemplateHeaderVariable/);
   assert.match(app, /A text header may include at most one variable/);

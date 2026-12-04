@@ -2042,6 +2042,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .template-preview-media small { margin-top: 3px; font-size: 9px; font-weight: 700; }
 .template-preview-header { display: block; color: #263c33; padding: 11px 12px 0; font-size: 11px; }
 .template-preview-body { margin: 0; color: #31473d; padding: 11px 12px 7px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.55; }
+.template-preview-body strong { font-weight: 700; }
+.template-preview-body em { font-style: italic; }
 .template-preview-footer { display: block; color: #809087; padding: 0 12px 10px; font-size: 8px; }
 .template-preview-buttons { display: grid; border-top: 1px solid rgba(74,113,93,.13); background: rgba(255,255,255,.55); }
 .template-preview-button { display: grid; gap: 2px; justify-items: center; color: #176b4c; padding: 8px 10px 7px; text-align: center; }
