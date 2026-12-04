@@ -396,8 +396,29 @@ test('buildMetaComponentsFromHelixcerVariables supports nested buttons with defa
   ]);
 });
 
-test('buildMetaComponentsFromHelixcerVariables rejects malformed nested buttons', () => {
-  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
+test('inline single-button entry produces the same components as a one-item buttons list', () => {
+  const definition = {
+    variables: [
+      { component: 'body', key: '1', kind: 'text', parameterIndex: 0 },
+      { component: 'button', key: '1', kind: 'url', buttonIndex: 0, parameterIndex: 0 }
+    ]
+  };
+  const inline = buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'Asha' },
+    { component: 'button', index: 0, '1': 'track-abc' }
+  ], definition);
+  const nested = buildMetaComponentsFromHelixcerVariables([
+    { component: 'body', '1': 'Asha' },
+    { component: 'button', buttons: [{ index: 0, '1': 'track-abc' }] }
+  ], definition);
+  assert.deepEqual(inline, nested);
+  assert.deepEqual(nested, [
+    { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'track-abc' }] }
+  ]);
+});
+
+test('buildMetaComponentsFromHelixcerVariables rejects malformed nested buttons', () => {  assert.throws(() => buildMetaComponentsFromHelixcerVariables([
     { component: 'body', buttons: [{ '1': 'x' }] }
   ]), /only allowed on button entries/);
   assert.throws(() => buildMetaComponentsFromHelixcerVariables([
