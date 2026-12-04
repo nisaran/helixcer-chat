@@ -384,6 +384,16 @@ test("create WhatsApp template text is Arial and can insert WhatsApp bold, itali
   assert.match(styles, /#createTemplateBodyText,\s*\n#createTemplateHeaderText,\s*\n#createTemplateFooterText[\s\S]*font-family:\s*Arial,\s*sans-serif;\s*\n\s*font-style:\s*normal;\s*\n\s*font-weight:\s*400/);
 });
 
+test("create WhatsApp template name keeps lowercase letters, numbers, and underscores", () => {
+  assert.match(html, /id="createTemplateName"[^>]*pattern="\[a-z0-9_\]\+"/);
+  assert.match(html, /Spaces become underscores/);
+  assert.match(app, /function sanitizeCreateTemplateName/);
+  assert.match(app, /\.replace\(\/\\s\+\/g, "_"\)/);
+  assert.match(app, /\.replace\(\/\[\^a-z0-9_\]\/g, ""\)/);
+  assert.match(app, /normalizeCreateTemplateNameField\(event\.target\)/);
+  assert.match(app, /name: sanitizeCreateTemplateName\(\$\("createTemplateName"\)\.value\)/);
+});
+
 test("create WhatsApp template dialog defaults language to English en", () => {
   assert.match(app, /\["en", "English"\], \["en_US", "English \(US\)"\]/);
   assert.match(app, /languageSelect\.value = "en";/);
