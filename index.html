@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261204-template-preview-format">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-template-name">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-template-preview-format" defer></script>
+  <script src="./assets/app.js?v=20261204-template-name" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1889,7 +1889,7 @@
             <label class="field-label form-span">WhatsApp channel
               <select class="text-field" name="channelId" id="createTemplateChannel" required></select>
             </label>
-            <label class="field-label">Template name<input class="text-field" name="name" id="createTemplateName" required maxlength="512" pattern="[a-z0-9_]+" placeholder="order_confirmation"><span class="field-hint">Lowercase letters, numbers, and underscores only.</span></label>
+            <label class="field-label">Template name<input class="text-field" name="name" id="createTemplateName" required maxlength="512" pattern="[a-z0-9_]+" placeholder="order_confirmation" autocapitalize="none" spellcheck="false"><span class="field-hint">Lowercase letters, numbers, and underscores. Spaces become underscores.</span></label>
             <label class="field-label">Language
               <select class="text-field" name="language" id="createTemplateLanguage" required></select>
             </label>

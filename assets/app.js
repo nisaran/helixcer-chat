@@ -10146,6 +10146,25 @@
     });
   }
 
+  function sanitizeCreateTemplateName(value) {
+    return String(value || "")
+      .toLowerCase()
+      .replace(/\s+/g, "_")
+      .replace(/[^a-z0-9_]/g, "")
+      .replace(/^_+/g, "");
+  }
+
+  function normalizeCreateTemplateNameField(input) {
+    if (!input || input.readOnly || input.disabled) return;
+    const start = Number.isInteger(input.selectionStart) ? input.selectionStart : input.value.length;
+    const sanitizedBefore = sanitizeCreateTemplateName(input.value.slice(0, start));
+    const sanitized = sanitizeCreateTemplateName(input.value);
+    if (sanitized === input.value) return;
+    input.value = sanitized;
+    const cursor = Math.min(sanitizedBefore.length, sanitized.length);
+    input.setSelectionRange(cursor, cursor);
+  }
+
   function buildCreateTemplateDraft() {
     const headerFormat = $("createTemplateHeaderFormat").value;
     const headerExamples = createTemplateExampleMap("header");
@@ -10162,7 +10181,7 @@
         : { format: "NONE" };
     return {
       channelId: $("createTemplateChannel").value,
-      name: $("createTemplateName").value.trim().toLowerCase(),
+      name: sanitizeCreateTemplateName($("createTemplateName").value),
       language: $("createTemplateLanguage").value,
       category: $("createTemplateCategory").value,
       parameterFormat: $("createTemplateParameterFormat").value,
@@ -21978,6 +21997,7 @@
       if (event.target.closest("#mapTemplateCombobox")) return;
       setSearchableComboboxOpen(search, menu, false);
     });
+    $("createTemplateName")?.addEventListener("input", (event) => normalizeCreateTemplateNameField(event.target));
     ["createTemplateHeaderFormat", "createTemplateHeaderText", "createTemplateHeaderMedia", "createTemplateBodyText", "createTemplateFooterText", "createTemplateParameterFormat"]
       .forEach((id) => {
         const node = $(id);
