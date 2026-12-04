@@ -245,8 +245,8 @@
   };
 
   const providerLogoPaths = {
-    whatsapp_cloud: "./assets/provider-whatsapp.svg",
-    whatsapp: "./assets/provider-whatsapp.svg",
+    whatsapp_cloud: "./assets/provider-whatsapp.svg?v=20261204-integration-logos",
+    whatsapp: "./assets/provider-whatsapp.svg?v=20261204-integration-logos",
     telegram: "./assets/provider-telegram.svg",
     telegram_bot: "./assets/provider-telegram.svg",
     instagram: "./assets/provider-instagram.svg",
