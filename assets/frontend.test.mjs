@@ -1957,6 +1957,10 @@ test("Campaign page supports create flow, contact/upload audiences, and expandab
   assert.match(styles, /\.campaign-channel-option-copy\.is-inline/);
   assert.match(styles, /\.searchable-combobox-toggle/);
   assert.match(styles, /\.confirmation-note\.is-info/);
+  assert.match(styles, /\.confirmation-modal\s*\{[^}]*max-height:\s*calc\(100dvh - 32px\)/);
+  assert.match(styles, /\.confirmation-card\s*\{[^}]*display:\s*flex[^}]*overflow:\s*hidden/);
+  assert.match(styles, /\.confirmation-note\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(styles, /\.confirmation-card > \.modal-actions/);
   assert.match(html, /id="campaignTemplateSearch"[^>]*type="text"/);
   assert.match(app, /inline: true/);
   assert.match(styles, /\.campaign-contact-footer\s*\{[\s\S]*margin-top:\s*14px/);
