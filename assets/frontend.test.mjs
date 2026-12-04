@@ -6,6 +6,7 @@ const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
 const styles = await readFile(new URL("./styles.css", import.meta.url), "utf8");
 const instagramLogo = await readFile(new URL("./provider-instagram.svg", import.meta.url), "utf8");
+const whatsappLogo = await readFile(new URL("./provider-whatsapp.svg", import.meta.url), "utf8");
 const apiDocs = await readFile(new URL("../api-docs.html", import.meta.url), "utf8");
 const serviceWorker = await readFile(new URL("../sw.js", import.meta.url), "utf8");
 
@@ -400,6 +401,10 @@ test("Integration opens a grid page; TallyPrime card shows logo, detail, and con
   assert.match(styles, /\.integration-card/);
   assert.match(styles, /\.integration-surface/);
   assert.match(styles, /\.integration-logo/);
+  assert.match(styles, /\.integration-card-logo\s*\{[^}]*background:\s*#fff/);
+  assert.doesNotMatch(styles, /\.integration-card-logo\s*\{[^}]*background:\s*#000/);
+  assert.match(whatsappLogo, /fill="#FFFFFF"/);
+  assert.match(whatsappLogo, /fill="#25D366"/);
 });
 
 test("WhatsApp template library aggregates, previews, searches, and multi-filters every account", () => {

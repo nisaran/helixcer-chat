@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261204-widget-screens">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-integration-logos">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-widget-screens" defer></script>
+  <script src="./assets/app.js?v=20261204-integration-logos" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -122,11 +122,11 @@
             </button>
             <div class="nav-submenu nav-submenu-nested" id="channelDataNavChildren" hidden>
               <button class="nav-button nav-subitem" type="button" data-route="whatsapp-templates" data-permission="channels.templates">
-                <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
+                <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-integration-logos" alt=""></span>
                 <span>WhatsApp Templates</span>
               </button>
               <button class="nav-button nav-subitem" type="button" data-route="whatsapp-payments" data-permission="channels.payments">
-                <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg" alt=""></span>
+                <span class="nav-icon nav-provider-icon" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-integration-logos" alt=""></span>
                 <span>WhatsApp Payment</span>
               </button>
               <button class="nav-button nav-subitem" type="button" data-route="import-chat" data-permission="channels.import">
@@ -331,7 +331,7 @@
                     </span>
                     <span class="chat-company" id="chatCompany" hidden></span>
                     <span class="chat-meta" hidden>
-                      <span class="chat-channel-badge" id="chatChannelBadge" hidden><img id="chatProviderLogo" alt="" src="./assets/provider-whatsapp.svg"><span id="chatChannel">Channel</span></span>
+                      <span class="chat-channel-badge" id="chatChannelBadge" hidden><img id="chatProviderLogo" alt="" src="./assets/provider-whatsapp.svg?v=20261204-integration-logos"><span id="chatChannel">Channel</span></span>
                       <span id="chatPresence">Recently active</span>
                     </span>
                   </span>
@@ -1329,14 +1329,14 @@
         <section class="surface settings-surface integrations-surface" aria-label="Available integrations">
           <div class="integrations-grid">
             <button class="integration-card" type="button" data-route="integration/website-widget" aria-label="Open Website Widget integration">
-              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-widget-screens" alt=""></span>
+              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-integration-logos" alt=""></span>
               <span class="integration-card-body">
                 <strong>Website Widget</strong>
                 <span>Add a WhatsApp chat button to your website.</span>
               </span>
             </button>
             <button class="integration-card" type="button" data-route="integration/tallyprime" aria-label="Open TallyPrime integration">
-              <span class="integration-card-logo" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261122-integrations-grid" alt=""></span>
+              <span class="integration-card-logo" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261204-integration-logos" alt=""></span>
               <span class="integration-card-body">
                 <strong>TallyPrime</strong>
                 <span>Send WhatsApp messages for sales, receipts, and outstanding reminders from Tally.</span>
@@ -1508,7 +1508,7 @@
         </div>
         <section class="surface settings-surface integration-surface" aria-label="TallyPrime integration">
           <div class="integration-hero">
-            <span class="integration-logo is-tally" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261122-integrations-grid" alt=""></span>
+            <span class="integration-logo is-tally" aria-hidden="true"><img src="./assets/integration-tallyprime.png?v=20261204-integration-logos" alt=""></span>
             <div class="integration-copy">
               <strong>Helixcer TallyPrime connector</strong>
               <p>Use the connector inside TallyPrime to send WhatsApp messages for sale vouchers, receipt confirmations, outstanding reminders, and similar day-to-day accounts messages—quickly, without leaving Tally.</p>
@@ -1719,7 +1719,7 @@
       </div>
 
       <section class="provider-fields" data-provider-fields="whatsapp_cloud" hidden>
-        <div class="provider-form-head"><img class="provider-mark whatsapp" src="./assets/provider-whatsapp.svg" alt=""><div><strong>WhatsApp Cloud API</strong><span>Choose how you want to connect this WhatsApp account.</span></div></div>
+        <div class="provider-form-head"><img class="provider-mark whatsapp" src="./assets/provider-whatsapp.svg?v=20261204-integration-logos" alt=""><div><strong>WhatsApp Cloud API</strong><span>Choose how you want to connect this WhatsApp account.</span></div></div>
         <div class="provider-setup-chooser" id="whatsappSetupChooser" role="group" aria-label="WhatsApp setup method">
           <button class="secondary-button provider-setup-option" type="button" id="whatsappSetupManual" data-action="provider-setup-manual" data-provider="whatsapp_cloud" aria-pressed="false">Manual Setup</button>
           <button class="facebook-login-button provider-setup-option" type="button" id="whatsappSetupFacebook" data-action="provider-setup-login" data-provider="whatsapp_cloud" disabled aria-disabled="true" aria-label="Login with Facebook">
