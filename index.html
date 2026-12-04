@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261204-website-widget">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-widget-style">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-website-widget" defer></script>
+  <script src="./assets/app.js?v=20261204-widget-style" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1329,7 +1329,7 @@
         <section class="surface settings-surface integrations-surface" aria-label="Available integrations">
           <div class="integrations-grid">
             <button class="integration-card" type="button" data-route="integration/website-widget" aria-label="Open Website Widget integration">
-              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-website-widget" alt=""></span>
+              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-widget-style" alt=""></span>
               <span class="integration-card-body">
                 <strong>Website Widget</strong>
                 <span>Add a WhatsApp chat button to a client website.</span>
@@ -1352,7 +1352,7 @@
             <button class="integration-back" type="button" data-route="integrations">← All integrations</button>
             <p class="eyebrow">Integration</p>
             <h2 id="integrationWebsiteWidgetTitle">Website Widget</h2>
-            <p>Choose a WhatsApp channel and where the button sits. Copy the snippet into the client website, just before the closing body tag.</p>
+            <p>Choose a WhatsApp channel, button position, icon, font, and the message visitors see. Copy the snippet into the client website, just before the closing body tag.</p>
           </div>
         </div>
         <section class="surface settings-surface integration-surface is-website-widget" aria-label="Website widget integration">
@@ -1366,6 +1366,36 @@
                   <option value="right">Bottom right</option>
                   <option value="left">Bottom left</option>
                 </select>
+              </label>
+              <div class="website-widget-options">
+                <label class="field-label">Icon
+                  <select class="text-field" id="websiteWidgetIcon">
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="chat">Chat bubble</option>
+                    <option value="message">Envelope</option>
+                    <option value="headset">Headset</option>
+                    <option value="phone">Phone</option>
+                  </select>
+                </label>
+                <label class="field-label">Font
+                  <select class="text-field" id="websiteWidgetFont">
+                    <option value="arial">Arial</option>
+                    <option value="georgia">Georgia</option>
+                    <option value="verdana">Verdana</option>
+                    <option value="trebuchet">Trebuchet MS</option>
+                    <option value="courier">Courier New</option>
+                  </select>
+                </label>
+                <label class="field-label">Text size
+                  <select class="text-field" id="websiteWidgetSize">
+                    <option value="small">Small</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field-label">Widget text
+                <textarea class="text-field" id="websiteWidgetMessage" rows="3" maxlength="280">We are here to help you! Chat with us on WhatsApp for any queries.</textarea>
               </label>
               <p class="field-help" id="websiteWidgetEmpty" hidden>Add a WhatsApp channel before creating a website widget.</p>
               <label class="field-label">Website code
