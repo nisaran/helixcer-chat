@@ -1166,24 +1166,11 @@ button.message-payment-action.is-action:active {
   border-left: 13px solid #fff;
   margin-left: 3px;
 }
-.message-referral-body { display: grid; gap: 6px; padding: 10px 14px 4px; }
+.message-referral-body { display: grid; gap: 6px; padding: 10px 14px 12px; }
+.message-referral-media.is-link { display: block; cursor: pointer; }
 .message-referral-source { color: #8696a0; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 1.3; }
 .message-referral-headline { color: #111b21; font-size: 15px; font-weight: 700; line-height: 1.35; }
 .message-referral-text { margin: 0; color: #3f4a47; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.message-referral-link {
-  display: block;
-  margin: 8px 14px 12px;
-  padding: 8px 12px;
-  border: 1px solid #dde3e0;
-  border-radius: 8px;
-  background: #fff;
-  color: #0a7ea4;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-  text-decoration: none;
-}
-.message-referral-link:hover { background: #f5f8f7; color: #075e7a; }
 .message-bubble.is-referral .message-text { padding: 10px 14px 0; }
 .message-bubble.is-referral .message-foot {
   margin: 0;

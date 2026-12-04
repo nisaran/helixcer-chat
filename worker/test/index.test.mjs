@@ -373,6 +373,10 @@ test('serves Click to WhatsApp referrals from storage and renders their card', a
   assert.match(cssSource, /\.message-bubble\.is-referral\s+\.message-text\s*\{[^}]*padding:\s*10px 14px 0/);
   assert.doesNotMatch(cssSource, /\.message-bubble\.is-referral\s*\{[^}]*background:\s*#fff/);
   assert.match(cssSource, /\.message-referral-media/);
+  assert.doesNotMatch(appSource, /View ad/);
+  assert.doesNotMatch(cssSource, /\.message-referral-link/);
+  assert.match(appSource, /const adUrl = referral\.sourceUrl \|\| referral\.videoUrl/);
+  assert.match(appSource, /message-referral-media is-link/);
 });
 
 test('extracts Click to WhatsApp referral from legacy raw WhatsApp webhook payload_json', () => {
