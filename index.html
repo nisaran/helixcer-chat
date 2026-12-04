@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261204-widget-style">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261204-widget-color">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-widget-style" defer></script>
+  <script src="./assets/app.js?v=20261204-widget-color" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1329,7 +1329,7 @@
         <section class="surface settings-surface integrations-surface" aria-label="Available integrations">
           <div class="integrations-grid">
             <button class="integration-card" type="button" data-route="integration/website-widget" aria-label="Open Website Widget integration">
-              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-widget-style" alt=""></span>
+              <span class="integration-card-logo is-whatsapp" aria-hidden="true"><img src="./assets/provider-whatsapp.svg?v=20261204-widget-color" alt=""></span>
               <span class="integration-card-body">
                 <strong>Website Widget</strong>
                 <span>Add a WhatsApp chat button to a client website.</span>
@@ -1375,6 +1375,17 @@
                     <option value="message">Envelope</option>
                     <option value="headset">Headset</option>
                     <option value="phone">Phone</option>
+                  </select>
+                </label>
+                <label class="field-label">Colour
+                  <select class="text-field" id="websiteWidgetColor">
+                    <option value="green" selected>WhatsApp green</option>
+                    <option value="teal">Teal</option>
+                    <option value="blue">Blue</option>
+                    <option value="purple">Purple</option>
+                    <option value="orange">Orange</option>
+                    <option value="red">Red</option>
+                    <option value="dark">Dark</option>
                   </select>
                 </label>
                 <label class="field-label">Font

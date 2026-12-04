@@ -14711,10 +14711,11 @@
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
   };
-  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261204-widget-style";
+  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261204-widget-color";
   const WEBSITE_WIDGET_ICONS = new Set(["whatsapp", "chat", "message", "headset", "phone"]);
   const WEBSITE_WIDGET_FONTS = new Set(["arial", "georgia", "verdana", "trebuchet", "courier"]);
   const WEBSITE_WIDGET_SIZES = new Set(["small", "medium", "large"]);
+  const WEBSITE_WIDGET_COLORS = new Set(["green", "teal", "blue", "purple", "orange", "red", "dark"]);
 
   function websiteWidgetPhoneDigits(value) {
     return String(value || "").replace(/\D/g, "");
@@ -14732,17 +14733,19 @@
     return allowed.has(value) ? value : fallback;
   }
 
-  function websiteWidgetSnippet({ phone, position, icon, font, size, message } = {}) {
+  function websiteWidgetSnippet({ phone, position, icon, font, size, color, message } = {}) {
     const digits = websiteWidgetPhoneDigits(phone);
     const side = position === "left" ? "left" : "right";
     const chosenIcon = websiteWidgetChoice(icon, WEBSITE_WIDGET_ICONS, "whatsapp");
     const chosenFont = websiteWidgetChoice(font, WEBSITE_WIDGET_FONTS, "arial");
     const chosenSize = websiteWidgetChoice(size, WEBSITE_WIDGET_SIZES, "medium");
+    const chosenColor = websiteWidgetChoice(color, WEBSITE_WIDGET_COLORS, "green");
     const text = String(message || "").trim();
     const attrs = [
       `data-phone="${digits}"`,
       `data-position="${side}"`,
       `data-icon="${chosenIcon}"`,
+      `data-color="${chosenColor}"`,
       `data-font="${chosenFont}"`,
       `data-size="${chosenSize}"`,
     ];
@@ -14791,10 +14794,11 @@
     const icon = websiteWidgetChoice($("websiteWidgetIcon")?.value, WEBSITE_WIDGET_ICONS, "whatsapp");
     const font = websiteWidgetChoice($("websiteWidgetFont")?.value, WEBSITE_WIDGET_FONTS, "arial");
     const size = websiteWidgetChoice($("websiteWidgetSize")?.value, WEBSITE_WIDGET_SIZES, "medium");
+    const color = websiteWidgetChoice($("websiteWidgetColor")?.value, WEBSITE_WIDGET_COLORS, "green");
     const message = String($("websiteWidgetMessage")?.value || "");
     const code = $("websiteWidgetCode");
     const copy = $("websiteWidgetCopy");
-    if (code) code.value = phone ? websiteWidgetSnippet({ phone, position, icon, font, size, message }) : "";
+    if (code) code.value = phone ? websiteWidgetSnippet({ phone, position, icon, font, size, color, message }) : "";
     if (copy) copy.disabled = !phone;
     const frame = $("websiteWidgetPreview");
     if (!frame) return;
@@ -14807,6 +14811,7 @@
       `data-phone="${phone}"`,
       `data-position="${position}"`,
       `data-icon="${icon}"`,
+      `data-color="${color}"`,
       `data-font="${font}"`,
       `data-size="${size}"`,
       `data-message="${websiteWidgetAttr(message)}"`,
@@ -21545,7 +21550,7 @@
       event.preventDefault();
       saveAutomationSettings(event.currentTarget);
     });
-    ["websiteWidgetChannel", "websiteWidgetPosition", "websiteWidgetIcon", "websiteWidgetFont", "websiteWidgetSize"]
+    ["websiteWidgetChannel", "websiteWidgetPosition", "websiteWidgetIcon", "websiteWidgetColor", "websiteWidgetFont", "websiteWidgetSize"]
       .forEach((id) => $(id)?.addEventListener("change", syncWebsiteWidgetCode));
     $("websiteWidgetMessage")?.addEventListener("input", syncWebsiteWidgetCode);
     $("websiteWidgetCopy")?.addEventListener("click", () => copyWebsiteWidgetCode());
