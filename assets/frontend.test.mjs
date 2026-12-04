@@ -1270,9 +1270,10 @@ test("the chat header shows a live reply-window countdown for WhatsApp, Facebook
   assert.equal(replyWindowUrgency(new Date(now + 5 * 3600 * 1000 + 1000).toISOString(), now), "orange");
   assert.equal(replyWindowUrgency(new Date(now + 5 * 3600 * 1000).toISOString(), now), "red");
   assert.equal(replyWindowUrgency(new Date(now + 30 * 60 * 1000).toISOString(), now), "red");
-  assert.equal(replyWindowUrgency(new Date(now).toISOString(), now), "red");
-  assert.equal(replyWindowUrgency(new Date(now - 1000).toISOString(), now), "red");
-  assert.match(timerSource(), /const urgency = expired \? "red"/);
+  assert.equal(replyWindowUrgency(new Date(now).toISOString(), now), "");
+  assert.equal(replyWindowUrgency(new Date(now - 1000).toISOString(), now), "");
+  assert.match(timerSource(), /const urgency = expired \? ""/);
+  assert.match(styles, /\.reply-window-bar\[data-expired="true"\]\s*\{[^}]*background:\s*#f3f5f3/);
   assert.match(styles, /\.reply-window-bar\[data-urgency="orange"\]/);
   assert.match(styles, /\.reply-window-bar\[data-urgency="red"\]/);
   assert.match(timerSource(), /host\.dataset\.urgency = urgency/);

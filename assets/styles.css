@@ -760,11 +760,15 @@ html.vv-keyboard-open .composer {
   background: #fff6eb;
   color: #c2610a;
 }
-.reply-window-bar[data-urgency="red"],
-.reply-window-bar[data-expired="true"] {
+.reply-window-bar[data-urgency="red"] {
   border-bottom-color: #f0b4aa;
   background: #fff1ee;
   color: #c43828;
+}
+.reply-window-bar[data-expired="true"] {
+  border-bottom-color: var(--line);
+  background: #f3f5f3;
+  color: var(--muted);
 }
 .conversation-menu-wrap { position: relative; flex: 0 0 auto; }
 .conversation-more-button { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: #697572; padding: 0; }
