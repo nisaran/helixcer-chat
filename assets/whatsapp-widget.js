@@ -3,13 +3,10 @@
   if (!script || document.getElementById("hx-whatsapp-widget")) return;
   const phone = String(script.getAttribute("data-phone") || "").replace(/\D/g, "");
   if (phone.length < 8) return;
-  const position = script.getAttribute("data-position") === "left" ? "left" : "right";
   const title = script.getAttribute("data-title") || "Hi there!";
-  const message = script.getAttribute("data-message") || "We are here to help you! Chat with us on WhatsApp for any queries.";
+  const defaultMessage = "We are here to help you! Chat with us on WhatsApp for any queries.";
   const buttonLabel = script.getAttribute("data-label") || "Start chat";
-  const icon = ["whatsapp", "chat", "message", "headset", "phone"].includes(script.getAttribute("data-icon"))
-    ? script.getAttribute("data-icon")
-    : "whatsapp";
+  const iconNames = ["whatsapp", "chat", "message", "headset", "phone"];
   const fonts = {
     arial: "Arial, Helvetica, sans-serif",
     georgia: "Georgia, serif",
@@ -17,10 +14,6 @@
     trebuchet: "\"Trebuchet MS\", sans-serif",
     courier: "\"Courier New\", Courier, monospace",
   };
-  const font = fonts[script.getAttribute("data-font")] ? script.getAttribute("data-font") : "arial";
-  const size = ["small", "medium", "large"].includes(script.getAttribute("data-size"))
-    ? script.getAttribute("data-size")
-    : "medium";
   const colors = {
     green: ["#22c15e", "#1aaf52"],
     teal: ["#0d9488", "#0b7d73"],
@@ -30,8 +23,25 @@
     red: ["#dc2626", "#b91c1c"],
     dark: ["#1f2937", "#111827"],
   };
-  const color = colors[script.getAttribute("data-color")] ? script.getAttribute("data-color") : "green";
   const whatsappLogo = "https://pub-b4499776d4ea416a8f12772bf91952a3.r2.dev/Helixcer-Chat/whatsapp-widget.png";
+  const scales = ["small", "medium", "large"];
+  const readScreen = (prefix) => {
+    const attr = (name) => script.getAttribute(prefix ? `data-${prefix}-${name}` : `data-${name}`);
+    if (prefix && !["position", "icon", "color", "font", "size", "icon-size", "message"].some((name) => script.hasAttribute(`data-${prefix}-${name}`))) {
+      return null;
+    }
+    return {
+      position: attr("position") === "left" ? "left" : "right",
+      icon: iconNames.includes(attr("icon")) ? attr("icon") : "whatsapp",
+      font: fonts[attr("font")] ? attr("font") : "arial",
+      size: scales.includes(attr("size")) ? attr("size") : "medium",
+      iconSize: scales.includes(attr("icon-size")) ? attr("icon-size") : "medium",
+      color: colors[attr("color")] ? attr("color") : "green",
+      message: attr("message") || defaultMessage,
+    };
+  };
+  const desktopSettings = readScreen("");
+  const mobileSettings = readScreen("mobile");
   const startOpen = script.getAttribute("data-open") === "true";
   const icons = {
     whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.7-1.2A9 9 0 1 0 12 3Zm4.8 12.8c-.2.6-1.2 1.1-2 1.2-.5.1-1.2.2-3.5-.7-2.8-1.2-4.6-4.1-4.7-4.3-.2-.2-1.2-1.6-1.2-3s.8-2.1 1.1-2.4c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.4.7c-.1.2-.2.3-.1.5.4.7 1.1 1.5 1.8 2 .8.5 1.4.7 1.6.8.2.1.4.1.5-.1l.8-.9c.2-.2.4-.2.6-.1l1.8.8c.2.1.4.2.4.4 0 .1 0 .6-.2 1.2Z"/>',
@@ -45,10 +55,6 @@
     if (!document.body || document.getElementById("hx-whatsapp-widget")) return;
     const host = document.createElement("div");
     host.id = "hx-whatsapp-widget";
-    host.className = ["size-" + size, position === "left" ? "left" : "", icon === "whatsapp" ? "logo" : ""].filter(Boolean).join(" ");
-    host.style.fontFamily = fonts[font];
-    host.style.setProperty("--hxw", colors[color][0]);
-    host.style.setProperty("--hxw-hover", colors[color][1]);
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>
@@ -100,11 +106,14 @@
         a svg, a img { width: 22px; height: 22px; flex: 0 0 22px; fill: currentColor; object-fit: contain; }
         a:hover { background: var(--hxw-hover, #1aaf52); }
         small { display: block; margin-top: 12px; color: #5d6a66; font-size: 12px; }
+        :host { --hxw-icon: 56px; }
+        :host(.icon-small) { --hxw-icon: 44px; }
+        :host(.icon-large) { --hxw-icon: 72px; }
         .launcher {
           display: grid;
           place-items: center;
-          width: 56px;
-          height: 56px;
+          width: var(--hxw-icon);
+          height: var(--hxw-icon);
           border: 0;
           border-radius: 50%;
           background: var(--hxw, #22c15e);
@@ -114,8 +123,8 @@
           padding: 0;
         }
         .launcher:hover { background: var(--hxw-hover, #1aaf52); }
-        .launcher svg { width: 30px; height: 30px; fill: currentColor; }
-        .launcher img.mark { width: 56px; height: 56px; object-fit: contain; display: none; }
+        .launcher svg { width: calc(var(--hxw-icon) * .54); height: calc(var(--hxw-icon) * .54); fill: currentColor; }
+        .launcher img.mark { width: var(--hxw-icon); height: var(--hxw-icon); object-fit: contain; display: none; }
         :host(.logo) .launcher { background: transparent; box-shadow: none; }
         :host(.logo:not(.open)) .launcher:hover { background: transparent; }
         :host(.logo) .launcher img.mark { display: block; }
@@ -142,18 +151,39 @@
         <svg class="close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
     `;
-    shadow.querySelectorAll("[data-icon]").forEach((node) => {
-      node.innerHTML = icon === "whatsapp" ? "" : icons[icon];
-      node.hidden = icon === "whatsapp";
-    });
-    if (icon === "whatsapp") {
-      shadow.querySelectorAll("img").forEach((image) => {
-        image.src = whatsappLogo;
-        image.hidden = false;
+    const apply = (settings) => {
+      const open = host.classList.contains("open");
+      host.className = [
+        "size-" + settings.size,
+        "icon-" + settings.iconSize,
+        settings.position === "left" ? "left" : "",
+        settings.icon === "whatsapp" ? "logo" : "",
+        open ? "open" : "",
+      ].filter(Boolean).join(" ");
+      host.style.fontFamily = fonts[settings.font];
+      host.style.setProperty("--hxw", colors[settings.color][0]);
+      host.style.setProperty("--hxw-hover", colors[settings.color][1]);
+      shadow.querySelector("h2").textContent = title;
+      shadow.querySelector("p").textContent = settings.message;
+      shadow.querySelectorAll("[data-icon]").forEach((node) => {
+        node.innerHTML = settings.icon === "whatsapp" ? "" : icons[settings.icon];
+        node.hidden = settings.icon === "whatsapp";
       });
-    }
-    shadow.querySelector("h2").textContent = title;
-    shadow.querySelector("p").textContent = message;
+      shadow.querySelectorAll("img").forEach((image) => {
+        if (settings.icon === "whatsapp") {
+          image.src = whatsappLogo;
+          image.hidden = false;
+        } else {
+          image.hidden = true;
+          image.removeAttribute("src");
+        }
+      });
+    };
+    const choose = () => (mobileSettings && window.matchMedia("(max-width: 640px)").matches ? mobileSettings : desktopSettings);
+    apply(choose());
+    const screenQuery = window.matchMedia("(max-width: 640px)");
+    if (screenQuery.addEventListener) screenQuery.addEventListener("change", () => apply(choose()));
+    else screenQuery.addListener(() => apply(choose()));
     const link = shadow.querySelector("a");
     link.href = `https://wa.me/${phone}`;
     link.querySelector("span").textContent = buttonLabel;

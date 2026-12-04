@@ -3120,19 +3120,30 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .integration-card-logo.is-whatsapp,
 .integration-logo.is-whatsapp { background: #e8f8ef; border-color: #b7e7cf; }
 .integration-surface.is-website-widget { max-width: 980px; }
-.website-widget-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
+.website-widget-layout { display: grid; grid-template-columns: 1fr; gap: 22px; align-items: start; }
 .website-widget-form { display: grid; gap: 14px; }
+.website-widget-screens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.website-widget-screen { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 14px; background: #fbfcfb; padding: 14px; }
+.website-widget-screen legend { padding: 0 4px; color: var(--ink); font-size: 13px; font-weight: 760; }
+.website-widget-screen .field-label { margin-top: 12px; }
 .website-widget-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.website-widget-note { margin: 0; color: var(--ink); font-size: 16px; font-weight: 650; line-height: 1.5; }
+.website-widget-note code { font-size: 14px; }
+.website-widget-preview-bar { display: flex; gap: 8px; padding: 10px; }
+.website-widget-preview-bar button { min-height: 32px; border: 1px solid var(--line); border-radius: 999px; background: white; color: #3d4946; padding: 4px 12px; font-size: 12px; font-weight: 750; }
+.website-widget-preview-bar button.is-active { border-color: #b7e7cf; background: #e8f8ef; color: #146b45; }
 .website-widget-code { min-height: 132px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.5; }
 .website-widget-code-actions { display: grid; gap: 8px; justify-items: start; }
-.website-widget-preview { height: 460px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: #f4f7f6; }
-.website-widget-preview iframe { width: 100%; height: 100%; border: 0; background: transparent; }
+.website-widget-preview { height: 640px; overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: #f4f7f6; }
+.website-widget-preview iframe { width: max(100%, 760px); height: 588px; border: 0; background: transparent; }
+.website-widget-preview.is-mobile iframe { width: 390px; margin: 0 auto; display: block; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 .integration-actions { display: grid; gap: 8px; justify-items: start; }
 .integration-actions .primary-button { text-decoration: none; }
 @media (max-width: 640px) {
   .integrations-grid { grid-template-columns: 1fr; }
   .integration-hero { grid-template-columns: 1fr; }
   .website-widget-layout { grid-template-columns: 1fr; }
+  .website-widget-screens { grid-template-columns: 1fr; }
   .website-widget-options { grid-template-columns: 1fr; }
   .website-widget-preview { height: 380px; }
 }

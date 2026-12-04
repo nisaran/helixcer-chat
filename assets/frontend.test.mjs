@@ -320,6 +320,13 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(html, /id="websiteWidgetFont"/);
   assert.match(html, /id="websiteWidgetSize"/);
   assert.match(html, /id="websiteWidgetMessage"/);
+  assert.match(html, /id="websiteWidgetIconSize"/);
+  assert.match(html, /id="websiteWidgetPositionMobile"/);
+  assert.match(html, /id="websiteWidgetIconSizeMobile"/);
+  assert.match(html, /id="websiteWidgetMessageMobile"/);
+  assert.match(html, /class="website-widget-note"/);
+  assert.match(html, /Paste this code before <code>&lt;\/body&gt;<\/code> on your website/);
+  assert.doesNotMatch(html, /on the client website/);
   assert.match(html, /<option value="right">Bottom right<\/option>/);
   assert.match(html, /<option value="left">Bottom left<\/option>/);
   assert.match(html, /<option value="headset">Headset<\/option>/);
@@ -328,8 +335,11 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(app, /"website-widget":\s*\{\s*label:\s*"Website Widget"/);
   assert.match(app, /integrationSlug === "website-widget"/);
   assert.match(styles, /\.website-widget-layout/);
+  assert.match(styles, /\.website-widget-note\s*\{[^}]*font-size:\s*16px/);
+  assert.match(widget, /max-width: 640px/);
+  assert.match(widget, /data-\$\{prefix\}/);
   assert.match(widget, /https:\/\/wa\.me\/\$\{phone\}/);
-  assert.match(widget, /data-position/);
+  assert.match(widget, /"position"/);
   assert.match(widget, /attachShadow/);
   const start = app.indexOf("const WEBSITE_WIDGET_SCRIPT");
   const end = app.indexOf("function websiteWidgetPhone(", start);
@@ -343,23 +353,26 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(websiteWidgetSnippet({ phone: "9199", position: "left" }), /data-position="left"/);
   const styled = websiteWidgetSnippet({
     phone: "916282010794",
-    position: "left",
-    icon: "headset",
-    font: "georgia",
-    size: "large",
-    color: "blue",
-    message: 'Hello "team" & friends',
+    desktop: { position: "left", icon: "headset", font: "georgia", size: "large", iconSize: "large", color: "blue", message: 'Hello "team" & friends' },
+    mobile: { position: "right", icon: "phone", font: "arial", size: "small", iconSize: "small", color: "purple", message: "Chat on mobile" },
   });
   assert.match(styled, /data-icon="headset"/);
   assert.match(styled, /data-color="blue"/);
   assert.match(styled, /data-font="georgia"/);
   assert.match(styled, /data-size="large"/);
+  assert.match(styled, /data-icon-size="large"/);
   assert.match(styled, /data-message="Hello &quot;team&quot; &amp; friends"/);
-  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-icon="whatsapp" data-color="green" data-font="arial" data-size="medium"/);
+  assert.match(styled, /data-mobile-position="right"/);
+  assert.match(styled, /data-mobile-icon="phone"/);
+  assert.match(styled, /data-mobile-icon-size="small"/);
+  assert.match(styled, /data-mobile-color="purple"/);
+  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-icon="whatsapp"/);
+  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-color="green"/);
+  assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-icon-size="medium"/);
   assert.match(widget, /whatsapp-widget\.png/);
   assert.match(widget, /data-icon/);
-  assert.match(widget, /data-font/);
-  assert.match(widget, /data-size/);
+  assert.match(widget, /"font"/);
+  assert.match(widget, /"icon-size"/);
 });
 
 test("Integration opens a grid page; TallyPrime card shows logo, detail, and connector download", () => {
