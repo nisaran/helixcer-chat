@@ -192,14 +192,22 @@ test('billing periods store the discounted amount for the whole term', async () 
     taxPercent: '18',
     billingPeriods: true,
     quarterlyDiscount: '10',
+    halfYearlyDiscount: '15',
     yearlyDiscount: '20'
   });
   const quarterly = created.item.periods.find(item => item.key === 'quarterly');
+  const halfYearly = created.item.periods.find(item => item.key === 'halfyearly');
   const yearly = created.item.periods.find(item => item.key === 'yearly');
+  assert.deepEqual(created.item.periods.map(item => item.key), ['monthly', 'quarterly', 'halfyearly', 'yearly']);
   assert.equal(quarterly.price.baseAmount, '537.30');
   assert.equal(quarterly.perMonthAmount, '179.10');
   assert.equal(quarterly.discountPercent, '10.00');
   assert.equal(quarterly.validityDays, 90);
+  assert.equal(halfYearly.price.baseAmount, '1014.90');
+  assert.equal(halfYearly.perMonthAmount, '169.15');
+  assert.equal(halfYearly.discountPercent, '15.00');
+  assert.equal(halfYearly.validityDays, 180);
+  assert.equal(halfYearly.suffix, 'half year');
   assert.equal(yearly.price.baseAmount, '1910.40');
   assert.equal(yearly.validityDays, 365);
   const today = businessToday();

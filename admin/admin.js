@@ -859,8 +859,9 @@ function refreshPlanPrice() {
   preview.hidden = !enabled;
   if (!enabled) return;
   const quarterly = periodAmount(form.baseAmount.value, 3, form.quarterlyDiscount.value);
+  const halfYearly = periodAmount(form.baseAmount.value, 6, form.halfYearlyDiscount.value);
   const yearly = periodAmount(form.baseAmount.value, 12, form.yearlyDiscount.value);
-  preview.textContent = `Monthly ₹${form.baseAmount.value || '0'} for 30 days. Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month). Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month). Tax is added on top.`;
+  preview.textContent = `Monthly ₹${form.baseAmount.value || '0'} for 30 days. Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month). Half yearly ₹${halfYearly.amount} (₹${halfYearly.perMonth} / month) for 180 days. Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month). Tax is added on top.`;
 }
 
 function readPlanForm() {
@@ -882,6 +883,7 @@ function readPlanForm() {
     validityDays: form.validityDays.value.trim(),
     billingPeriods: Boolean(form.billingPeriods.checked),
     quarterlyDiscount: form.quarterlyDiscount.value,
+    halfYearlyDiscount: form.halfYearlyDiscount.value,
     yearlyDiscount: form.yearlyDiscount.value,
     features,
     limits
@@ -905,8 +907,10 @@ function fillPlanForm(plan) {
   form.validityDays.value = plan?.validityDays ? String(plan.validityDays) : '';
   form.billingPeriods.checked = Boolean(plan?.billingPeriods);
   const quarterly = (plan?.periods || []).find(item => item.key === 'quarterly');
+  const halfYearly = (plan?.periods || []).find(item => item.key === 'halfyearly');
   const yearly = (plan?.periods || []).find(item => item.key === 'yearly');
   form.quarterlyDiscount.value = quarterly?.discountPercent || '0';
+  form.halfYearlyDiscount.value = halfYearly?.discountPercent || '0';
   form.yearlyDiscount.value = yearly?.discountPercent || '0';
   refreshPlanPrice();
   state.editingPlanId = plan?.planId || '';
@@ -1013,7 +1017,7 @@ async function setPlanStatus(plan, status) {
 }
 
 buildPlanFields();
-['baseAmount', 'taxPercent', 'quarterlyDiscount', 'yearlyDiscount'].forEach(name => {
+['baseAmount', 'taxPercent', 'quarterlyDiscount', 'halfYearlyDiscount', 'yearlyDiscount'].forEach(name => {
   $('planForm')?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshPlanPrice);
 });
 $('planForm')?.querySelector('[name="billingPeriods"]')?.addEventListener('change', refreshPlanPrice);
