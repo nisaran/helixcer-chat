@@ -112,6 +112,7 @@ function setTab(tab) {
   if (tab === 'admins') loadAdmins();
   if (tab === 'clients') loadClients();
   if (tab === 'notifications') loadNotifications();
+  if (tab === 'plans') loadPlans();
 }
 
 /* Overview */
@@ -200,6 +201,13 @@ function renderClients() {
       badge.textContent = 'Internal';
       company.append(badge);
     }
+    const planLine = planSummary(item.plan);
+    if (planLine) {
+      const plan = document.createElement('span');
+      plan.className = 'sub';
+      plan.textContent = planLine;
+      company.append(plan);
+    }
     const owner = cell(item.owner.email || '—');
     if (item.owner.displayName) {
       const name = document.createElement('span');
@@ -260,6 +268,7 @@ $('createForm').addEventListener('submit', async event => {
 /* Client detail */
 async function openClient(workspaceId) {
   try {
+    if (!state.plansLoaded) await loadPlans();
     const data = await api(`/api/platform/clients/${encodeURIComponent(workspaceId)}`);
     state.detail = data;
     renderDetail(data);
@@ -303,6 +312,7 @@ function renderDetail(data) {
   form.country.value = item.profile.country;
   form.taxDetails.value = item.profile.taxDetails;
   form.notes.value = item.notes;
+  renderClientPlan(data);
   renderMembers(data.members || []);
   renderPendingInvites(data.invitations || []);
 }
@@ -745,11 +755,250 @@ $('signOut').addEventListener('click', async () => {
   showGate('You have been signed out.');
 });
 
+const PLAN_FEATURES = [
+  ['chat', 'Chat'],
+  ['contacts', 'Contacts'],
+  ['campaigns', 'Campaigns'],
+  ['channels', 'Channels'],
+  ['templates', 'WhatsApp templates'],
+  ['payments', 'WhatsApp payments'],
+  ['importChat', 'Import chat'],
+  ['integrations', 'Integrations'],
+  ['api', 'Developer API'],
+  ['team', 'Team'],
+  ['automation', 'Automation']
+];
+const PLAN_LIMITS = [
+  ['members', 'Team members'],
+  ['channels', 'Channels'],
+  ['contacts', 'Contacts'],
+  ['campaigns', 'Campaigns']
+];
+
+function planSummary(plan) {
+  if (!plan) return '';
+  if (plan.currentName && plan.scheduledName) return `${plan.currentName} · ${plan.scheduledName} from ${plan.scheduledFrom}`;
+  if (plan.currentName) return plan.currentName;
+  if (plan.scheduledName) return `${plan.scheduledName} from ${plan.scheduledFrom}`;
+  return '';
+}
+
+function indiaDate(offsetDays = 0) {
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  const [year, month, day] = today.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + offsetDays));
+  return next.toISOString().slice(0, 10);
+}
+
+function buildPlanFields() {
+  const features = $('planFeatures');
+  const limits = $('planLimits');
+  if (!features || features.childElementCount) return;
+  PLAN_FEATURES.forEach(([key, label]) => {
+    const field = document.createElement('label');
+    field.className = 'plan-check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.name = `feature-${key}`;
+    input.checked = true;
+    field.append(input, document.createTextNode(label));
+    features.append(field);
+  });
+  PLAN_LIMITS.forEach(([key, label]) => {
+    const field = document.createElement('label');
+    field.className = 'field';
+    field.append(document.createTextNode(label));
+    const input = document.createElement('input');
+    input.className = 'input';
+    input.name = `limit-${key}`;
+    input.type = 'number';
+    input.min = '0';
+    input.step = '1';
+    input.placeholder = 'No limit';
+    field.append(input);
+    limits.append(field);
+  });
+}
+
+function readPlanForm() {
+  const form = $('planForm');
+  const features = {};
+  PLAN_FEATURES.forEach(([key]) => { features[key] = form.querySelector(`[name="feature-${key}"]`).checked; });
+  const limits = {};
+  PLAN_LIMITS.forEach(([key]) => {
+    const value = form.querySelector(`[name="limit-${key}"]`).value.trim();
+    if (value !== '') limits[key] = Number(value);
+  });
+  return {
+    name: form.name.value.trim(),
+    status: form.status.value,
+    notes: form.notes.value.trim(),
+    features,
+    limits
+  };
+}
+
+function fillPlanForm(plan) {
+  const form = $('planForm');
+  form.name.value = plan?.name || '';
+  form.status.value = plan?.status || 'active';
+  form.notes.value = plan?.notes || '';
+  PLAN_FEATURES.forEach(([key]) => {
+    form.querySelector(`[name="feature-${key}"]`).checked = plan ? plan.features[key] !== false : true;
+  });
+  PLAN_LIMITS.forEach(([key]) => {
+    const value = plan?.limits?.[key];
+    form.querySelector(`[name="limit-${key}"]`).value = value === undefined || value === null ? '' : String(value);
+  });
+  state.editingPlanId = plan?.planId || '';
+  $('planSave').textContent = plan ? 'Save plan' : 'Add plan';
+}
+
+function enabledFeatureLabels(features) {
+  return PLAN_FEATURES.filter(([key]) => features?.[key] !== false).map(([, label]) => label).join(', ') || 'None';
+}
+
+function limitLabels(limits) {
+  const parts = PLAN_LIMITS
+    .filter(([key]) => limits?.[key] !== undefined && limits?.[key] !== null)
+    .map(([key, label]) => `${label} ${limits[key]}`);
+  return parts.join(' · ') || 'No limits';
+}
+
+async function loadPlans() {
+  buildPlanFields();
+  try {
+    const data = await api('/api/platform/plans');
+    state.plans = data.items || [];
+    state.plansLoaded = true;
+    renderPlans();
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+function renderPlans() {
+  const rows = $('planRows');
+  rows.replaceChildren();
+  $('plansEmpty').hidden = state.plans.length > 0;
+  state.plans.forEach(plan => {
+    const row = document.createElement('tr');
+    const status = document.createElement('td');
+    const chip = document.createElement('span');
+    chip.className = `chip${plan.status === 'inactive' ? ' is-muted' : ''}`;
+    chip.textContent = plan.status;
+    status.append(chip);
+    const actions = document.createElement('td');
+    actions.className = 'row-actions';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'button button-secondary mini';
+    edit.textContent = 'Edit';
+    edit.addEventListener('click', () => fillPlanForm(plan));
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'button button-quiet mini';
+    toggle.textContent = plan.status === 'active' ? 'Inactivate' : 'Activate';
+    toggle.addEventListener('click', () => setPlanStatus(plan, plan.status === 'active' ? 'inactive' : 'active'));
+    actions.append(edit, toggle);
+    row.append(cell(plan.name, 'name'), status, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
+    rows.append(row);
+  });
+}
+
+async function setPlanStatus(plan, status) {
+  try {
+    await api(`/api/platform/plans/${encodeURIComponent(plan.planId)}`, { method: 'PATCH', body: { status } });
+    toast(status === 'inactive' ? 'Plan inactivated. Clients already on it are unchanged.' : 'Plan activated.');
+    await loadPlans();
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+buildPlanFields();
+$('planReset')?.addEventListener('click', () => fillPlanForm(null));
+$('planForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = $('planSave');
+  await withBusy(button, async () => {
+    try {
+      const body = readPlanForm();
+      if (state.editingPlanId) {
+        await api(`/api/platform/plans/${encodeURIComponent(state.editingPlanId)}`, { method: 'PATCH', body });
+        toast('Plan saved. Clients already in effect use the updated functions and limits.');
+      } else {
+        await api('/api/platform/plans', { method: 'POST', body });
+        toast('Plan added.');
+      }
+      fillPlanForm(null);
+      await loadPlans();
+    } catch (error) {
+      handleError(error);
+    }
+  });
+});
+
+function renderClientPlan(data) {
+  const panel = $('clientPlanPanel');
+  const internal = data.item.kind === 'internal';
+  panel.hidden = internal;
+  if (internal) return;
+  const plan = data.plan || {};
+  const current = plan.current;
+  const scheduled = plan.scheduled;
+  const lines = [];
+  if (current) lines.push(`In effect: ${current.name} since ${current.effectiveFrom}.`);
+  else lines.push('No plan is in effect. This client keeps full access.');
+  if (scheduled) lines.push(`${scheduled.name} starts ${scheduled.effectiveFrom}.`);
+  $('clientPlanCurrent').textContent = lines.join(' ');
+  const select = $('clientPlanSelect');
+  const active = (state.plans || []).filter(item => item.status === 'active');
+  select.replaceChildren();
+  if (!active.length) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = 'Add an active plan first';
+    select.append(option);
+  }
+  active.forEach(item => {
+    const option = document.createElement('option');
+    option.value = item.planId;
+    option.textContent = item.name;
+    select.append(option);
+  });
+  $('clientPlanDate').value = scheduled?.effectiveFrom || indiaDate(1);
+}
+
+$('clientPlanForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!state.detail) return;
+  const form = event.currentTarget;
+  const button = form.querySelector('button');
+  await withBusy(button, async () => {
+    try {
+      await api(`/api/platform/clients/${encodeURIComponent(state.detail.item.workspaceId)}/plan`, {
+        method: 'POST',
+        body: { planId: form.planId.value, effectiveFrom: form.effectiveFrom.value }
+      });
+      toast('Plan scheduled. Current access stays until that date.');
+      await Promise.all([reloadDetail(), loadClients()]);
+    } catch (error) {
+      handleError(error);
+    }
+  });
+});
+
 (async function boot() {
   $('inboxLink').href = 'https://app.chat.helixcer.com';
   try {
     const me = await api('/api/platform/me');
     state.me = me;
+    state.plans = [];
+    state.editingPlanId = '';
+    buildPlanFields();
     showShell(me);
     setTab('clients');
   } catch (error) {

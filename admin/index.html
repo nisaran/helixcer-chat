@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="./admin.css?v=20261126-bell-only">
-  <script src="./admin.js?v=20261126-bell-only" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261205-plans">
+  <script src="./admin.js?v=20261205-plans" defer></script>
   <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261105-logo" type="image/png">
 </head>
 <body>
@@ -36,6 +36,7 @@
     <nav class="tabs" aria-label="Sections">
       <button class="tab is-active" type="button" data-tab="clients">Clients</button>
       <button class="tab" type="button" data-tab="overview">Overview</button>
+      <button class="tab" type="button" data-tab="plans">Plans</button>
       <button class="tab" type="button" data-tab="admins">Platform admins</button>
       <button class="tab" type="button" data-tab="notifications">Notifications</button>
     </nav>
@@ -118,6 +119,44 @@
             </table>
           </div>
           <p class="empty" id="notificationsEmpty" hidden>No notifications yet.</p>
+        </section>
+      </section>
+
+      <section data-panel="plans" hidden>
+        <section class="surface">
+          <div class="surface-head">
+            <div>
+              <h2>Plans</h2>
+              <p class="copy">Turn functions on or off and set limits. Billing is not connected yet. A plan changes a client only from the date you apply it.</p>
+            </div>
+          </div>
+          <form id="planForm" autocomplete="off">
+            <div class="form-grid">
+              <label class="field">Plan name<input class="input" name="name" required minlength="2" maxlength="80" placeholder="Growth"></label>
+              <label class="field">Status
+                <select class="input select" name="status">
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </label>
+            </div>
+            <p class="field-label">Functions</p>
+            <div class="plan-grid" id="planFeatures"></div>
+            <p class="field-label">Limits <span class="hint">Leave blank for no limit. Existing records are never removed.</span></p>
+            <div class="plan-limits" id="planLimits"></div>
+            <label class="field">Notes<textarea class="input" name="notes" maxlength="2000" rows="2"></textarea></label>
+            <div class="panel-actions">
+              <button class="button button-quiet" type="button" id="planReset">New plan</button>
+              <button class="button button-primary" type="submit" id="planSave">Add plan</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Plan</th><th>Status</th><th>Functions</th><th>Limits</th><th></th></tr></thead>
+              <tbody id="planRows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="plansEmpty" hidden>No plans yet.</p>
         </section>
       </section>
 
@@ -216,6 +255,16 @@
             <div class="copy-row"><input class="input" id="memberInviteUrl" readonly><button class="button button-secondary" type="button" data-copy="memberInviteUrl">Copy</button></div>
           </div>
           <div class="pending" id="pendingInvites"></div>
+          <section class="plan-apply" id="clientPlanPanel">
+            <h3>Plan</h3>
+            <p class="copy" id="clientPlanCurrent">No plan is in effect. This client keeps full access.</p>
+            <form class="inline-form plan-apply-form" id="clientPlanForm" autocomplete="off">
+              <select class="input select" name="planId" id="clientPlanSelect" required></select>
+              <input class="input" name="effectiveFrom" id="clientPlanDate" type="date" required>
+              <button class="button button-secondary" type="submit">Apply plan</button>
+            </form>
+            <p class="copy">The client keeps working as they do now until this date. Existing chats, contacts, and channels stay in place, and nobody is signed out.</p>
+          </section>
           <div class="danger-zone">
             <h3>Danger zone</h3>
             <p class="copy">Permanently deletes this workspace with its members, channels, contacts, conversations and messages. This cannot be undone.</p>

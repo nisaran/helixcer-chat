@@ -177,6 +177,14 @@ import {
   updateWorkspaceMember
 } from './platform.js';
 import {
+  assignWorkspacePlan,
+  createPlan,
+  effectivePlan,
+  enforceWorkspacePlan,
+  listPlans,
+  updatePlan
+} from './plans.js';
+import {
   createPlatformNotification,
   deletePlatformNotification,
   listMyNotifications,
@@ -617,6 +625,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return json({ ok: false, error: 'Origin not allowed.' }, 403);
     }
     const workspaceId = principal.workspace.workspaceId;
+    if (!url.pathname.startsWith('/api/platform/')) {
+      await enforceWorkspacePlan(env, workspaceId, request.method, url.pathname);
+    }
     if (url.pathname.startsWith('/api/platform/')) {
       await assertPlatformAdmin(env, principal);
       if (request.method === 'GET' && url.pathname === '/api/platform/me') {
@@ -701,6 +712,20 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       if (notificationMatch && request.method === 'DELETE') {
         return withCors(json(await deletePlatformNotification(env, decodeURIComponent(notificationMatch[1]))), cors);
       }
+      if (url.pathname === '/api/platform/plans') {
+        if (request.method === 'GET') return withCors(json(await listPlans(env)), cors);
+        if (request.method === 'POST') {
+          return withCors(json(await createPlan(env, await readJson(request)), 201), cors);
+        }
+      }
+      const planMatch = url.pathname.match(/^\/api\/platform\/plans\/([^/]+)$/);
+      if (planMatch && request.method === 'PATCH') {
+        return withCors(json(await updatePlan(env, decodeURIComponent(planMatch[1]), await readJson(request))), cors);
+      }
+      const clientPlanMatch = url.pathname.match(/^\/api\/platform\/clients\/([^/]+)\/plan$/);
+      if (clientPlanMatch && request.method === 'POST') {
+        return withCors(json(await assignWorkspacePlan(env, principal, decodeURIComponent(clientPlanMatch[1]), await readJson(request))), cors);
+      }
       return withCors(json({ ok: false, error: 'API route not found.' }, 404), cors);
     }
     if (url.pathname === '/api/notifications' && request.method === 'GET') {
@@ -714,7 +739,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(await markMyNotificationRead(env, principal, decodeURIComponent(myNotificationMatch[1]))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'GET') {
-      return withCors(json(principalView(principal)), cors);
+      return withCors(json({ ...principalView(principal), plan: await effectivePlan(env, workspaceId) }), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
       const updated = await updateUserProfile(env, principal, await readJson(request));
@@ -799,7 +824,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         contactNextCursor: contactPage.nextCursor,
         tags,
         workspace,
-        me: principalView(principal),
+        me: { ...principalView(principal), plan: await effectivePlan(env, workspaceId) },
         whatsappEmbeddedSignup: metaEmbeddedSignupPublicConfig(env),
         instagramLogin: instagramLoginPublicConfig(env),
         messengerLogin: messengerLoginPublicConfig(env),
@@ -1615,6 +1640,7 @@ async function handleExternalApi(request, env, ctx, url) {
       return await downloadVoucherMedia(env, url);
     }
     const apiPrincipal = await authenticateApiKey(request, env);
+    await enforceWorkspacePlan(env, apiPrincipal.workspaceId, request.method, url.pathname);
     const rateLimited = await enforceExternalApiRateLimit(env, apiPrincipal, requestId);
     if (rateLimited) return rateLimited;
 

@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, updatePlan
+} from '../src/plans.js';
+
+class TestD1Statement {
+  constructor(statement, values = []) {
+    this.statement = statement;
+    this.values = values;
+  }
+  bind(...values) { return new TestD1Statement(this.statement, values); }
+  async run() {
+    const result = this.statement.run(...this.values);
+    return { success: true, meta: { changes: Number(result.changes) } };
+  }
+  async first() { return this.statement.get(...this.values) || null; }
+  async all() { return { success: true, results: this.statement.all(...this.values) }; }
+}
+
+async function database() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8'));
+  sqlite.exec(`
+    CREATE TABLE workspaces (
+      workspace_id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL
+    );
+    CREATE TABLE memberships (
+      membership_id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      status TEXT NOT NULL
+    );
+    CREATE TABLE contacts (
+      contact_id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL
+    );
+  `);
+  sqlite.prepare(`INSERT INTO workspaces (workspace_id,kind,name) VALUES ('client-1','client','Acme')`).run();
+  sqlite.prepare(`INSERT INTO workspaces (workspace_id,kind,name) VALUES ('internal-1','internal','Helixcer')`).run();
+  sqlite.prepare(`INSERT INTO contacts (contact_id,workspace_id) VALUES ('c1','client-1')`).run();
+  return { DB: { prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); } } };
+}
+
+test('a future plan does not change access, and an effective plan can limit new records', async () => {
+  const env = await database();
+  const created = await createPlan(env, {
+    name: 'Starter',
+    features: { chat: true, contacts: true, api: false },
+    limits: { contacts: 1 }
+  });
+  assert.equal(created.item.features.chat, true);
+  assert.equal(created.item.features.api, false);
+  assert.equal(created.item.features.campaigns, true);
+  assert.equal(created.item.limits.contacts, 1);
+
+  const tomorrow = shiftDate(businessToday(), 1);
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: created.item.planId,
+    effectiveFrom: tomorrow
+  });
+  assert.equal(await effectivePlan(env, 'client-1'), null);
+  await enforceWorkspacePlan(env, 'client-1', 'POST', '/api/contacts');
+
+  const today = businessToday();
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: created.item.planId,
+    effectiveFrom: today
+  });
+  const active = await effectivePlan(env, 'client-1');
+  assert.equal(active.name, 'Starter');
+  assert.equal(active.effectiveFrom, today);
+  await assert.rejects(
+    () => enforceWorkspacePlan(env, 'client-1', 'POST', '/api/developer/api-keys'),
+    /Developer API is not included/
+  );
+  await assert.rejects(
+    () => enforceWorkspacePlan(env, 'client-1', 'POST', '/api/contacts'),
+    /allows 1 contacts/
+  );
+  await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/contacts');
+  assert.equal(await effectivePlan(env, 'internal-1'), null);
+
+  await updatePlan(env, created.item.planId, { status: 'inactive' });
+  await assert.rejects(
+    () => assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+      planId: created.item.planId,
+      effectiveFrom: shiftDate(today, 3)
+    }),
+    /Inactive plans cannot be applied/
+  );
+  assert.equal((await effectivePlan(env, 'client-1')).name, 'Starter');
+});
+
+test('plan migration creates the catalog tables', async () => {
+  const sql = await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8');
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS plans/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS workspace_plans/);
+  assert.match(sql, /effective_from/);
+});
+
+function shiftDate(date, days) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
