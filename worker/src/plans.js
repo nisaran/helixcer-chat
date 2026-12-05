@@ -235,26 +235,44 @@ async function periodsByPlan(env) {
   }
 }
 
+const PERIOD_OFFERS = {
+  monthly: 'offerMonthly',
+  quarterly: 'offerQuarterly',
+  halfyearly: 'offerHalfYearly',
+  yearly: 'offerYearly'
+};
+
+function selectedPeriodKeys(payload) {
+  if (!payload) return null;
+  const named = BILLING_PERIODS.some(period => payload[PERIOD_OFFERS[period.key]] !== undefined);
+  if (!named && payload.billingPeriods === undefined) return null;
+  if (!named) return payload.billingPeriods === true ? BILLING_PERIODS.map(period => period.key) : [];
+  return BILLING_PERIODS.filter(period => payload[PERIOD_OFFERS[period.key]] === true).map(period => period.key);
+}
+
 async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
-  if (payload?.billingPeriods === undefined) return;
+  const keys = selectedPeriodKeys(payload);
+  if (!keys) return;
   try {
     await env.DB.prepare('DELETE FROM plan_periods WHERE plan_id=?1').bind(planId).run();
   } catch (error) {
     if (missingTable(error)) {
-      if (payload.billingPeriods === true) throw planError(503, 'Billing periods are not ready yet.');
+      if (keys.length > 0) throw planError(503, 'Billing periods are not ready yet.');
       return;
     }
     throw error;
   }
-  if (payload.billingPeriods !== true) return;
+  if (!keys.length) return;
   const discounts = {
     monthly: 0,
     quarterly: percentToBps(payload.quarterlyDiscount ?? 0),
     halfyearly: percentToBps(payload.halfYearlyDiscount ?? 0),
     yearly: percentToBps(payload.yearlyDiscount ?? 0)
   };
+  const chosen = new Set(keys);
   let order = 0;
   for (const period of BILLING_PERIODS) {
+    if (!chosen.has(period.key)) continue;
     const base = periodBasePaise(monthlyPaise, period.months, discounts[period.key]);
     await env.DB.prepare(`INSERT INTO plan_periods
         (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order)

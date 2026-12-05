@@ -210,6 +210,32 @@ test('billing periods store the discounted amount for the whole term', async () 
   assert.equal(halfYearly.suffix, 'half year');
   assert.equal(yearly.price.baseAmount, '1910.40');
   assert.equal(yearly.validityDays, 365);
+
+  const yearlyOnly = await updatePlan(env, created.item.planId, {
+    offerMonthly: false,
+    offerQuarterly: false,
+    offerHalfYearly: false,
+    offerYearly: true,
+    yearlyDiscount: '20'
+  });
+  assert.deepEqual(yearlyOnly.item.periods.map(item => item.key), ['yearly']);
+  assert.equal(yearlyOnly.item.periods[0].price.baseAmount, '1910.40');
+  const unchanged = await updatePlan(env, created.item.planId, { status: 'active' });
+  assert.deepEqual(unchanged.item.periods.map(item => item.key), ['yearly']);
+
+  const halfOnly = await createPlan(env, {
+    name: 'Half',
+    baseAmount: '199',
+    taxPercent: '18',
+    offerMonthly: false,
+    offerQuarterly: false,
+    offerHalfYearly: true,
+    offerYearly: false,
+    halfYearlyDiscount: '15'
+  });
+  assert.deepEqual(halfOnly.item.periods.map(item => item.key), ['halfyearly']);
+  assert.equal(halfOnly.item.periods[0].price.baseAmount, '1014.90');
+  assert.equal(halfOnly.item.billingPeriods, true);
   const today = businessToday();
   await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
     planId: created.item.planId,

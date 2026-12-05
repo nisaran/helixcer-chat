@@ -851,17 +851,27 @@ function refreshPlanPrice() {
   const price = planMoney(form.baseAmount.value, form.taxPercent.value);
   form.taxAmount.value = price.taxAmount;
   form.totalAmount.value = price.totalAmount;
-  const fields = $('planPeriodFields');
   const preview = $('planPeriodPreview');
-  const enabled = Boolean(form.billingPeriods?.checked);
-  if (fields) fields.hidden = !enabled;
+  if (form.quarterlyDiscount) form.quarterlyDiscount.disabled = !form.offerQuarterly?.checked;
+  if (form.halfYearlyDiscount) form.halfYearlyDiscount.disabled = !form.offerHalfYearly?.checked;
+  if (form.yearlyDiscount) form.yearlyDiscount.disabled = !form.offerYearly?.checked;
   if (!preview) return;
-  preview.hidden = !enabled;
-  if (!enabled) return;
-  const quarterly = periodAmount(form.baseAmount.value, 3, form.quarterlyDiscount.value);
-  const halfYearly = periodAmount(form.baseAmount.value, 6, form.halfYearlyDiscount.value);
-  const yearly = periodAmount(form.baseAmount.value, 12, form.yearlyDiscount.value);
-  preview.textContent = `Monthly ₹${form.baseAmount.value || '0'} for 30 days. Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month). Half yearly ₹${halfYearly.amount} (₹${halfYearly.perMonth} / month) for 180 days. Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month). Tax is added on top.`;
+  const parts = [];
+  if (form.offerMonthly?.checked) parts.push(`Monthly ₹${form.baseAmount.value || '0'} for 30 days`);
+  if (form.offerQuarterly?.checked) {
+    const quarterly = periodAmount(form.baseAmount.value, 3, form.quarterlyDiscount.value);
+    parts.push(`Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month) for 90 days`);
+  }
+  if (form.offerHalfYearly?.checked) {
+    const halfYearly = periodAmount(form.baseAmount.value, 6, form.halfYearlyDiscount.value);
+    parts.push(`Half yearly ₹${halfYearly.amount} (₹${halfYearly.perMonth} / month) for 180 days`);
+  }
+  if (form.offerYearly?.checked) {
+    const yearly = periodAmount(form.baseAmount.value, 12, form.yearlyDiscount.value);
+    parts.push(`Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month) for 365 days`);
+  }
+  preview.hidden = parts.length === 0;
+  preview.textContent = parts.length ? `${parts.join('. ')}. Tax is added on top.` : '';
 }
 
 function readPlanForm() {
@@ -881,7 +891,10 @@ function readPlanForm() {
     baseAmount: form.baseAmount.value,
     taxPercent: form.taxPercent.value,
     validityDays: form.validityDays.value.trim(),
-    billingPeriods: Boolean(form.billingPeriods.checked),
+    offerMonthly: Boolean(form.offerMonthly.checked),
+    offerQuarterly: Boolean(form.offerQuarterly.checked),
+    offerHalfYearly: Boolean(form.offerHalfYearly.checked),
+    offerYearly: Boolean(form.offerYearly.checked),
     quarterlyDiscount: form.quarterlyDiscount.value,
     halfYearlyDiscount: form.halfYearlyDiscount.value,
     yearlyDiscount: form.yearlyDiscount.value,
@@ -905,10 +918,14 @@ function fillPlanForm(plan) {
   form.baseAmount.value = plan?.price?.baseAmount || '0.00';
   form.taxPercent.value = plan?.price?.taxPercent || '0.00';
   form.validityDays.value = plan?.validityDays ? String(plan.validityDays) : '';
-  form.billingPeriods.checked = Boolean(plan?.billingPeriods);
-  const quarterly = (plan?.periods || []).find(item => item.key === 'quarterly');
-  const halfYearly = (plan?.periods || []).find(item => item.key === 'halfyearly');
-  const yearly = (plan?.periods || []).find(item => item.key === 'yearly');
+  const periods = plan?.periods || [];
+  const quarterly = periods.find(item => item.key === 'quarterly');
+  const halfYearly = periods.find(item => item.key === 'halfyearly');
+  const yearly = periods.find(item => item.key === 'yearly');
+  form.offerMonthly.checked = periods.some(item => item.key === 'monthly');
+  form.offerQuarterly.checked = Boolean(quarterly);
+  form.offerHalfYearly.checked = Boolean(halfYearly);
+  form.offerYearly.checked = Boolean(yearly);
   form.quarterlyDiscount.value = quarterly?.discountPercent || '0';
   form.halfYearlyDiscount.value = halfYearly?.discountPercent || '0';
   form.yearlyDiscount.value = yearly?.discountPercent || '0';
@@ -979,8 +996,11 @@ function renderPlans() {
     toggle.addEventListener('click', () => setPlanStatus(plan, plan.status === 'active' ? 'inactive' : 'active'));
     actions.append(up, down, edit, toggle);
     const amount = document.createElement('td');
-    const monthly = (plan.periods || []).find(item => item.key === 'monthly');
-    amount.textContent = monthly ? `₹${monthly.price?.baseAmount || plan.price?.baseAmount || '0.00'} / month` : `₹${plan.price?.totalAmount || '0.00'}`;
+    const offered = plan.periods || [];
+    const shown = offered.find(item => item.key === 'monthly') || offered[0];
+    amount.textContent = shown
+      ? `₹${shown.price?.baseAmount || plan.price?.baseAmount || '0.00'}${shown.suffix ? ` / ${shown.suffix}` : ''}`
+      : `₹${plan.price?.totalAmount || '0.00'}`;
     const taxNote = document.createElement('span');
     taxNote.className = 'sub';
     taxNote.textContent = `Base ₹${plan.price?.baseAmount || '0.00'} · Tax ${plan.price?.taxPercent || '0.00'}%`;
@@ -1020,7 +1040,9 @@ buildPlanFields();
 ['baseAmount', 'taxPercent', 'quarterlyDiscount', 'halfYearlyDiscount', 'yearlyDiscount'].forEach(name => {
   $('planForm')?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshPlanPrice);
 });
-$('planForm')?.querySelector('[name="billingPeriods"]')?.addEventListener('change', refreshPlanPrice);
+['offerMonthly', 'offerQuarterly', 'offerHalfYearly', 'offerYearly'].forEach(name => {
+  $('planForm')?.querySelector(`[name="${name}"]`)?.addEventListener('change', refreshPlanPrice);
+});
 refreshPlanPrice();
 $('planReset')?.addEventListener('click', () => fillPlanForm(null));
 $('planForm')?.addEventListener('submit', async event => {

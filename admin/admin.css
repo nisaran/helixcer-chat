@@ -296,6 +296,10 @@ textarea.input { resize: vertical; }
 .plan-price { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .plan-price input[readonly] { background: #f8fafc; color: #101828; }
 .plan-check { margin: 0 0 12px; }
+.period-offers { display: grid; gap: 8px; margin-bottom: 12px; }
+.period-offer { display: grid; grid-template-columns: 150px minmax(140px, 220px); gap: 12px; align-items: end; }
+.period-offer .plan-check { margin: 0 0 8px; }
+.period-offer .field { margin: 0; }
 #planPeriodPreview { margin: -4px 0 12px; }
 .plan-grid label, .plan-check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
 .plan-apply { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
