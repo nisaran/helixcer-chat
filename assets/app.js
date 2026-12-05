@@ -14711,11 +14711,13 @@
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
   };
-  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261204-widget-screens";
+  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261205-widget-label";
   const WEBSITE_WIDGET_ICONS = new Set(["whatsapp", "chat", "message", "headset", "phone"]);
   const WEBSITE_WIDGET_FONTS = new Set(["arial", "georgia", "verdana", "trebuchet", "courier"]);
   const WEBSITE_WIDGET_SIZES = new Set(["small", "medium", "large"]);
   const WEBSITE_WIDGET_COLORS = new Set(["green", "teal", "blue", "purple", "orange", "red", "dark"]);
+  const WEBSITE_WIDGET_DEFAULT_TITLE = "Hi there!";
+  const WEBSITE_WIDGET_DEFAULT_LABEL = "Start chat";
 
   function websiteWidgetPhoneDigits(value) {
     return String(value || "").replace(/\D/g, "");
@@ -14731,6 +14733,15 @@
 
   function websiteWidgetChoice(value, allowed, fallback) {
     return allowed.has(value) ? value : fallback;
+  }
+
+  function websiteWidgetSharedAttrs({ title, label } = {}) {
+    const attrs = [];
+    const heading = String(title || "").trim() || WEBSITE_WIDGET_DEFAULT_TITLE;
+    const button = String(label || "").trim() || WEBSITE_WIDGET_DEFAULT_LABEL;
+    attrs.push(`data-title="${websiteWidgetAttr(heading)}"`);
+    attrs.push(`data-label="${websiteWidgetAttr(button)}"`);
+    return attrs;
   }
 
   function websiteWidgetScreenAttrs(prefix, screen = {}) {
@@ -14754,12 +14765,13 @@
     return attrs;
   }
 
-  function websiteWidgetSnippet({ phone, position, icon, font, size, iconSize, color, message, desktop, mobile } = {}) {
+  function websiteWidgetSnippet({ phone, position, icon, font, size, iconSize, color, message, title, label, desktop, mobile } = {}) {
     const digits = websiteWidgetPhoneDigits(phone);
     const desktopScreen = desktop || { position, icon, font, size, iconSize, color, message };
     const mobileScreen = mobile || desktopScreen;
     const attrs = [
       `data-phone="${digits}"`,
+      ...websiteWidgetSharedAttrs({ title, label }),
       ...websiteWidgetScreenAttrs("", desktopScreen),
       ...websiteWidgetScreenAttrs("mobile", mobileScreen),
     ];
@@ -14803,6 +14815,8 @@
     const select = $("websiteWidgetChannel");
     const channel = whatsappImportChannels().find((item) => item.channelId === select?.value);
     const phone = websiteWidgetPhone(channel);
+    const title = $("websiteWidgetTitle")?.value;
+    const label = $("websiteWidgetLabel")?.value;
     const screenFrom = (suffix) => ({
       position: $(`websiteWidgetPosition${suffix}`)?.value,
       icon: $(`websiteWidgetIcon${suffix}`)?.value,
@@ -14816,7 +14830,7 @@
     const mobile = screenFrom("Mobile");
     const code = $("websiteWidgetCode");
     const copy = $("websiteWidgetCopy");
-    if (code) code.value = phone ? websiteWidgetSnippet({ phone, desktop, mobile }) : "";
+    if (code) code.value = phone ? websiteWidgetSnippet({ phone, title, label, desktop, mobile }) : "";
     if (copy) copy.disabled = !phone;
     const frame = $("websiteWidgetPreview");
     if (!frame) return;
@@ -14827,6 +14841,7 @@
     const scriptUrl = new URL("./assets/whatsapp-widget.js", location.href).href;
     const previewAttrs = [
       `data-phone="${phone}"`,
+      ...websiteWidgetSharedAttrs({ title, label }),
       ...websiteWidgetScreenAttrs("", desktop),
       ...websiteWidgetScreenAttrs("mobile", mobile),
       `data-open="true"`,
