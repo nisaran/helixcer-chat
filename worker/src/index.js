@@ -130,6 +130,16 @@ import {
   validatePaymentRequestInput
 } from './whatsapp-payments.js';
 import {
+  deleteStoredWhatsAppTemplate,
+  findStoredWhatsAppTemplate,
+  listStoredWhatsAppPaymentConfigurations,
+  listStoredWhatsAppTemplates,
+  replaceStoredWhatsAppPaymentConfigurations,
+  replaceStoredWhatsAppTemplates,
+  upsertStoredWhatsAppTemplate,
+  whatsAppTemplateSyncedAt
+} from './whatsapp-template-store.js';
+import {
   WHATSAPP_BUSINESS_VERTICALS,
   WHATSAPP_PROFILE_PICTURE_LIMITS,
   fetchWhatsAppBusinessProfile,
@@ -933,7 +943,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'GET') {
       requirePermission(principal, 'channels.templates');
       return withCors(json(await listWorkspaceWhatsAppTemplates(env, workspaceId, {
-        forceRefresh: url.searchParams.get('refresh') === '1'
+        sync: url.searchParams.get('saved') !== '1'
       })), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-templates/sample-media' && request.method === 'POST') {
@@ -2611,22 +2621,27 @@ async function listExternalWhatsAppTemplates(env, url, principal, requestId) {
   const channel = await resolveExternalWhatsAppChannel(env, principal, channelId);
   let result;
   try {
-    result = await listWhatsAppChannelTemplates(env, channel, {
-      approvedOnly: false,
-      includeMetadata: true,
-      forceRefresh: url.searchParams.get('refresh') === '1'
-    });
+    if (url.searchParams.get('refresh') === '1') {
+      result = await listWhatsAppChannelTemplates(env, channel, {
+        approvedOnly: false,
+        includeMetadata: true,
+        forceRefresh: true
+      });
+      await replaceStoredWhatsAppTemplates(env, channel, result.items);
+    }
   } catch (error) {
     throw mapExternalTemplateLookupError(error);
   }
+  const saved = await listStoredWhatsAppTemplates(env, principal.workspaceId, { channelId: channel.channelId });
+  const items = saved || result?.items || [];
   await auditApiKey(env, principal, 'list_templates', 'channel', channel.channelId, {
-    count: result.items.length, truncated: Boolean(result.truncated)
+    count: items.length, truncated: Boolean(result?.truncated)
   });
   return json({
     status: true,
     channelId: channel.channelId,
-    items: result.items.map(externalTemplateView),
-    truncated: Boolean(result.truncated),
+    items: items.map(externalTemplateView),
+    truncated: Boolean(result?.truncated),
     requestId
   });
 }
@@ -2645,13 +2660,17 @@ async function fetchExternalWhatsAppTemplate(env, url, principal, requestId, tem
     }
   }
   const channel = await resolveExternalWhatsAppChannel(env, principal, channelId);
-  let items;
-  try {
-    items = await listWhatsAppTemplatesByName(env, channel, name);
-  } catch (error) {
-    throw mapExternalTemplateLookupError(error);
+  const saved = await listStoredWhatsAppTemplates(env, principal.workspaceId, { channelId: channel.channelId });
+  let items = (saved || []).filter(item => item.name === name && (!language || item.language.code === language));
+  if (!items.length) {
+    try {
+      items = await listWhatsAppTemplatesByName(env, channel, name);
+    } catch (error) {
+      throw mapExternalTemplateLookupError(error);
+    }
+    if (language) items = items.filter(item => item.language.code === language);
+    for (const item of items) await upsertStoredWhatsAppTemplate(env, channel, item);
   }
-  if (language) items = items.filter(item => item.language.code === language);
   if (!items.length) throw apiError(404, 'template_not_found', 'Template not found for this WhatsApp channel.');
   await auditApiKey(env, principal, 'fetch_template', 'channel', channel.channelId, {
     templateName: name, language, count: items.length
@@ -9374,16 +9393,31 @@ async function conversationDeliveryTarget(env, workspaceId, conversationId, sele
 }
 
 async function listConversationTemplates(env, workspaceId, conversationId,
-  { forceRefresh = false, channelId = '', identityId = '' } = {}) {
+  { channelId = '', identityId = '' } = {}) {
   const target = await conversationDeliveryTarget(env, workspaceId, conversationId, { channelId, identityId });
   if (target.connectorType !== 'whatsapp_cloud') {
     throw httpError(409, 'Templates are available only for WhatsApp conversations.');
   }
   if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
-  return listWhatsAppChannelTemplates(env, target.channel, { approvedOnly: true, forceRefresh });
+  const syncedAt = await whatsAppTemplateSyncedAt(env, workspaceId, target.channel.channelId);
+  const saved = await listStoredWhatsAppTemplates(env, workspaceId, {
+    channelId: target.channel.channelId,
+    approvedOnly: true
+  });
+  if (syncedAt && saved) return saved;
+  if (saved === null) return listWhatsAppChannelTemplates(env, target.channel, { approvedOnly: true });
+  const live = await listWhatsAppChannelTemplates(env, target.channel, {
+    approvedOnly: false, includeMetadata: true, forceRefresh: true
+  });
+  await replaceStoredWhatsAppTemplates(env, target.channel, live.items);
+  const stored = await listStoredWhatsAppTemplates(env, workspaceId, {
+    channelId: target.channel.channelId,
+    approvedOnly: true
+  });
+  return stored || live.items.filter(item => item.status === 'APPROVED');
 }
 
-async function listWorkspaceWhatsAppTemplates(env, workspaceId, { forceRefresh = false } = {}) {
+async function listWorkspaceWhatsAppTemplates(env, workspaceId, { sync = false } = {}) {
   const result = await env.DB.prepare(`SELECT channel_id,name,connector_type,provider_type,enabled,config_json,secret_key,workspace_id
     FROM channels WHERE workspace_id=?1 ORDER BY name COLLATE NOCASE,channel_id`)
     .bind(workspaceId).all();
@@ -9403,42 +9437,95 @@ async function listWorkspaceWhatsAppTemplates(env, workspaceId, { forceRefresh =
   const items = [];
   const errors = [];
   const truncatedChannels = [];
-  const channelResults = await Promise.all(channels.map(async channel => {
-    try {
-      return { channel, templateResult: await listWhatsAppChannelTemplates(env, channel, {
-        approvedOnly: false, includeMetadata: true, forceRefresh
-      }) };
-    } catch (error) {
-      return { channel, error };
+  const unsaved = [];
+  if (sync) {
+    const channelResults = await Promise.all(channels.map(async channel => {
+      try {
+        const templateResult = await listWhatsAppChannelTemplates(env, channel, {
+          approvedOnly: false, includeMetadata: true, forceRefresh: true
+        });
+        const stored = await replaceStoredWhatsAppTemplates(env, channel, templateResult.items);
+        return { channel, templateResult, stored };
+      } catch (error) {
+        return { channel, error };
+      }
+    }));
+    for (const result of channelResults) {
+      const { channel } = result;
+      if (result.error) {
+        errors.push({
+          channelId: channel.channelId,
+          channelName: channel.channelName,
+          channelEnabled: channel.channelEnabled,
+          error: cleanError(result.error)
+        });
+        continue;
+      }
+      if (result.templateResult.truncated) {
+        truncatedChannels.push({
+          channelId: channel.channelId,
+          channelName: channel.channelName,
+          channelEnabled: channel.channelEnabled,
+          limit: result.templateResult.limit
+        });
+      }
+      if (!result.stored) {
+        for (const template of result.templateResult.items) {
+          unsaved.push({
+            ...template,
+            channelId: channel.channelId,
+            channelName: channel.channelName,
+            channelEnabled: channel.channelEnabled,
+            providerDisplayName: channel.providerDisplayName
+          });
+        }
+      }
     }
-  }));
-  for (const result of channelResults) {
-    const { channel } = result;
-    if (result.error) {
-      errors.push({
-        channelId: channel.channelId,
-        channelName: channel.channelName,
-        channelEnabled: channel.channelEnabled,
-        error: cleanError(result.error)
-      });
-      continue;
-    }
-    if (result.templateResult.truncated) {
-      truncatedChannels.push({
-        channelId: channel.channelId,
-        channelName: channel.channelName,
-        channelEnabled: channel.channelEnabled,
-        limit: result.templateResult.limit
-      });
-    }
-    for (const template of result.templateResult.items) {
+  }
+  const saved = await listStoredWhatsAppTemplates(env, workspaceId);
+  if (saved) {
+    const byChannel = new Map(channels.map(channel => [channel.channelId, channel]));
+    for (const template of saved) {
+      const channel = byChannel.get(template.channelId);
+      if (!channel) continue;
       items.push({
         ...template,
-        channelId: channel.channelId,
         channelName: channel.channelName,
         channelEnabled: channel.channelEnabled,
         providerDisplayName: channel.providerDisplayName
       });
+    }
+  } else if (unsaved.length) {
+    items.push(...unsaved);
+  } else {
+    const channelResults = await Promise.all(channels.map(async channel => {
+      try {
+        return { channel, templateResult: await listWhatsAppChannelTemplates(env, channel, {
+          approvedOnly: false, includeMetadata: true, forceRefresh: false
+        }) };
+      } catch (error) {
+        return { channel, error };
+      }
+    }));
+    for (const result of channelResults) {
+      if (result.error) {
+        errors.push({
+          channelId: result.channel.channelId,
+          channelName: result.channel.channelName,
+          channelEnabled: result.channel.channelEnabled,
+          error: cleanError(result.error)
+        });
+        continue;
+      }
+      for (const template of result.templateResult.items) {
+        items.push({
+          ...template,
+          channelId: result.channel.channelId,
+          channelName: result.channel.channelName,
+          channelEnabled: result.channel.channelEnabled,
+          providerDisplayName: result.channel.providerDisplayName
+        });
+      }
     }
   }
   items.sort((left, right) => left.name.localeCompare(right.name) ||
@@ -9620,8 +9707,12 @@ async function listWhatsAppTemplatesByName(env, channel, name) {
 }
 
 async function findWhatsAppChannelTemplate(env, channel, name, languageCode) {
+  const saved = await findStoredWhatsAppTemplate(env, channel, name, languageCode);
+  if (saved?.status === 'APPROVED') return saved;
   const items = await listWhatsAppTemplatesByName(env, channel, name);
-  return items.find(template => template.status === 'APPROVED' && template.language.code === languageCode) || null;
+  const match = items.find(template => template.status === 'APPROVED' && template.language.code === languageCode) || null;
+  if (match) await upsertStoredWhatsAppTemplate(env, channel, match);
+  return match;
 }
 
 const WHATSAPP_TEMPLATE_CREATE_CATEGORIES = new Set(['MARKETING', 'UTILITY']);
@@ -10295,6 +10386,7 @@ async function createWorkspaceWhatsAppTemplate(env, workspaceId, payload, princi
     components: metaPayload.components,
     variables: []
   };
+  await upsertStoredWhatsAppTemplate(env, channel, item);
   return {
     ok: true,
     channelId: channel.channelId,
@@ -10388,6 +10480,7 @@ async function updateWorkspaceWhatsAppTemplate(env, workspaceId, payload, princi
     components: metaPayload.components,
     variables: []
   };
+  await upsertStoredWhatsAppTemplate(env, channel, item);
   return {
     ok: true,
     channelId: channel.channelId,
@@ -10437,6 +10530,11 @@ async function deleteWorkspaceWhatsAppTemplate(env, workspaceId, payload, princi
     throw httpError(422, `Meta could not delete the WhatsApp template: ${detail}`);
   }
   await bustWhatsAppTemplateCache(channel);
+  await deleteStoredWhatsAppTemplate(env, channel, {
+    templateId: input.templateId,
+    name: input.name,
+    language: input.language || ''
+  });
   return {
     ok: true,
     channelId: channel.channelId,
@@ -10924,12 +11022,15 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
     throw httpError(409, 'Payment configurations are available only for WhatsApp conversations.');
   }
   if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
-  const credentials = await readChannelCredentials(env, target.channel);
-  let rows;
-  try {
-    rows = await fetchWhatsAppPaymentConfigurations(env, target.channel, credentials);
-  } catch (error) {
-    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  let rows = await listStoredWhatsAppPaymentConfigurations(env, workspaceId, target.channel_id);
+  if (!rows?.length) {
+    const credentials = await readChannelCredentials(env, target.channel);
+    try {
+      rows = await fetchWhatsAppPaymentConfigurations(env, target.channel, credentials);
+    } catch (error) {
+      throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+    }
+    await replaceStoredWhatsAppPaymentConfigurations(env, target.channel, rows);
   }
   const active = activePaymentConfigurations(rows);
   return {
@@ -10939,7 +11040,9 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
       providerType: row.providerType || row.providerName,
       providerName: row.providerName || row.providerType,
       status: row.status,
-      merchantVpa: row.merchantVpa || ''
+      merchantVpa: row.merchantVpa || '',
+      wabaId: row.wabaId || target.channel.config?.wabaId || '',
+      phoneNumberId: row.phoneNumberId || target.channel.config?.phoneNumberId || ''
     })),
     allCount: rows.length,
     activeCount: active.length
@@ -11169,6 +11272,7 @@ async function listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, chan
   } catch (error) {
     throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
   }
+  await replaceStoredWhatsAppPaymentConfigurations(env, channel, rows);
   const active = activePaymentConfigurations(rows);
   return {
     channelId: channel.channelId,
@@ -11177,7 +11281,9 @@ async function listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, chan
       providerType: row.providerType || row.providerName,
       providerName: row.providerName || row.providerType,
       status: row.status,
-      merchantVpa: row.merchantVpa || ''
+      merchantVpa: row.merchantVpa || '',
+      wabaId: channel.config?.wabaId || '',
+      phoneNumberId: channel.config?.phoneNumberId || ''
     })),
     allCount: rows.length,
     activeCount: active.length
@@ -11201,14 +11307,18 @@ async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload,
 }
 
 async function resolveActiveWhatsAppPaymentConfiguration(env, channel, configurationName) {
-  const credentials = await readChannelCredentials(env, channel);
-  let rows;
-  try {
-    rows = await fetchWhatsAppPaymentConfigurations(env, channel, credentials);
-  } catch (error) {
-    throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+  let rows = await listStoredWhatsAppPaymentConfigurations(env, channel.workspaceId, channel.channelId);
+  let match = findActivePaymentConfiguration(rows || [], configurationName);
+  if (!match) {
+    const credentials = await readChannelCredentials(env, channel);
+    try {
+      rows = await fetchWhatsAppPaymentConfigurations(env, channel, credentials);
+    } catch (error) {
+      throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
+    }
+    await replaceStoredWhatsAppPaymentConfigurations(env, channel, rows);
+    match = findActivePaymentConfiguration(rows, configurationName);
   }
-  const match = findActivePaymentConfiguration(rows, configurationName);
   if (!match) {
     const activeNames = activePaymentConfigurations(rows).map((row) => row.configurationName).filter(Boolean);
     const wanted = String(configurationName || '').trim() || '(empty)';

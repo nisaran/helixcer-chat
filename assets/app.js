@@ -2432,11 +2432,14 @@
         });
     }
 
-    getWhatsAppTemplates({ refresh = false } = {}) {
-      const query = refresh ? "?refresh=1" : "";
+    getWhatsAppTemplates({ refresh = false, saved = false } = {}) {
+      const query = new URLSearchParams();
+      if (refresh) query.set("refresh", "1");
+      if (saved) query.set("saved", "1");
+      const suffix = query.size ? `?${query}` : "";
       return this.isDemo
         ? this.demo.getWhatsAppTemplates()
-        : this.request(`/api/channel-data/whatsapp-templates${query}`);
+        : this.request(`/api/channel-data/whatsapp-templates${suffix}`);
     }
 
     createWhatsAppTemplate(payload) {
@@ -10684,6 +10687,19 @@
       const channelNames = state.whatsappTemplateErrors.map((item) => item.channelName || "a WhatsApp channel");
       notices.push(`${state.whatsappTemplateErrors.length} channel${state.whatsappTemplateErrors.length === 1 ? "" : "s"} could not be refreshed: ${channelNames.join(", ")}. Templates from the remaining channels are shown.`);
     }
+    const syncedAt = state.whatsappTemplates.map((template) => template.syncedAt).filter(Boolean).sort().at(-1);
+    if (syncedAt) {
+      const syncedLabel = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(syncedAt));
+      if (!Number.isNaN(new Date(syncedAt).getTime())) notices.push(`Saved from Meta · ${syncedLabel} IST.`);
+    }
     if (state.whatsappTemplateTruncatedChannels.length) {
       const channelNames = state.whatsappTemplateTruncatedChannels.map((item) => item.channelName || "a WhatsApp channel");
       const limit = Math.max(...state.whatsappTemplateTruncatedChannels.map((item) => Number(item.limit) || 1000));
@@ -10712,7 +10728,7 @@
     state.whatsappTemplateTruncatedChannels = [];
     renderWhatsAppTemplateLibrary();
     try {
-      const data = await state.api.getWhatsAppTemplates({ refresh });
+      const data = await state.api.getWhatsAppTemplates(refresh ? { refresh: true } : { saved: true });
       state.whatsappTemplates = asItems(data).map(normalizeWhatsAppTemplate);
       state.whatsappTemplateErrors = asItems(data?.errors);
       state.whatsappTemplateTruncatedChannels = asItems(data?.truncatedChannels);
@@ -12906,7 +12922,7 @@
       renderWhatsAppPaymentConfigurationSelect();
       setWhatsAppPaymentStatus(
         state.paymentChannelConfigurations.length
-          ? `${state.paymentChannelConfigurations.length} Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} available for this channel.`
+          ? `${state.paymentChannelConfigurations.length} saved Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} for this channel.`
           : (activeWhatsAppPaymentSettings().defaultConfigurationName
               ? "Live payment configurations could not be found, but the saved channel payment configuration is still selected below."
               : "No Active payment configurations found for this channel. Activate one in WhatsApp Manager first.")
@@ -13605,7 +13621,7 @@
     submit.disabled = true;
     status.hidden = false;
     status.classList.remove("is-error");
-    status.textContent = "Loading approved templates from WhatsApp…";
+    status.textContent = "Loading saved templates…";
     $("templateOptions").replaceChildren(element("span", "searchable-combobox-empty", "Loading templates…"));
     setSearchableComboboxOpen(search, $("templateOptions"), false);
     $("templateVariableFields").replaceChildren();
@@ -13630,7 +13646,7 @@
       submit.disabled = true;
       status.textContent = templates.length
         ? `${templates.length} approved template${templates.length === 1 ? "" : "s"} available.`
-        : "No approved templates are available for this WhatsApp connection.";
+        : "No saved templates yet. Open WhatsApp Templates and sync them from Meta.";
       status.append(document.createTextNode(" "));
       const refreshButton = element("button", "inline-retry", "Refresh");
       refreshButton.type = "button";
@@ -15122,7 +15138,7 @@
     if (route === "subscription") renderSubscriptionPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
-    if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
+    if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (integrationSlug === "website-widget") renderWebsiteWidgetIntegration();
@@ -16935,9 +16951,9 @@
     const status = $("campaignTemplateStatus");
     const channel = selectedCampaignChannel();
     if (!channel || !isWhatsAppCampaignChannel(channel)) return;
-    if (status) status.textContent = "Loading approved templates…";
+    if (status) status.textContent = "Loading saved templates…";
     try {
-      if (!state.whatsappTemplatesLoaded) await loadWhatsAppTemplateLibrary();
+      if (!state.whatsappTemplatesLoaded) await loadWhatsAppTemplateLibrary({ refresh: false });
       await loadWhatsAppTemplateMappings();
       if (selectedCampaignChannel()?.channelId !== channel.channelId) return;
       state.campaigns.templates = (state.whatsappTemplates || [])
@@ -16955,7 +16971,7 @@
       if (status) {
         status.textContent = state.campaigns.templates.length
           ? `${state.campaigns.templates.length} approved template${state.campaigns.templates.length === 1 ? "" : "s"} available`
-          : "No approved templates found for this channel.";
+          : "No saved approved templates for this channel. Open WhatsApp Templates to sync them from Meta.";
       }
     } catch (error) {
       if (status) status.textContent = error.message || "Could not load templates.";

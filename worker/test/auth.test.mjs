@@ -3207,6 +3207,7 @@ test('conversation template discovery is authenticated, workspace scoped, pagina
     VALUES ('template-agent-session',?,'template-agent','ws_default',?,?,?)`)
     .run(await hashToken(agentSessionToken), new Date(Date.now() + 3600000).toISOString(), now, now);
 
+  database.exec(await readFile(new URL('../migrations/0044_whatsapp_template_store.sql', import.meta.url), 'utf8'));
   const originalFetch = globalThis.fetch;
   const originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
   const templateCache = new Map();
@@ -3269,12 +3270,11 @@ test('conversation template discovery is authenticated, workspace scoped, pagina
     assert.ok(body.items[1].variables.some(item => item.key === 'customer_name'));
     assert.ok(body.items[1].variables.some(item => item.component === 'button' && item.kind === 'url'));
     assert.doesNotMatch(JSON.stringify(body), new RegExp(accessToken));
+    assert.equal(body.items[0].phoneNumberId, '623456789012346');
+    assert.equal(body.items[0].wabaId, '623456789012345');
     assert.equal(providerRequests.length, 2);
-    assert.equal(providerRequests[0].url.pathname, '/v26.0/623456789012345/message_templates');
-    assert.equal(providerRequests[1].url.searchParams.get('after'), 'page-two-cursor');
-    assert.equal(providerRequests[0].authorization, `Bearer ${accessToken}`);
 
-    globalThis.fetch = async () => { throw new Error('Meta should not be called while the template cache is warm.'); };
+    globalThis.fetch = async () => { throw new Error('Meta should not be called while saved templates are loaded.'); };
     const cachedResponse = await handleRequest(new Request(
       'https://api.chat.helixcer.com/api/conversations/conversation-template-list/templates',
       { headers: { Cookie: `__Host-helixcer_session=${agentSessionToken}` } }
@@ -3283,17 +3283,13 @@ test('conversation template discovery is authenticated, workspace scoped, pagina
     assert.deepEqual((await cachedResponse.json()).items, body.items);
     assert.equal(providerRequests.length, 2);
 
-    globalThis.fetch = async () => new Response(JSON.stringify({
-      error: { message: `(#100) Missing permission for message templates (${accessToken})`, code: 100 }
-    }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+    globalThis.fetch = async () => { throw new Error('Chat refresh reads the saved templates.'); };
     const providerFailure = await handleRequest(new Request(
       'https://api.chat.helixcer.com/api/conversations/conversation-template-list/templates?refresh=1',
       { headers: { Authorization: 'Bearer recovery-secret' } }
     ), env);
-    assert.equal(providerFailure.status, 422);
-    const providerFailureBody = await providerFailure.json();
-    assert.match(providerFailureBody.error, /Missing permission for message templates/);
-    assert.doesNotMatch(JSON.stringify(providerFailureBody), new RegExp(accessToken));
+    assert.equal(providerFailure.status, 200);
+    assert.deepEqual((await providerFailure.json()).items.map(item => item.name), ['invoice_ready', 'order_update']);
 
     let crossWorkspaceFetches = 0;
     globalThis.fetch = async () => { crossWorkspaceFetches++; return new Response('{}'); };
@@ -3402,6 +3398,7 @@ test('workspace WhatsApp template library aggregates every account and contains 
       '{"wabaId":"444444444444444","phoneNumberId":"444444444444445","apiVersion":"v26.0"}',
       'DATABASE',?,?, 'ws_library_other')`).run(now, now);
 
+  database.exec(await readFile(new URL('../migrations/0044_whatsapp_template_store.sql', import.meta.url), 'utf8'));
   const originalFetch = globalThis.fetch;
   const providerRequests = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -3440,7 +3437,12 @@ test('workspace WhatsApp template library aggregates every account and contains 
     throw new Error(`Unexpected provider request: ${url.pathname}`);
   };
   try {
-    const response = await handleRequest(new Request(endpoint, { headers: { Authorization: 'Bearer recovery-secret' } }), env);
+    const savedOnly = await handleRequest(new Request(`${endpoint}?saved=1`, { headers: { Authorization: 'Bearer recovery-secret' } }), env);
+    assert.equal(savedOnly.status, 200);
+    assert.deepEqual((await savedOnly.json()).items, []);
+    assert.equal(providerRequests.length, 0);
+
+    const response = await handleRequest(new Request(`${endpoint}?refresh=1`, { headers: { Authorization: 'Bearer recovery-secret' } }), env);
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.deepEqual(body.items.map(item => item.name), [
@@ -3448,6 +3450,8 @@ test('workspace WhatsApp template library aggregates every account and contains 
     ]);
     assert.deepEqual(body.items.map(item => item.status), ['APPROVED', 'PENDING', 'REJECTED', 'APPROVED']);
     const alphaItem = body.items.find(item => item.name === 'alpha_order_update');
+    assert.equal(alphaItem.phoneNumberId, '111111111111112');
+    assert.equal(alphaItem.wabaId, '111111111111111');
     assert.equal(alphaItem.channelId, 'wa-library-alpha');
     assert.equal(alphaItem.channelName, 'Alpha WhatsApp');
     assert.equal(alphaItem.channelEnabled, true);
@@ -3477,6 +3481,13 @@ test('workspace WhatsApp template library aggregates every account and contains 
     assert.equal(providerRequests.find(item => item.url.pathname.includes('222222222222222')).url.pathname,
       '/v25.0/222222222222222/message_templates');
     assert.equal(providerRequests.filter(item => item.url.pathname.includes('111111111111111')).length, 2);
+
+    const again = await handleRequest(new Request(`${endpoint}?saved=1`, { headers: { Authorization: 'Bearer recovery-secret' } }), env);
+    assert.equal(again.status, 200);
+    assert.deepEqual((await again.json()).items.map(item => item.name), [
+      'alpha_order_update', 'alpha_promotion', 'alpha_rejected', 'disabled_account_template'
+    ]);
+    assert.equal(providerRequests.length, 4);
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
