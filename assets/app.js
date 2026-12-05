@@ -2217,8 +2217,8 @@
       return this.request("/auth/plans");
     }
 
-    choosePlan(planId) {
-      return this.request("/api/signup/plan", { method: "POST", body: JSON.stringify({ planId }) });
+    choosePlan(planId, periodKey) {
+      return this.request("/api/signup/plan", { method: "POST", body: JSON.stringify({ planId, periodKey: periodKey || "" }) });
     }
 
     signupBilling() {
@@ -18552,38 +18552,68 @@
       ? subscription.pendingPlanId === plan.planId
       : subscription.status === "pending_support" && samePlanName(subscription.planName, plan.name);
     const changing = Boolean(subscription.planId || subscription.pendingPlanId || subscription.status === "active");
-    const base = planAmountLabel(plan.price?.baseAmount);
+    const periods = Array.isArray(plan.periods) ? plan.periods : [];
+    let selected = periods.find(item => item.key === "monthly") || periods[0] || null;
     const card = document.createElement("article");
     card.className = "plan-card";
     if (current || requested) card.classList.add("is-current");
     const name = document.createElement("h3");
     name.textContent = plan.name;
+    const switcher = document.createElement("div");
+    switcher.className = "plan-period-switch";
+    switcher.hidden = periods.length < 2;
     const price = document.createElement("p");
     price.className = "plan-card-price";
-    price.append(document.createTextNode(`₹${base}`));
-    if (planHasTax(plan)) {
-      const tax = document.createElement("span");
-      tax.textContent = " + Tax";
-      price.append(tax);
-    }
+    const priceAmount = document.createTextNode("");
+    const priceSuffix = document.createElement("span");
+    price.append(priceAmount, priceSuffix);
+    const saving = document.createElement("p");
+    saving.className = "plan-card-save";
     const meta = document.createElement("p");
     meta.className = "plan-card-meta";
-    meta.textContent = plan.price?.totalAmount === "0.00" ? "Starts immediately" : "";
-    meta.hidden = !meta.textContent;
     const validity = document.createElement("p");
     validity.className = "plan-card-meta";
-    validity.textContent = plan.validityDays
-      ? `${plan.validityDays} days from the day you start`
-      : "Does not expire";
     const button = document.createElement("button");
     button.type = "button";
     button.className = current ? "secondary-button is-active-plan" : requested ? "secondary-button" : "primary-button";
     button.textContent = current ? "Active Plan" : requested ? "Requested" : changing ? "Change" : "Subscribe";
     button.disabled = current || requested;
-    if (!button.disabled) button.addEventListener("click", () => openPlanConfirm(plan));
+    const offer = () => {
+      const priceSource = selected?.price || plan.price || {};
+      const base = planAmountLabel(priceSource.baseAmount);
+      priceAmount.textContent = `₹${base}`;
+      const taxed = Number(priceSource.taxPercent || 0) > 0;
+      const suffix = selected?.suffix ? ` / ${selected.suffix}` : "";
+      priceSuffix.textContent = `${taxed ? " + Tax" : ""}${suffix}`;
+      const discount = Number(selected?.discountPercent || 0);
+      saving.hidden = !(selected && discount > 0);
+      saving.textContent = selected && discount > 0
+        ? `₹${planAmountLabel(selected.perMonthAmount)} / month, save ${planAmountLabel(selected.discountPercent)}%`
+        : "";
+      meta.hidden = priceSource.totalAmount !== "0.00";
+      meta.textContent = priceSource.totalAmount === "0.00" ? "Starts immediately" : "";
+      const days = selected?.validityDays || plan.validityDays;
+      validity.textContent = days ? `${days} days from the day you start` : "Does not expire";
+    };
+    periods.forEach(period => {
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.textContent = period.label;
+      choice.className = period === selected ? "is-selected" : "";
+      choice.addEventListener("click", () => {
+        selected = period;
+        switcher.querySelectorAll("button").forEach(item => item.classList.toggle("is-selected", item === choice));
+        offer();
+      });
+      switcher.append(choice);
+    });
+    offer();
+    if (!button.disabled) button.addEventListener("click", () => openPlanConfirm(plan, selected));
     card.append(
       name,
+      switcher,
       price,
+      saving,
       meta,
       validity,
       planFeatureList(plan.features || [], plan.limits || []),
@@ -18605,10 +18635,10 @@
     if (subscription.status === "active") {
       const until = subscription.validThrough ? ` through ${subscription.validThrough}` : "";
       title.textContent = `${subscription.planName || "Plan"} is active${until}.`;
-      meta.textContent = price;
+      meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
     } else if (subscription.status === "pending_support") {
       title.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
-      meta.textContent = price;
+      meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
     } else if (state.currentUser?.needsPlan) {
       title.textContent = "No active subscription";
       meta.textContent = "Choose a plan below to start.";
@@ -18659,22 +18689,25 @@
     }
   }
 
-  async function openPlanConfirm(plan) {
-    const priceLabel = planPriceText(plan.price);
+  async function openPlanConfirm(plan, period) {
+    const priceSource = period?.price || plan.price;
+    const priceLabel = planPriceText(priceSource);
+    const periodLabel = period?.label ? ` ${period.label.toLowerCase()}` : "";
+    const days = period?.validityDays || plan.validityDays;
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
     const confirmed = await requestConfirmation({
       eyebrow: "Confirm subscription",
       title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
-      message: plan.price?.totalAmount === "0.00"
-        ? `${plan.name} is ${priceLabel} and starts today${plan.validityDays ? ` for ${plan.validityDays} days` : ""}.`
-        : `${plan.name} is ${priceLabel}. Confirming opens the support page so this plan can be activated.`,
+      message: priceSource?.totalAmount === "0.00"
+        ? `${plan.name}${periodLabel} is ${priceLabel} and starts today${days ? ` for ${days} days` : ""}.`
+        : `${plan.name}${periodLabel} is ${priceLabel}. Confirming opens the support page so this plan can be activated.`,
       confirmLabel: changing ? "Change plan" : "Subscribe",
       danger: false,
     });
     if (!confirmed || !state.api) return;
     try {
-      const result = await state.api.choosePlan(plan.planId);
+      const result = await state.api.choosePlan(plan.planId, period?.key || "");
       if (result.redirect) {
         location.assign(result.redirect);
         return;

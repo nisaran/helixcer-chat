@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="./admin.css?v=20261205-plan-order">
-  <script src="./admin.js?v=20261205-plan-order" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261205-plan-periods">
+  <script src="./admin.js?v=20261205-plan-periods" defer></script>
   <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261105-logo" type="image/png">
 </head>
 <body>
@@ -148,13 +148,19 @@
             <div class="form-grid">
               <label class="field">Validity (days)<input class="input" name="validityDays" type="number" min="1" step="1" placeholder="Does not expire"></label>
             </div>
-            <p class="field-label">Price <span class="hint">Tax amount and total update from the base amount and tax percent.</span></p>
+            <p class="field-label">Price <span class="hint">The plan amount is the monthly price when billing periods are on. Tax is added to the discounted period amount.</span></p>
             <div class="plan-price">
               <label class="field">Plan amount (₹)<input class="input" name="baseAmount" type="number" min="0" step="0.01" required value="0"></label>
               <label class="field">Tax %<input class="input" name="taxPercent" type="number" min="0" max="100" step="0.01" required value="0"></label>
               <label class="field">Tax amount (₹)<input class="input" name="taxAmount" readonly tabindex="-1" value="0.00"></label>
               <label class="field">Total amount (₹)<input class="input" name="totalAmount" readonly tabindex="-1" value="0.00"></label>
             </div>
+            <label class="plan-check"><input type="checkbox" name="billingPeriods"> Offer monthly, quarterly, and yearly</label>
+            <div class="plan-price" id="planPeriodFields" hidden>
+              <label class="field">Quarterly discount %<input class="input" name="quarterlyDiscount" type="number" min="0" max="100" step="0.01" value="0"></label>
+              <label class="field">Yearly discount %<input class="input" name="yearlyDiscount" type="number" min="0" max="100" step="0.01" value="0"></label>
+            </div>
+            <p class="hint" id="planPeriodPreview" hidden></p>
             <label class="field">Notes<textarea class="input" name="notes" maxlength="2000" rows="2"></textarea></label>
             <div class="panel-actions">
               <button class="button button-quiet" type="button" id="planReset">New plan</button>

@@ -26,6 +26,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0038_plan_price.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0041_plan_order.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -181,6 +182,36 @@ test('moving a plan up or down keeps that order everywhere the catalog is listed
   });
   const listed = await movePlan(env, basic.item.planId, { direction: 'up' });
   assert.deepEqual(listed.items.map(item => item.name), ['Basic', 'Advanced', 'Free Trial']);
+});
+
+test('billing periods store the discounted amount for the whole term', async () => {
+  const env = await database();
+  const created = await createPlan(env, {
+    name: 'Growth',
+    baseAmount: '199',
+    taxPercent: '18',
+    billingPeriods: true,
+    quarterlyDiscount: '10',
+    yearlyDiscount: '20'
+  });
+  const quarterly = created.item.periods.find(item => item.key === 'quarterly');
+  const yearly = created.item.periods.find(item => item.key === 'yearly');
+  assert.equal(quarterly.price.baseAmount, '537.30');
+  assert.equal(quarterly.perMonthAmount, '179.10');
+  assert.equal(quarterly.discountPercent, '10.00');
+  assert.equal(quarterly.validityDays, 90);
+  assert.equal(yearly.price.baseAmount, '1910.40');
+  assert.equal(yearly.validityDays, 365);
+  const today = businessToday();
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: created.item.planId,
+    periodKey: 'quarterly',
+    effectiveFrom: today
+  });
+  const active = await effectivePlan(env, 'client-1');
+  assert.equal(active.periodKey, 'quarterly');
+  assert.equal(active.validityDays, 90);
+  assert.equal(active.validThrough, addCalendarDays(today, 89));
 });
 
 test('plan migration creates the catalog tables', async () => {

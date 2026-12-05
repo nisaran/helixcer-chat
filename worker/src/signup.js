@@ -100,8 +100,27 @@ function publicPlan(item) {
       key: limit.key,
       label: limit.label,
       value: limits[limit.key] == null ? null : limits[limit.key]
-    }))
+    })),
+    periods: Array.isArray(item.periods) ? item.periods.map(period => ({
+      key: period.key,
+      label: period.label,
+      months: period.months,
+      validityDays: period.validityDays,
+      suffix: period.suffix,
+      discountPercent: period.discountPercent,
+      price: period.price,
+      perMonthAmount: period.perMonthAmount
+    })) : []
   };
+}
+
+function parseSupportChoice(choice) {
+  const rest = String(choice || '');
+  if (!rest.startsWith('support:')) return { planId: '', periodKey: '' };
+  const body = rest.slice('support:'.length);
+  const split = body.indexOf(':');
+  if (split < 0) return { planId: body, periodKey: '' };
+  return { planId: body.slice(0, split), periodKey: body.slice(split + 1) };
 }
 
 export async function listPublicPlans(env) {
@@ -219,7 +238,8 @@ export async function workspaceSignupState(env, workspaceId) {
     const choice = String(row.plan_choice || '');
     if (choice === 'required') return { needsPlan: true, pendingSupport: false, pendingPlanId: '' };
     if (choice.startsWith('support:')) {
-      return { needsPlan: false, pendingSupport: true, pendingPlanId: choice.slice('support:'.length) };
+      const pending = parseSupportChoice(choice);
+      return { needsPlan: false, pendingSupport: true, pendingPlanId: pending.planId, pendingPeriodKey: pending.periodKey };
     }
     return empty;
   } catch (error) {
@@ -237,21 +257,27 @@ export async function chooseSignupPlan(env, principal, payload = {}) {
     throw signupError(409, 'This workspace already has a plan choice.');
   }
   const planId = String(payload.planId || '').trim();
+  const periodKey = String(payload.periodKey || '').trim();
   const listed = await listPublicPlans(env);
   const plan = listed.items.find(item => item.planId === planId);
   if (!plan) throw signupError(404, 'Choose an active plan.');
-  if (plan.price?.totalAmount === '0.00') {
+  const period = periodKey ? (plan.periods || []).find(item => item.key === periodKey) : null;
+  if (periodKey && !period) throw signupError(400, 'Choose a monthly, quarterly, or yearly period.');
+  const price = period?.price || plan.price;
+  if (price?.totalAmount === '0.00') {
     await assignWorkspacePlan(env, principal, workspaceId, {
       planId,
+      periodKey: period?.key || '',
       effectiveFrom: businessToday()
     });
     await env.DB.prepare(`UPDATE workspaces SET plan_choice='', updated_at=?2 WHERE workspace_id=?1`)
       .bind(workspaceId, new Date().toISOString()).run();
     return { ok: true, activated: true, redirect: '' };
   }
+  const choice = period ? `support:${planId}:${period.key}` : `support:${planId}`;
   await env.DB.prepare(`UPDATE workspaces SET plan_choice=?2, updated_at=?3 WHERE workspace_id=?1`)
-    .bind(workspaceId, `support:${planId}`, new Date().toISOString()).run();
-  return { ok: true, activated: false, redirect: PAID_PLAN_SUPPORT_URL, plan };
+    .bind(workspaceId, choice, new Date().toISOString()).run();
+  return { ok: true, activated: false, redirect: PAID_PLAN_SUPPORT_URL, plan, period: period || null };
 }
 
 export async function signupBilling(env, workspaceId) {
@@ -269,22 +295,47 @@ export async function signupBilling(env, workspaceId) {
   const active = await effectivePlan(env, workspaceId);
   let pending = null;
   let price = emptyPrice;
-  if (choice.startsWith('support:')) {
+  const pendingChoice = parseSupportChoice(choice);
+  if (pendingChoice.planId) {
     const row = await env.DB.prepare(`SELECT plan_id, name, validity_days, base_amount_paise, tax_rate_bps
-      FROM plans WHERE plan_id=?1`).bind(choice.slice('support:'.length)).first();
+      FROM plans WHERE plan_id=?1`).bind(pendingChoice.planId).first();
     if (row) {
+      let period = null;
+      if (pendingChoice.periodKey) {
+        try {
+          period = await env.DB.prepare(`SELECT period_key, base_amount_paise FROM plan_periods
+            WHERE plan_id=?1 AND period_key=?2`).bind(pendingChoice.planId, pendingChoice.periodKey).first();
+        } catch (error) {
+          if (!/no such table/i.test(String(error?.message || error))) throw error;
+        }
+      }
+      const catalogMonths = pendingChoice.periodKey === 'yearly' ? 365 : pendingChoice.periodKey === 'quarterly' ? 90 : pendingChoice.periodKey === 'monthly' ? 30 : 0;
       pending = {
         planId: row.plan_id,
         name: row.name,
-        validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null
+        periodKey: pendingChoice.periodKey,
+        periodLabel: pendingChoice.periodKey === 'yearly' ? 'Yearly' : pendingChoice.periodKey === 'quarterly' ? 'Quarterly' : pendingChoice.periodKey === 'monthly' ? 'Monthly' : '',
+        validityDays: period ? catalogMonths : (Number(row.validity_days) > 0 ? Number(row.validity_days) : null)
       };
-      if (!active?.planId) price = planPrice(row.base_amount_paise, row.tax_rate_bps);
+      if (!active?.planId) price = planPrice(period?.base_amount_paise ?? row.base_amount_paise, row.tax_rate_bps);
     }
   }
+  let activePeriodLabel = '';
   if (active?.planId) {
     const row = await env.DB.prepare('SELECT base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
       .bind(active.planId).first();
-    price = planPrice(row?.base_amount_paise, row?.tax_rate_bps);
+    let basePaise = row?.base_amount_paise;
+    if (active.periodKey) {
+      try {
+        const period = await env.DB.prepare(`SELECT base_amount_paise FROM plan_periods
+          WHERE plan_id=?1 AND period_key=?2`).bind(active.planId, active.periodKey).first();
+        if (period) basePaise = period.base_amount_paise;
+      } catch (error) {
+        if (!/no such table/i.test(String(error?.message || error))) throw error;
+      }
+      activePeriodLabel = active.periodLabel || '';
+    }
+    price = planPrice(basePaise, row?.tax_rate_bps);
   }
   const status = active ? 'active' : choice.startsWith('support:') ? 'pending_support' : 'none';
   return {
@@ -296,6 +347,8 @@ export async function signupBilling(env, workspaceId) {
       planName: active?.name || pending?.name || '',
       pendingPlanId: pending?.planId || '',
       pendingPlanName: pending?.name || '',
+      periodKey: active?.periodKey || pending?.periodKey || '',
+      periodLabel: activePeriodLabel || pending?.periodLabel || '',
       effectiveFrom: active?.effectiveFrom || '',
       validThrough: active?.validThrough || '',
       validityDays: active?.validityDays || pending?.validityDays || null

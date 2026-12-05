@@ -113,6 +113,40 @@ export function planPrice(baseAmountPaise, taxRateBps) {
   };
 }
 
+export const BILLING_PERIODS = [
+  { key: 'monthly', label: 'Monthly', months: 1, validityDays: 30, suffix: 'month' },
+  { key: 'quarterly', label: 'Quarterly', months: 3, validityDays: 90, suffix: 'quarter' },
+  { key: 'yearly', label: 'Yearly', months: 12, validityDays: 365, suffix: 'year' }
+];
+
+export function periodBasePaise(monthlyPaise, months, discountBps) {
+  const monthly = Math.max(0, Number(monthlyPaise) || 0);
+  const span = Math.max(1, Number(months) || 1);
+  const discount = Math.min(10000, Math.max(0, Number(discountBps) || 0));
+  return Math.round(monthly * span * (10000 - discount) / 10000);
+}
+
+function periodCatalog(key) {
+  return BILLING_PERIODS.find(item => item.key === key) || null;
+}
+
+function periodView(row, taxRateBps) {
+  const catalog = periodCatalog(row.period_key);
+  if (!catalog) return null;
+  const base = Number(row.base_amount_paise) || 0;
+  const perMonth = Math.round(base / catalog.months);
+  return {
+    key: catalog.key,
+    label: catalog.label,
+    months: catalog.months,
+    validityDays: catalog.validityDays,
+    suffix: catalog.suffix,
+    discountPercent: planPrice(0, row.discount_bps).taxPercent,
+    price: planPrice(base, taxRateBps),
+    perMonthAmount: planPrice(perMonth, 0).baseAmount
+  };
+}
+
 function priceFromPayload(payload, current = {}) {
   const base = payload?.baseAmount === undefined
     ? Number(current.base_amount_paise) || 0
@@ -165,7 +199,8 @@ function parseJson(value, fallback) {
 
 const PLAN_COLUMNS = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
 
-function planView(row) {
+function planView(row, periodRows = []) {
+  const periods = (periodRows || []).map(period => periodView(period, row.tax_rate_bps)).filter(Boolean);
   return {
     planId: row.plan_id,
     name: row.name,
@@ -174,31 +209,79 @@ function planView(row) {
     limits: normalizeLimits(parseJson(row.limits_json, {})),
     price: planPrice(row.base_amount_paise, row.tax_rate_bps),
     validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null,
+    billingPeriods: periods.length > 0,
+    periods,
     notes: row.notes || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
 }
 
+async function periodsByPlan(env) {
+  try {
+    const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order
+      FROM plan_periods ORDER BY sort_order, period_key`).all();
+    const grouped = new Map();
+    for (const row of result.results || []) {
+      const list = grouped.get(row.plan_id) || [];
+      list.push(row);
+      grouped.set(row.plan_id, list);
+    }
+    return grouped;
+  } catch (error) {
+    if (missingTable(error)) return new Map();
+    throw error;
+  }
+}
+
+async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
+  if (payload?.billingPeriods === undefined) return;
+  try {
+    await env.DB.prepare('DELETE FROM plan_periods WHERE plan_id=?1').bind(planId).run();
+  } catch (error) {
+    if (missingTable(error)) {
+      if (payload.billingPeriods === true) throw planError(503, 'Billing periods are not ready yet.');
+      return;
+    }
+    throw error;
+  }
+  if (payload.billingPeriods !== true) return;
+  const discounts = {
+    monthly: 0,
+    quarterly: percentToBps(payload.quarterlyDiscount ?? 0),
+    yearly: percentToBps(payload.yearlyDiscount ?? 0)
+  };
+  let order = 0;
+  for (const period of BILLING_PERIODS) {
+    const base = periodBasePaise(monthlyPaise, period.months, discounts[period.key]);
+    await env.DB.prepare(`INSERT INTO plan_periods
+        (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order)
+      VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+      .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order).run();
+    order += 1;
+  }
+}
+
 function missingTable(error) {
   return /no such table/i.test(String(error?.message || error));
 }
 
-function planList(rows) {
-  return { ok: true, items: (rows || []).map(planView) };
+async function planList(env, rows) {
+  const periods = await periodsByPlan(env);
+  return { ok: true, items: (rows || []).map(row => planView(row, periods.get(row.plan_id))) };
 }
 
 export async function listPlans(env) {
   try {
     const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS}
       FROM plans ORDER BY sort_order, name COLLATE NOCASE, plan_id`).all();
-    return planList(result.results);
+    return planList(env, result.results);
   } catch (error) {
     if (missingTable(error)) return { ok: true, items: [] };
     if (!/no such column/i.test(String(error?.message || error))) throw error;
     const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS}
       FROM plans ORDER BY status, name COLLATE NOCASE`).all();
-    return planList(result.results);
+    return planList(env, result.results);
   }
 }
 
@@ -234,8 +317,10 @@ export async function createPlan(env, payload) {
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)`)
       .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
   }
+  await replacePlanPeriods(env, planId, base, payload);
   const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
-  return { ok: true, item: planView(row) };
+  const periods = await periodsByPlan(env);
+  return { ok: true, item: planView(row, periods.get(planId)) };
 }
 
 export async function movePlan(env, planId, payload = {}) {
@@ -285,16 +370,41 @@ export async function updatePlan(env, planId, payload) {
     SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,base_amount_paise=?7,tax_rate_bps=?8,validity_days=?9,updated_at=?10
     WHERE plan_id=?1`)
     .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+  await replacePlanPeriods(env, planId, base, payload);
   const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
-  return { ok: true, item: planView(row) };
+  const periods = await periodsByPlan(env);
+  return { ok: true, item: planView(row, periods.get(planId)) };
+}
+
+function assignmentValidity(row) {
+  const chosen = Number(row.assignment_validity_days) || 0;
+  return chosen > 0 ? chosen : Number(row.validity_days) || 0;
+}
+
+function normalizeAssignmentRows(rows) {
+  return (rows || []).map(row => ({
+    ...row,
+    validity_days: assignmentValidity(row),
+    period_key: row.period_key || ''
+  }));
 }
 
 async function assignmentsFor(env, workspaceId) {
-  const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
-      p.name,p.status,p.features_json,p.limits_json,p.validity_days
-    FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
-    WHERE a.workspace_id=?1`).bind(workspaceId).all();
-  return result.results || [];
+  try {
+    const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
+        a.period_key,a.validity_days AS assignment_validity_days,
+        p.name,p.status,p.features_json,p.limits_json,p.validity_days
+      FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+      WHERE a.workspace_id=?1`).bind(workspaceId).all();
+    return normalizeAssignmentRows(result.results);
+  } catch (error) {
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
+        p.name,p.status,p.features_json,p.limits_json,p.validity_days
+      FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+      WHERE a.workspace_id=?1`).bind(workspaceId).all();
+    return normalizeAssignmentRows(result.results);
+  }
 }
 
 function assignmentCovers(row, today) {
@@ -325,6 +435,8 @@ function assignmentView(row) {
     effectiveFrom: row.effective_from,
     validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null,
     validThrough: planValidThrough(row.effective_from, row.validity_days),
+    periodKey: row.period_key || '',
+    periodLabel: periodCatalog(row.period_key)?.label || '',
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {}))
   };
@@ -354,16 +466,35 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
   if (!plan) throw planError(404, 'Plan not found.');
   if (plan.status !== 'active') throw planError(409, 'Inactive plans cannot be applied. Choose an active plan.');
   const effectiveFrom = cleanDate(payload?.effectiveFrom);
+  const periodKey = String(payload?.periodKey || '').trim();
+  const period = periodKey ? periodCatalog(periodKey) : null;
+  if (periodKey && !period) throw planError(400, 'Choose a monthly, quarterly, or yearly period.');
+  const validityDays = period ? period.validityDays : 0;
   const now = new Date().toISOString();
   const assignmentId = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO workspace_plans
-      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email)
-    VALUES (?1,?2,?3,?4,?5,?6)
-    ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
-      plan_id=excluded.plan_id,
-      created_at=excluded.created_at,
-      created_by_email=excluded.created_by_email`)
-    .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, principal?.user?.email || '').run();
+  const email = principal?.user?.email || '';
+  try {
+    await env.DB.prepare(`INSERT INTO workspace_plans
+        (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+      ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
+        plan_id=excluded.plan_id,
+        created_at=excluded.created_at,
+        created_by_email=excluded.created_by_email,
+        period_key=excluded.period_key,
+        validity_days=excluded.validity_days`)
+      .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, email, periodKey, validityDays).run();
+  } catch (error) {
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    await env.DB.prepare(`INSERT INTO workspace_plans
+        (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email)
+      VALUES (?1,?2,?3,?4,?5,?6)
+      ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
+        plan_id=excluded.plan_id,
+        created_at=excluded.created_at,
+        created_by_email=excluded.created_by_email`)
+      .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, email).run();
+  }
   return { ok: true, ...(await workspacePlanState(env, workspaceId)) };
 }
 
@@ -484,12 +615,21 @@ export async function plansForWorkspaces(env, workspaceIds) {
   if (!ids.length) return {};
   try {
     const placeholders = ids.map((_, index) => `?${index + 1}`).join(',');
-    const result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,p.name,p.validity_days
-      FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
-      WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();
+    let result;
+    try {
+      result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,a.validity_days AS assignment_validity_days,a.period_key,p.name,p.validity_days
+        FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+        WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();
+    } catch (error) {
+      if (!/no such column/i.test(String(error?.message || error))) throw error;
+      result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,p.name,p.validity_days
+        FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+        WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();
+    }
+    const rows = normalizeAssignmentRows(result.results);
     const today = businessToday();
     const grouped = new Map();
-    for (const row of result.results || []) {
+    for (const row of rows) {
       const list = grouped.get(row.workspace_id) || [];
       list.push(row);
       grouped.set(row.workspace_id, list);
