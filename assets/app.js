@@ -2432,11 +2432,14 @@
         });
     }
 
-    getWhatsAppTemplates({ refresh = false } = {}) {
-      const query = refresh ? "?refresh=1" : "";
+    getWhatsAppTemplates({ refresh = false, saved = false } = {}) {
+      const query = new URLSearchParams();
+      if (refresh) query.set("refresh", "1");
+      if (saved) query.set("saved", "1");
+      const suffix = query.size ? `?${query}` : "";
       return this.isDemo
         ? this.demo.getWhatsAppTemplates()
-        : this.request(`/api/channel-data/whatsapp-templates${query}`);
+        : this.request(`/api/channel-data/whatsapp-templates${suffix}`);
     }
 
     createWhatsAppTemplate(payload) {
@@ -9466,6 +9469,42 @@
       .filter(Boolean).join(" ").toLocaleLowerCase();
   }
 
+  function collapseSharedWhatsAppTemplates(templates) {
+    const grouped = new Map();
+    templates.forEach((template) => {
+      const key = `${template.wabaId || template.channelId}|${template.templateId}|${template.languageCode}`;
+      const existing = grouped.get(key);
+      if (!existing) {
+        grouped.set(key, template);
+        return;
+      }
+      const channels = [...asItems(existing.channels), ...asItems(template.channels)];
+      const seen = new Set();
+      existing.channels = channels.filter((channel) => {
+        if (!channel?.channelId || seen.has(channel.channelId)) return false;
+        seen.add(channel.channelId);
+        return true;
+      });
+      existing.channelIds = templateChannelIds(existing);
+    });
+    return [...grouped.values()];
+  }
+
+  function templateChannelIds(template) {
+    return [...new Set([
+      template?.channelId,
+      ...(template?.channelIds || []),
+      ...asItems(template?.channels).map((channel) => channel.channelId),
+    ].map((value) => String(value || "").trim()).filter(Boolean))];
+  }
+
+  function templateMatchesChannel(template, channel) {
+    if (!channel) return false;
+    const wabaId = String(channel.config?.wabaId || channel.wabaId || "").trim();
+    if (template?.wabaId && wabaId && template.wabaId === wabaId) return true;
+    return templateChannelIds(template).includes(channel.channelId);
+  }
+
   function templateFilterValue(template, type) {
     if (type === "channel") return template.channelId;
     if (type === "language") return template.languageCode;
@@ -9503,8 +9542,11 @@
     const search = state.whatsappTemplateSearch.trim().toLocaleLowerCase();
     return state.whatsappTemplates.filter((template) => {
       if (search && !templateLibrarySearchText(template).includes(search)) return false;
-      return Object.entries(state.whatsappTemplateFilters).every(([type, selected]) =>
-        !selected.size || selected.has(templateFilterValue(template, type)));
+      return Object.entries(state.whatsappTemplateFilters).every(([type, selected]) => {
+        if (!selected.size) return true;
+        if (type === "channel") return templateChannelIds(template).some((channelId) => selected.has(channelId));
+        return selected.has(templateFilterValue(template, type));
+      });
     });
   }
 
@@ -9627,8 +9669,18 @@
     logo.alt = "";
     identity.append(logo);
     const channelCopy = document.createElement("div");
-    const providerLine = [template.providerDisplayName || "WhatsApp account", template.channelEnabled ? "" : "Channel disabled"].filter(Boolean).join(" · ");
-    channelCopy.append(element("strong", "", template.channelName), element("span", "", providerLine));
+    const sharedNumbers = asItems(template.channels);
+    const channelTitle = sharedNumbers.length > 1
+      ? sharedNumbers.map((channel) => channel.channelName).filter(Boolean).join(", ")
+      : template.channelName;
+    const phoneLine = sharedNumbers.map((channel) => channel.phoneNumber || channel.phoneNumberId).filter(Boolean).join(", ");
+    const providerLine = [
+      template.providerDisplayName || "WhatsApp account",
+      phoneLine,
+      sharedNumbers.length > 1 ? "Shared by this WhatsApp Business Account" : "",
+      template.channelEnabled ? "" : "Channel disabled",
+    ].filter(Boolean).join(" · ");
+    channelCopy.append(element("strong", "", channelTitle), element("span", "", providerLine));
     identity.append(channelCopy);
     const statusClass = template.status.toLocaleLowerCase().replace(/[^a-z0-9-]/g, "-");
     head.append(identity, element("span", `template-status-badge is-${statusClass}`, template.status));
@@ -10684,6 +10736,19 @@
       const channelNames = state.whatsappTemplateErrors.map((item) => item.channelName || "a WhatsApp channel");
       notices.push(`${state.whatsappTemplateErrors.length} channel${state.whatsappTemplateErrors.length === 1 ? "" : "s"} could not be refreshed: ${channelNames.join(", ")}. Templates from the remaining channels are shown.`);
     }
+    const syncedAt = state.whatsappTemplates.map((template) => template.syncedAt).filter(Boolean).sort().at(-1);
+    if (syncedAt) {
+      const syncedLabel = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(syncedAt));
+      if (!Number.isNaN(new Date(syncedAt).getTime())) notices.push(`Saved from Meta · ${syncedLabel} IST.`);
+    }
     if (state.whatsappTemplateTruncatedChannels.length) {
       const channelNames = state.whatsappTemplateTruncatedChannels.map((item) => item.channelName || "a WhatsApp channel");
       const limit = Math.max(...state.whatsappTemplateTruncatedChannels.map((item) => Number(item.limit) || 1000));
@@ -10712,8 +10777,8 @@
     state.whatsappTemplateTruncatedChannels = [];
     renderWhatsAppTemplateLibrary();
     try {
-      const data = await state.api.getWhatsAppTemplates({ refresh });
-      state.whatsappTemplates = asItems(data).map(normalizeWhatsAppTemplate);
+      const data = await state.api.getWhatsAppTemplates(refresh ? { refresh: true } : { saved: true });
+      state.whatsappTemplates = collapseSharedWhatsAppTemplates(asItems(data).map(normalizeWhatsAppTemplate));
       state.whatsappTemplateErrors = asItems(data?.errors);
       state.whatsappTemplateTruncatedChannels = asItems(data?.truncatedChannels);
       state.whatsappTemplateFilterOptions = data?.filterOptions && typeof data.filterOptions === "object" ? data.filterOptions : {};
@@ -12906,7 +12971,7 @@
       renderWhatsAppPaymentConfigurationSelect();
       setWhatsAppPaymentStatus(
         state.paymentChannelConfigurations.length
-          ? `${state.paymentChannelConfigurations.length} Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} available for this channel.`
+          ? `${state.paymentChannelConfigurations.length} saved Active payment configuration${state.paymentChannelConfigurations.length === 1 ? "" : "s"} for this channel.`
           : (activeWhatsAppPaymentSettings().defaultConfigurationName
               ? "Live payment configurations could not be found, but the saved channel payment configuration is still selected below."
               : "No Active payment configurations found for this channel. Activate one in WhatsApp Manager first.")
@@ -13605,7 +13670,7 @@
     submit.disabled = true;
     status.hidden = false;
     status.classList.remove("is-error");
-    status.textContent = "Loading approved templates from WhatsApp…";
+    status.textContent = "Loading saved templates…";
     $("templateOptions").replaceChildren(element("span", "searchable-combobox-empty", "Loading templates…"));
     setSearchableComboboxOpen(search, $("templateOptions"), false);
     $("templateVariableFields").replaceChildren();
@@ -13630,7 +13695,7 @@
       submit.disabled = true;
       status.textContent = templates.length
         ? `${templates.length} approved template${templates.length === 1 ? "" : "s"} available.`
-        : "No approved templates are available for this WhatsApp connection.";
+        : "No saved templates yet. Open WhatsApp Templates and sync them from Meta.";
       status.append(document.createTextNode(" "));
       const refreshButton = element("button", "inline-retry", "Refresh");
       refreshButton.type = "button";
@@ -15122,7 +15187,7 @@
     if (route === "subscription") renderSubscriptionPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
-    if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
+    if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (integrationSlug === "website-widget") renderWebsiteWidgetIntegration();
@@ -16935,13 +17000,13 @@
     const status = $("campaignTemplateStatus");
     const channel = selectedCampaignChannel();
     if (!channel || !isWhatsAppCampaignChannel(channel)) return;
-    if (status) status.textContent = "Loading approved templates…";
+    if (status) status.textContent = "Loading saved templates…";
     try {
-      if (!state.whatsappTemplatesLoaded) await loadWhatsAppTemplateLibrary();
+      if (!state.whatsappTemplatesLoaded) await loadWhatsAppTemplateLibrary({ refresh: false });
       await loadWhatsAppTemplateMappings();
       if (selectedCampaignChannel()?.channelId !== channel.channelId) return;
       state.campaigns.templates = (state.whatsappTemplates || [])
-        .filter((template) => !template.channelId || template.channelId === channel.channelId)
+        .filter((template) => templateMatchesChannel(template, channel))
         .filter(isApprovedWhatsAppTemplate);
       const selectedKey = state.campaigns.templateKey || $("campaignTemplateSelect")?.value || "";
       if (selectedKey && !state.campaigns.templates.some((template) => `${template.name}:${template.language?.code || template.language || ""}` === selectedKey)) {
@@ -16955,7 +17020,7 @@
       if (status) {
         status.textContent = state.campaigns.templates.length
           ? `${state.campaigns.templates.length} approved template${state.campaigns.templates.length === 1 ? "" : "s"} available`
-          : "No approved templates found for this channel.";
+          : "No saved approved templates for this channel. Open WhatsApp Templates to sync them from Meta.";
       }
     } catch (error) {
       if (status) status.textContent = error.message || "Could not load templates.";
@@ -20100,7 +20165,10 @@
       state.conversations = state.conversations.filter((conversation) => !relatedConversationIds.has(conversation.conversationId));
       state.expandedChannelIds.delete(channelId);
       state.recentVerifyTokens.delete(channelId);
-      state.whatsappTemplates = state.whatsappTemplates.filter((template) => template.channelId !== channelId);
+      state.whatsappTemplates = state.whatsappTemplates.filter((template) => {
+        const remaining = templateChannelIds(template).filter((id) => id !== channelId);
+        return template.wabaId ? remaining.length > 0 : template.channelId !== channelId;
+      });
       state.whatsappTemplateFilters.channel.delete(channelId);
       if (relatedConversationIds.has(state.selectedConversationId)) clearSelectedConversation();
       $("channelDialog").close();
