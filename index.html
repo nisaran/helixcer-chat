@@ -14,7 +14,7 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-subscription">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-subscription-height">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
   <script src="./assets/app.js?v=20261205-subscription" defer></script>
 </head>
@@ -198,6 +198,7 @@
     </aside>
 
     <main class="main" id="main-content">
+      <div class="main-top">
       <header class="topbar">
         <button class="icon-button mobile-menu" id="mobileMenu" type="button" aria-label="Open navigation" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -243,10 +244,11 @@
           </div>
         </div>
       </header>
-      <div class="plan-block" id="planBlock" hidden role="status">
-        <strong>No active subscription</strong>
+        <div class="plan-block" id="planBlock" hidden role="status">
+          <strong>No active subscription</strong>
+        </div>
+        <p class="plan-ends" id="planEnds" hidden></p>
       </div>
-      <p class="plan-ends" id="planEnds" hidden></p>
 
       <section class="route is-active" id="inboxRoute" data-route-panel="inbox" aria-labelledby="pageTitle">
         <div class="inbox-grid" id="inboxGrid">
