@@ -8,6 +8,7 @@ import {
   listStoredWhatsAppPaymentConfigurations,
   listStoredWhatsAppTemplates,
   replaceStoredWhatsAppPaymentConfigurations,
+  paymentConfigurationsForWhatsAppChannel,
   replaceStoredWhatsAppTemplates,
   templatesForWhatsAppChannel,
   upsertStoredWhatsAppTemplate,
@@ -119,6 +120,23 @@ test('composer templates stay on the selected channel account', () => {
   assert.deepEqual(
     templatesForWhatsAppChannel(templates, selected, { allowUntagged: true }).map(item => item.name),
     ['shared', 'untagged']
+  );
+});
+
+test('composer payment configurations stay on the selected channel account', () => {
+  const selected = { channelId: 'ch-1', config: { wabaId: '111', phoneNumberId: '222' } };
+  const rows = [
+    { configurationName: 'shop_upi', wabaId: '111', status: 'Active', providerType: 'upi_vpa' },
+    { configurationName: 'other_upi', wabaId: '999', status: 'Active', providerType: 'upi_vpa' },
+    { configurationName: 'untagged', status: 'Active', providerType: 'upi_vpa' }
+  ];
+  const scoped = paymentConfigurationsForWhatsAppChannel(rows, selected);
+  assert.deepEqual(scoped.map(item => item.configurationName), ['shop_upi']);
+  assert.equal(scoped[0].channelId, 'ch-1');
+  assert.equal(scoped[0].phoneNumberId, '222');
+  assert.deepEqual(
+    paymentConfigurationsForWhatsAppChannel(rows, selected, { allowUntagged: true }).map(item => item.configurationName),
+    ['shop_upi', 'untagged']
   );
 });
 
