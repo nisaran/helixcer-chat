@@ -1,5 +1,5 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
-import { PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
+import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
 import { ensureWorkspaceRoles } from './roles.js';
 import { sendTransactionalEmail } from './mail.js';
 
@@ -262,7 +262,7 @@ export async function chooseSignupPlan(env, principal, payload = {}) {
   const plan = listed.items.find(item => item.planId === planId);
   if (!plan) throw signupError(404, 'Choose an active plan.');
   const period = periodKey ? (plan.periods || []).find(item => item.key === periodKey) : null;
-  if (periodKey && !period) throw signupError(400, 'Choose a monthly, quarterly, or yearly period.');
+  if (periodKey && !period) throw signupError(400, 'Choose a monthly, quarterly, half yearly, or yearly period.');
   const price = period?.price || plan.price;
   if (price?.totalAmount === '0.00') {
     await assignWorkspacePlan(env, principal, workspaceId, {
@@ -309,13 +309,13 @@ export async function signupBilling(env, workspaceId) {
           if (!/no such table/i.test(String(error?.message || error))) throw error;
         }
       }
-      const catalogMonths = pendingChoice.periodKey === 'yearly' ? 365 : pendingChoice.periodKey === 'quarterly' ? 90 : pendingChoice.periodKey === 'monthly' ? 30 : 0;
+      const catalog = BILLING_PERIODS.find(item => item.key === pendingChoice.periodKey) || null;
       pending = {
         planId: row.plan_id,
         name: row.name,
         periodKey: pendingChoice.periodKey,
-        periodLabel: pendingChoice.periodKey === 'yearly' ? 'Yearly' : pendingChoice.periodKey === 'quarterly' ? 'Quarterly' : pendingChoice.periodKey === 'monthly' ? 'Monthly' : '',
-        validityDays: period ? catalogMonths : (Number(row.validity_days) > 0 ? Number(row.validity_days) : null)
+        periodLabel: catalog?.label || '',
+        validityDays: period ? (catalog?.validityDays || 0) : (Number(row.validity_days) > 0 ? Number(row.validity_days) : null)
       };
       if (!active?.planId) price = planPrice(period?.base_amount_paise ?? row.base_amount_paise, row.tax_rate_bps);
     }

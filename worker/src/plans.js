@@ -116,6 +116,7 @@ export function planPrice(baseAmountPaise, taxRateBps) {
 export const BILLING_PERIODS = [
   { key: 'monthly', label: 'Monthly', months: 1, validityDays: 30, suffix: 'month' },
   { key: 'quarterly', label: 'Quarterly', months: 3, validityDays: 90, suffix: 'quarter' },
+  { key: 'halfyearly', label: 'Half yearly', months: 6, validityDays: 180, suffix: 'half year' },
   { key: 'yearly', label: 'Yearly', months: 12, validityDays: 365, suffix: 'year' }
 ];
 
@@ -249,6 +250,7 @@ async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
   const discounts = {
     monthly: 0,
     quarterly: percentToBps(payload.quarterlyDiscount ?? 0),
+    halfyearly: percentToBps(payload.halfYearlyDiscount ?? 0),
     yearly: percentToBps(payload.yearlyDiscount ?? 0)
   };
   let order = 0;
@@ -468,7 +470,7 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
   const effectiveFrom = cleanDate(payload?.effectiveFrom);
   const periodKey = String(payload?.periodKey || '').trim();
   const period = periodKey ? periodCatalog(periodKey) : null;
-  if (periodKey && !period) throw planError(400, 'Choose a monthly, quarterly, or yearly period.');
+  if (periodKey && !period) throw planError(400, 'Choose a monthly, quarterly, half yearly, or yearly period.');
   const validityDays = period ? period.validityDays : 0;
   const now = new Date().toISOString();
   const assignmentId = crypto.randomUUID();
