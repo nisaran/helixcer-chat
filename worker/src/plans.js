@@ -73,6 +73,10 @@ function cleanStatus(value, fallback = 'active') {
   return status;
 }
 
+function roundRupee(paise) {
+  return Math.round((Number(paise) || 0) / 100) * 100;
+}
+
 function rupeesToPaise(value, label) {
   const text = String(value ?? '').trim();
   if (!/^\d+(\.\d{1,2})?$/.test(text)) throw planError(400, `${label} must be a rupee amount with up to 2 decimals.`);
@@ -124,7 +128,7 @@ export function periodBasePaise(monthlyPaise, months, discountBps) {
   const monthly = Math.max(0, Number(monthlyPaise) || 0);
   const span = Math.max(1, Number(months) || 1);
   const discount = Math.min(10000, Math.max(0, Number(discountBps) || 0));
-  return Math.round(monthly * span * (10000 - discount) / 10000);
+  return roundRupee(monthly * span * (10000 - discount) / 10000);
 }
 
 function periodCatalog(key) {
@@ -135,7 +139,7 @@ function periodView(row, taxRateBps) {
   const catalog = periodCatalog(row.period_key);
   if (!catalog) return null;
   const base = Number(row.base_amount_paise) || 0;
-  const perMonth = Math.round(base / catalog.months);
+  const perMonth = roundRupee(base / catalog.months);
   return {
     key: catalog.key,
     label: catalog.label,
@@ -149,9 +153,9 @@ function periodView(row, taxRateBps) {
 }
 
 function priceFromPayload(payload, current = {}) {
-  const base = payload?.baseAmount === undefined
+  const base = roundRupee(payload?.baseAmount === undefined
     ? Number(current.base_amount_paise) || 0
-    : rupeesToPaise(payload.baseAmount, 'Plan amount');
+    : rupeesToPaise(payload.baseAmount, 'Plan amount'));
   const taxRate = payload?.taxPercent === undefined
     ? Number(current.tax_rate_bps) || 0
     : percentToBps(payload.taxPercent);
