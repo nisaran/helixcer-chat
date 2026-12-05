@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="./assets/styles.css?v=20261205-half-yearly">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-waba-templates" defer></script>
+  <script src="./assets/app.js?v=20261205-compose-channel-templates" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -2344,7 +2344,7 @@
         <div><p class="eyebrow">WhatsApp template</p><h2 id="templateDialogTitle">Send an approved template</h2></div>
         <button class="icon-button" type="button" data-action="close-template" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
-      <p class="modal-copy">Choose an approved template, then map every required value from this contact or enter it manually.</p>
+      <p class="modal-copy" id="templateDialogCopy">Choose an approved template for the selected channel, then map every required value from this contact or enter it manually.</p>
       <div class="form-grid">
         <label class="field-label form-span">Approved template
           <span class="searchable-combobox" id="templateCombobox">

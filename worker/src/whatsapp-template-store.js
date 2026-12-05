@@ -66,6 +66,25 @@ export function storedPaymentConfigurationView(row) {
   };
 }
 
+export function templatesForWhatsAppChannel(templates, channel, { allowUntagged = false } = {}) {
+  const wabaId = String(channel?.config?.wabaId || '').trim();
+  const channelId = String(channel?.channelId || '').trim();
+  return (templates || []).flatMap(template => {
+    if (!template) return [];
+    const templateWaba = String(template.wabaId || '').trim();
+    if (templateWaba) {
+      if (!wabaId || templateWaba !== wabaId) return [];
+    } else if (!allowUntagged) {
+      return [];
+    }
+    return [{
+      ...template,
+      wabaId: templateWaba || wabaId,
+      channelId
+    }];
+  });
+}
+
 export async function whatsAppTemplateSyncedAt(env, workspaceId, wabaId) {
   if (!wabaId) return '';
   try {

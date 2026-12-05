@@ -3272,7 +3272,12 @@ test('conversation template discovery is authenticated, workspace scoped, pagina
     assert.ok(body.items[1].variables.some(item => item.component === 'button' && item.kind === 'url'));
     assert.doesNotMatch(JSON.stringify(body), new RegExp(accessToken));
     assert.equal(body.items[0].wabaId, '623456789012345');
+    assert.equal(body.items[0].channelId, 'wa-template-list');
     assert.equal(providerRequests.length, 2);
+    database.prepare(`INSERT INTO whatsapp_templates
+        (workspace_id,waba_id,template_id,name,language_code,status,category,components_json,variables_json,synced_at)
+      VALUES ('ws_default','999999999999999','other-template','other_account_template','en','APPROVED','UTILITY','[]','[]',?)`)
+      .run(new Date().toISOString());
 
     globalThis.fetch = async () => { throw new Error('Meta should not be called while saved templates are loaded.'); };
     const cachedResponse = await handleRequest(new Request(

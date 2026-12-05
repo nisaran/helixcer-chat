@@ -136,6 +136,7 @@ import {
   listStoredWhatsAppTemplates,
   replaceStoredWhatsAppPaymentConfigurations,
   replaceStoredWhatsAppTemplates,
+  templatesForWhatsAppChannel,
   upsertStoredWhatsAppTemplate,
   whatsAppTemplateSyncedAt
 } from './whatsapp-template-store.js';
@@ -9404,16 +9405,21 @@ async function listConversationTemplates(env, workspaceId, conversationId,
   }
   if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
   const wabaId = String(target.channel.config?.wabaId || '').trim();
+  if (!/^\d{5,40}$/.test(wabaId)) throw httpError(409, 'The WhatsApp Business Account ID is not configured.');
   const syncedAt = await whatsAppTemplateSyncedAt(env, workspaceId, wabaId);
   const saved = await listStoredWhatsAppTemplates(env, workspaceId, { wabaId, approvedOnly: true });
-  if (syncedAt && saved) return saved;
-  if (saved === null) return listWhatsAppChannelTemplates(env, target.channel, { approvedOnly: true });
+  if (syncedAt && saved) return templatesForWhatsAppChannel(saved, target.channel);
+  if (saved === null) {
+    const live = await listWhatsAppChannelTemplates(env, target.channel, { approvedOnly: true });
+    return templatesForWhatsAppChannel(live, target.channel, { allowUntagged: true });
+  }
   const live = await listWhatsAppChannelTemplates(env, target.channel, {
     approvedOnly: false, includeMetadata: true, forceRefresh: true
   });
   await replaceStoredWhatsAppTemplates(env, target.channel, live.items);
   const stored = await listStoredWhatsAppTemplates(env, workspaceId, { wabaId, approvedOnly: true });
-  return stored || live.items.filter(item => item.status === 'APPROVED');
+  const approved = stored || live.items.filter(item => item.status === 'APPROVED');
+  return templatesForWhatsAppChannel(approved, target.channel, { allowUntagged: !stored });
 }
 
 function whatsAppChannelsByWaba(channels) {

@@ -9,6 +9,7 @@ import {
   listStoredWhatsAppTemplates,
   replaceStoredWhatsAppPaymentConfigurations,
   replaceStoredWhatsAppTemplates,
+  templatesForWhatsAppChannel,
   upsertStoredWhatsAppTemplate,
   whatsAppTemplateSyncedAt
 } from '../src/whatsapp-template-store.js';
@@ -104,6 +105,21 @@ test('create, update, and delete keep one saved template row', async () => {
   assert.equal(saved[0].status, 'APPROVED');
   await deleteStoredWhatsAppTemplate(env, channel, { templateId: 't-1', name: 'welcome', language: 'en_US' });
   assert.deepEqual(await listStoredWhatsAppTemplates(env, 'ws-1'), []);
+});
+
+test('composer templates stay on the selected channel account', () => {
+  const selected = { channelId: 'ch-1', config: { wabaId: '111' } };
+  const templates = [
+    { name: 'shared', wabaId: '111', status: 'APPROVED' },
+    { name: 'other_account', wabaId: '999', status: 'APPROVED' },
+    { name: 'untagged', status: 'APPROVED' }
+  ];
+  assert.deepEqual(templatesForWhatsAppChannel(templates, selected).map(item => item.name), ['shared']);
+  assert.equal(templatesForWhatsAppChannel(templates, selected)[0].channelId, 'ch-1');
+  assert.deepEqual(
+    templatesForWhatsAppChannel(templates, selected, { allowUntagged: true }).map(item => item.name),
+    ['shared', 'untagged']
+  );
 });
 
 test('payment configurations are saved with the channel phone number', async () => {
