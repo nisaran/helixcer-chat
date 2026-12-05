@@ -18489,17 +18489,32 @@
     replaceAppHash("#subscription");
   }
 
-  function planDetailList(items, kind) {
+  function planLimitText(value) {
+    return value == null || value === "" ? "unlimited" : String(value);
+  }
+
+  function planFeatureList(features, limits) {
     const list = document.createElement("ul");
     list.className = "plan-card-list";
-    items.forEach(item => {
+    const remaining = [...(limits || [])];
+    const takeLimit = (feature) => {
+      const index = remaining.findIndex(limit =>
+        limit.key === feature.key
+        || String(limit.label || "").toLowerCase() === String(feature.label || "").toLowerCase()
+      );
+      if (index < 0) return null;
+      return remaining.splice(index, 1)[0];
+    };
+    (features || []).forEach(feature => {
+      const limit = takeLimit(feature);
       const row = document.createElement("li");
-      if (kind === "feature") {
-        row.textContent = item.label;
-        if (!item.enabled) row.classList.add("is-off");
-      } else {
-        row.textContent = item.value == null ? `${item.label}: no limit` : `${item.label}: ${item.value}`;
-      }
+      row.textContent = limit ? `${feature.label} (Limit: ${planLimitText(limit.value)})` : feature.label;
+      if (!feature.enabled) row.classList.add("is-off");
+      list.append(row);
+    });
+    remaining.forEach(limit => {
+      const row = document.createElement("li");
+      row.textContent = `${limit.label} (Limit: ${planLimitText(limit.value)})`;
       list.append(row);
     });
     return list;
@@ -18558,8 +18573,7 @@
       price,
       meta,
       validity,
-      planDetailList(plan.features || [], "feature"),
-      planDetailList(plan.limits || [], "limit"),
+      planFeatureList(plan.features || [], plan.limits || []),
       button,
     );
     return card;
