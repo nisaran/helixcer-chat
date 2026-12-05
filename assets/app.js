@@ -18411,7 +18411,9 @@
   }
 
   async function submitSignup(form) {
-    if (!form.reportValidity() || !state.api) return;
+    const password = $("signupPassword").value;
+    const confirm = $("signupPasswordConfirm").value;
+    if (!passwordsMatch(password, confirm, $("signupPasswordConfirm")) || !form.reportValidity() || !state.api) return;
     const data = new FormData(form);
     const button = $("signupButton");
     button.disabled = true;
@@ -21907,6 +21909,8 @@
       event.preventDefault();
       submitSignup(event.currentTarget);
     });
+    $("signupPassword")?.addEventListener("input", () => $("signupPasswordConfirm")?.setCustomValidity(""));
+    $("signupPasswordConfirm")?.addEventListener("input", (event) => event.currentTarget.setCustomValidity(""));
     $("verifyEmailForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       submitVerifyEmail(event.currentTarget);

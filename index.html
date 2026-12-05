@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-signup">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-signup-confirm">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-signup" defer></script>
+  <script src="./assets/app.js?v=20261205-signup-confirm" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -52,6 +52,7 @@
           <label class="field-label">Email<input class="text-field" id="signupEmail" name="email" type="email" required maxlength="254" autocomplete="username" inputmode="email"></label>
           <label class="field-label">Company name<input class="text-field" id="signupCompany" name="companyName" required minlength="2" maxlength="120" autocomplete="organization"></label>
           <label class="field-label">Password<input class="text-field" id="signupPassword" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+          <label class="field-label">Confirm password<input class="text-field" id="signupPasswordConfirm" name="passwordConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
           <button class="primary-button auth-submit" id="signupButton" type="submit">Create account</button>
           <button class="auth-text-link" type="button" data-action="show-password-login">Back to sign in</button>
         </form>
