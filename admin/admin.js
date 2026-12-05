@@ -201,7 +201,7 @@ function renderClients() {
       badge.textContent = 'Internal';
       company.append(badge);
     }
-    const planLine = planSummary(item.plan);
+    const planLine = planSummary(item.plan, item.kind);
     if (planLine) {
       const plan = document.createElement('span');
       plan.className = 'sub';
@@ -775,7 +775,11 @@ const PLAN_LIMITS = [
   ['campaigns', 'Campaigns']
 ];
 
-function planSummary(plan) {
+function planSummary(plan, kind) {
+  if (kind === 'client' && !plan?.currentName) {
+    if (plan?.scheduledName) return `Blocked until ${plan.scheduledFrom} · ${plan.scheduledName}`;
+    return 'No plan · blocked';
+  }
   if (!plan) return '';
   if (plan.currentName && plan.scheduledName) return `${plan.currentName} · ${plan.scheduledName} from ${plan.scheduledFrom}`;
   if (plan.currentName) return plan.currentName;
@@ -982,7 +986,7 @@ function renderClientPlan(data) {
   const scheduled = plan.scheduled;
   const lines = [];
   if (current) lines.push(`In effect: ${current.name} since ${current.effectiveFrom}.`);
-  else lines.push('No plan is in effect. This client keeps full access.');
+  else lines.push('No plan is in effect. This client is blocked until a plan starts.');
   if (scheduled) lines.push(`${scheduled.name} starts ${scheduled.effectiveFrom}.`);
   $('clientPlanCurrent').textContent = lines.join(' ');
   const select = $('clientPlanSelect');

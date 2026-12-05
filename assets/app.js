@@ -3039,6 +3039,7 @@
       permissions: normalizeRolePermissions(source.permissions || membership.permissions, role),
       workspace: source.workspace || { workspaceId: "default", name: DEFAULT_WORKSPACE, slug: "helixcer" },
       plan: source.plan && source.plan.features ? source.plan : null,
+      planBlocked: source.plan?.blocked === true,
     };
   }
 
@@ -3585,6 +3586,11 @@
       if (planFeatures.team === false) blockedRoutes.push("team", "roles");
       if (planFeatures.automation === false) blockedRoutes.push("automation");
     }
+    if (state.currentUser?.planBlocked) {
+      blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "automation");
+    }
+    const planBlock = $("planBlock");
+    if (planBlock) planBlock.hidden = !state.currentUser?.planBlocked;
     document.querySelectorAll("[data-route]").forEach((node) => {
       const route = String(node.dataset.route || "");
       if (!route || route.includes("/")) return;

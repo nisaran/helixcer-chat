@@ -275,6 +275,15 @@ html.vv-keyboard-open .composer {
 .topbar .eyebrow { font-size: 9px; }
 .topbar h1 { margin: 0; font-family: var(--font-sans); font-size: 18px; font-weight: 720; letter-spacing: -.35px; }
 .topbar-actions { display: flex; align-items: center; gap: 9px; margin-left: auto; }
+.plan-block {
+  margin: 12px 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #f5c2c7;
+  background: #fff5f5;
+  border-radius: 12px;
+  color: #7a271a;
+}
+.plan-block strong { display: block; margin-bottom: 4px; }
 
 .notification-bell-wrap { position: relative; }
 .notification-bell-button { position: relative; }

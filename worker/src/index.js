@@ -179,7 +179,7 @@ import {
 import {
   assignWorkspacePlan,
   createPlan,
-  effectivePlan,
+  clientPlanView,
   enforceWorkspacePlan,
   listPlans,
   updatePlan
@@ -739,7 +739,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(await markMyNotificationRead(env, principal, decodeURIComponent(myNotificationMatch[1]))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'GET') {
-      return withCors(json({ ...principalView(principal), plan: await effectivePlan(env, workspaceId) }), cors);
+      return withCors(json({ ...principalView(principal), plan: await clientPlanView(env, workspaceId) }), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
       const updated = await updateUserProfile(env, principal, await readJson(request));
@@ -812,19 +812,21 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       const channels = allowedChannels
         ? channelsRaw.filter(channel => allowedChannels.includes(channel.channelId))
         : channelsRaw;
+      const plan = await clientPlanView(env, workspaceId);
+      const blocked = plan?.blocked === true;
       return withCors(json({
         appName: env.APP_NAME || 'Helixcer Chat',
-        channels,
-        conversations: conversationPage.items,
-        conversationNextCursor: conversationPage.nextCursor,
-        contacts: contactPage.items,
-        contactTotal: contactPage.total,
-        contactPage: contactPage.page,
+        channels: blocked ? [] : channels,
+        conversations: blocked ? [] : conversationPage.items,
+        conversationNextCursor: blocked ? '' : conversationPage.nextCursor,
+        contacts: blocked ? [] : contactPage.items,
+        contactTotal: blocked ? 0 : contactPage.total,
+        contactPage: blocked ? 1 : contactPage.page,
         contactPageSize: contactPage.pageSize,
-        contactNextCursor: contactPage.nextCursor,
-        tags,
+        contactNextCursor: blocked ? '' : contactPage.nextCursor,
+        tags: blocked ? [] : tags,
         workspace,
-        me: { ...principalView(principal), plan: await effectivePlan(env, workspaceId) },
+        me: { ...principalView(principal), plan },
         whatsappEmbeddedSignup: metaEmbeddedSignupPublicConfig(env),
         instagramLogin: instagramLoginPublicConfig(env),
         messengerLogin: messengerLoginPublicConfig(env),

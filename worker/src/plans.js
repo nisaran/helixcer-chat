@@ -286,17 +286,41 @@ async function workspaceKind(env, workspaceId) {
   }
 }
 
-export async function effectivePlan(env, workspaceId) {
+async function planAccess(env, workspaceId) {
   try {
-    if (!workspaceId) return null;
-    if (await workspaceKind(env, workspaceId) !== 'client') return null;
+    if (!workspaceId) return { required: false, plan: null };
+    if (await workspaceKind(env, workspaceId) !== 'client') return { required: false, plan: null };
     const rows = await assignmentsFor(env, workspaceId);
     const { current } = splitAssignments(rows, businessToday());
-    return assignmentView(current);
+    return { required: true, plan: assignmentView(current) };
   } catch (error) {
-    if (missingTable(error)) return null;
+    if (missingTable(error)) return { required: false, plan: null };
     throw error;
   }
+}
+
+export async function effectivePlan(env, workspaceId) {
+  const access = await planAccess(env, workspaceId);
+  return access.plan;
+}
+
+export async function clientPlanView(env, workspaceId) {
+  const access = await planAccess(env, workspaceId);
+  if (!access.required) return null;
+  if (!access.plan) return { blocked: true, required: true };
+  return access.plan;
+}
+
+function allowedWithoutPlan(pathname) {
+  return pathname === '/api/me'
+    || pathname.startsWith('/api/me/')
+    || pathname === '/api/logout'
+    || pathname.startsWith('/api/notifications')
+    || pathname.startsWith('/api/support')
+    || pathname.startsWith('/api/push')
+    || pathname === '/api/realtime'
+    || pathname === '/api/workspace'
+    || pathname === '/api/bootstrap';
 }
 
 function featureForPath(pathname) {
@@ -332,8 +356,13 @@ const LIMIT_SQL = {
 };
 
 export async function enforceWorkspacePlan(env, workspaceId, method, pathname) {
-  const plan = await effectivePlan(env, workspaceId);
-  if (!plan) return;
+  const access = await planAccess(env, workspaceId);
+  if (!access.required) return;
+  if (!access.plan) {
+    if (allowedWithoutPlan(pathname)) return;
+    throw planError(403, 'This workspace has no plan in effect. Existing records stay as they are.');
+  }
+  const plan = access.plan;
   const feature = featureForPath(pathname);
   if (feature && plan.features[feature] === false) {
     const label = PLAN_FEATURES.find(item => item.key === feature)?.label || 'This function';
