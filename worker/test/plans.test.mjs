@@ -46,7 +46,7 @@ async function database() {
   return { DB: { prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); } } };
 }
 
-test('a future plan does not change access, and an effective plan can limit new records', async () => {
+test('a client with no plan in effect is blocked, and an effective plan can limit new records', async () => {
   const env = await database();
   const created = await createPlan(env, {
     name: 'Starter',
@@ -65,7 +65,19 @@ test('a future plan does not change access, and an effective plan can limit new 
     effectiveFrom: tomorrow
   });
   assert.equal(await effectivePlan(env, 'client-1'), null);
-  await enforceWorkspacePlan(env, 'client-1', 'POST', '/api/contacts');
+  await assert.rejects(
+    () => enforceWorkspacePlan(env, 'client-1', 'POST', '/api/contacts'),
+    /no plan in effect/
+  );
+  await assert.rejects(
+    () => enforceWorkspacePlan(env, 'client-1', 'GET', '/api/conversations'),
+    /no plan in effect/
+  );
+  await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/workspace');
+  await assert.rejects(
+    () => enforceWorkspacePlan(env, 'client-1', 'GET', '/api/bootstrap'),
+    /no plan in effect/
+  );
 
   const today = businessToday();
   await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
@@ -85,6 +97,7 @@ test('a future plan does not change access, and an effective plan can limit new 
   );
   await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/contacts');
   assert.equal(await effectivePlan(env, 'internal-1'), null);
+  await enforceWorkspacePlan(env, 'internal-1', 'POST', '/api/contacts');
 
   await updatePlan(env, created.item.planId, { status: 'inactive' });
   await assert.rejects(

@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-plans">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-plan-block">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-plans" defer></script>
+  <script src="./assets/app.js?v=20261205-plan-block" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -243,6 +243,10 @@
           </div>
         </div>
       </header>
+      <div class="plan-block" id="planBlock" hidden role="status">
+        <strong>No plan is in effect.</strong>
+        <span>This workspace cannot use chat, contacts, campaigns, or the API until a plan starts. Existing records stay in place. Settings and support stay open.</span>
+      </div>
 
       <section class="route is-active" id="inboxRoute" data-route-panel="inbox" aria-labelledby="pageTitle">
         <div class="inbox-grid" id="inboxGrid">
