@@ -283,7 +283,7 @@ html.vv-keyboard-open .composer {
   border-radius: 12px;
   color: #7a271a;
 }
-.plan-block strong { display: block; margin-bottom: 4px; }
+.plan-block strong { display: block; margin: 0; }
 .plan-ends {
   margin: 12px 16px 0;
   color: var(--ink-soft, #475569);
