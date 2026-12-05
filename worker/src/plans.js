@@ -184,13 +184,30 @@ function missingTable(error) {
   return /no such table/i.test(String(error?.message || error));
 }
 
+function planList(rows) {
+  return { ok: true, items: (rows || []).map(planView) };
+}
+
 export async function listPlans(env) {
   try {
     const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS}
-      FROM plans ORDER BY status, name COLLATE NOCASE`).all();
-    return { ok: true, items: (result.results || []).map(planView) };
+      FROM plans ORDER BY sort_order, name COLLATE NOCASE, plan_id`).all();
+    return planList(result.results);
   } catch (error) {
     if (missingTable(error)) return { ok: true, items: [] };
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS}
+      FROM plans ORDER BY status, name COLLATE NOCASE`).all();
+    return planList(result.results);
+  }
+}
+
+async function nextSortOrder(env) {
+  try {
+    const row = await env.DB.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM plans').first();
+    return Number(row?.next_order) || 0;
+  } catch (error) {
+    if (/no such column/i.test(String(error?.message || error))) return null;
     throw error;
   }
 }
@@ -205,12 +222,46 @@ export async function createPlan(env, payload) {
   const { base, taxRate } = priceFromPayload(payload);
   const now = new Date().toISOString();
   const planId = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO plans
-      (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)`)
-    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+  const sortOrder = await nextSortOrder(env);
+  if (sortOrder === null) {
+    await env.DB.prepare(`INSERT INTO plans
+        (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)`)
+      .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+  } else {
+    await env.DB.prepare(`INSERT INTO plans
+        (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,sort_order,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)`)
+      .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
+  }
   const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
   return { ok: true, item: planView(row) };
+}
+
+export async function movePlan(env, planId, payload = {}) {
+  const direction = String(payload?.direction || '');
+  if (direction !== 'up' && direction !== 'down') throw planError(400, 'Choose up or down.');
+  let rows;
+  try {
+    const result = await env.DB.prepare(`SELECT plan_id FROM plans ORDER BY sort_order, name COLLATE NOCASE, plan_id`).all();
+    rows = result.results || [];
+  } catch (error) {
+    if (missingTable(error)) throw planError(404, 'Plan not found.');
+    throw error;
+  }
+  const index = rows.findIndex(row => row.plan_id === planId);
+  if (index < 0) throw planError(404, 'Plan not found.');
+  const target = direction === 'up' ? index - 1 : index + 1;
+  if (target < 0 || target >= rows.length) return listPlans(env);
+  const ordered = rows.map(row => row.plan_id);
+  const [moved] = ordered.splice(index, 1);
+  ordered.splice(target, 0, moved);
+  const now = new Date().toISOString();
+  for (let position = 0; position < ordered.length; position += 1) {
+    await env.DB.prepare('UPDATE plans SET sort_order=?2, updated_at=?3 WHERE plan_id=?1')
+      .bind(ordered[position], position, now).run();
+  }
+  return listPlans(env);
 }
 
 export async function updatePlan(env, planId, payload) {

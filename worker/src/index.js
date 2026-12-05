@@ -182,6 +182,7 @@ import {
   clientPlanView,
   enforceWorkspacePlan,
   listPlans,
+  movePlan,
   updatePlan
 } from './plans.js';
 import {
@@ -746,6 +747,10 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         if (request.method === 'POST') {
           return withCors(json(await createPlan(env, await readJson(request)), 201), cors);
         }
+      }
+      const planMoveMatch = url.pathname.match(/^\/api\/platform\/plans\/([^/]+)\/move$/);
+      if (planMoveMatch && request.method === 'POST') {
+        return withCors(json(await movePlan(env, decodeURIComponent(planMoveMatch[1]), await readJson(request))), cors);
       }
       const planMatch = url.pathname.match(/^\/api\/platform\/plans\/([^/]+)$/);
       if (planMatch && request.method === 'PATCH') {
