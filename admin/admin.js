@@ -62,6 +62,15 @@ function toast(message, isError = false) {
   setTimeout(() => element.remove(), isError ? 6000 : 3500);
 }
 
+function displayDate(value) {
+  const text = String(value || '').trim();
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dateOnly) return text;
+  const month = monthNames[Number(dateOnly[2]) - 1];
+  return month ? `${dateOnly[3]}-${month}-${dateOnly[1]}` : text;
+}
+
 function when(value) {
   if (!value) return '—';
   const date = new Date(value);
@@ -1082,17 +1091,17 @@ function renderClientPlan(data) {
   const lines = [];
   if (current) {
     const until = current.validThrough
-      ? ` Valid through ${current.validThrough} (${current.validityDays} days from ${current.effectiveFrom}).`
+      ? ` Valid through ${displayDate(current.validThrough)} (${current.validityDays} days from ${displayDate(current.effectiveFrom)}).`
       : ' This plan does not expire.';
-    lines.push(`In effect: ${current.name} since ${current.effectiveFrom}.${until}`);
+    lines.push(`In effect: ${current.name} since ${displayDate(current.effectiveFrom)}.${until}`);
   } else if (expired?.validThrough) {
-    lines.push(`${expired.name} ended on ${expired.validThrough}. This client is blocked.`);
+    lines.push(`${expired.name} ended on ${displayDate(expired.validThrough)}. This client is blocked.`);
   } else {
     lines.push('No plan is in effect. This client is blocked until a plan starts.');
   }
   if (scheduled) {
-    const until = scheduled.validThrough ? `, valid through ${scheduled.validThrough}` : ', and it does not expire';
-    lines.push(`${scheduled.name} starts ${scheduled.effectiveFrom}${until}.`);
+    const until = scheduled.validThrough ? `, valid through ${displayDate(scheduled.validThrough)}` : ', and it does not expire';
+    lines.push(`${scheduled.name} starts ${displayDate(scheduled.effectiveFrom)}${until}.`);
   }
   $('clientPlanCurrent').textContent = lines.join(' ');
   const select = $('clientPlanSelect');
