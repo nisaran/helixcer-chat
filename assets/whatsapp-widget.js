@@ -178,11 +178,18 @@
         }
       });
     };
-    const choose = () => (mobileSettings && window.matchMedia("(max-width: 640px)").matches ? mobileSettings : desktopSettings);
+    const forcedScreen = String(script.getAttribute("data-force-screen") || "").toLowerCase();
+    const choose = () => {
+      if (forcedScreen === "mobile" && mobileSettings) return mobileSettings;
+      if (forcedScreen === "desktop") return desktopSettings;
+      return mobileSettings && window.matchMedia("(max-width: 640px)").matches ? mobileSettings : desktopSettings;
+    };
     apply(choose());
-    const screenQuery = window.matchMedia("(max-width: 640px)");
-    if (screenQuery.addEventListener) screenQuery.addEventListener("change", () => apply(choose()));
-    else screenQuery.addListener(() => apply(choose()));
+    if (!forcedScreen) {
+      const screenQuery = window.matchMedia("(max-width: 640px)");
+      if (screenQuery.addEventListener) screenQuery.addEventListener("change", () => apply(choose()));
+      else screenQuery.addListener(() => apply(choose()));
+    }
     const link = shadow.querySelector("a");
     link.href = `https://wa.me/${phone}`;
     link.querySelector("span").textContent = buttonLabel;
