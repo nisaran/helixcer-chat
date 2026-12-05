@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="./admin.css?v=20261205-plans">
-  <script src="./admin.js?v=20261205-plans" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261205-plan-price">
+  <script src="./admin.js?v=20261205-plan-price" defer></script>
   <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261105-logo" type="image/png">
 </head>
 <body>
@@ -144,6 +144,13 @@
             <div class="plan-grid" id="planFeatures"></div>
             <p class="field-label">Limits <span class="hint">Leave blank for no limit. Existing records are never removed.</span></p>
             <div class="plan-limits" id="planLimits"></div>
+            <p class="field-label">Price <span class="hint">Tax amount and total update from the base amount and tax percent.</span></p>
+            <div class="plan-price">
+              <label class="field">Plan amount (₹)<input class="input" name="baseAmount" type="number" min="0" step="0.01" required value="0"></label>
+              <label class="field">Tax %<input class="input" name="taxPercent" type="number" min="0" max="100" step="0.01" required value="0"></label>
+              <label class="field">Tax amount (₹)<input class="input" name="taxAmount" readonly tabindex="-1" value="0.00"></label>
+              <label class="field">Total amount (₹)<input class="input" name="totalAmount" readonly tabindex="-1" value="0.00"></label>
+            </div>
             <label class="field">Notes<textarea class="input" name="notes" maxlength="2000" rows="2"></textarea></label>
             <div class="panel-actions">
               <button class="button button-quiet" type="button" id="planReset">New plan</button>
@@ -152,7 +159,7 @@
           </form>
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>Plan</th><th>Status</th><th>Functions</th><th>Limits</th><th></th></tr></thead>
+              <thead><tr><th>Plan</th><th>Status</th><th>Amount</th><th>Functions</th><th>Limits</th><th></th></tr></thead>
               <tbody id="planRows"></tbody>
             </table>
           </div>

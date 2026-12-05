@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, updatePlan
+  assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, planPrice, updatePlan
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -23,6 +23,7 @@ class TestD1Statement {
 async function database() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0038_plan_price.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -56,6 +57,7 @@ test('a future plan does not change access, and an effective plan can limit new 
   assert.equal(created.item.features.api, false);
   assert.equal(created.item.features.campaigns, true);
   assert.equal(created.item.limits.contacts, 1);
+  assert.equal(created.item.price.totalAmount, '0.00');
 
   const tomorrow = shiftDate(businessToday(), 1);
   await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
@@ -93,6 +95,22 @@ test('a future plan does not change access, and an effective plan can limit new 
     /Inactive plans cannot be applied/
   );
   assert.equal((await effectivePlan(env, 'client-1')).name, 'Starter');
+});
+
+test('tax amount and total follow the base amount and tax percent', async () => {
+  assert.deepEqual(planPrice(100000, 1800), {
+    currency: 'INR', baseAmount: '1000.00', taxPercent: '18.00', taxAmount: '180.00', totalAmount: '1180.00'
+  });
+  const env = await database();
+  const created = await createPlan(env, { name: 'Basic', baseAmount: '1000.50', taxPercent: '18' });
+  assert.equal(created.item.price.baseAmount, '1000.50');
+  assert.equal(created.item.price.taxPercent, '18.00');
+  assert.equal(created.item.price.taxAmount, '180.09');
+  assert.equal(created.item.price.totalAmount, '1180.59');
+  const updated = await updatePlan(env, created.item.planId, { taxPercent: '5' });
+  assert.equal(updated.item.price.baseAmount, '1000.50');
+  assert.equal(updated.item.price.taxAmount, '50.03');
+  assert.equal(updated.item.price.totalAmount, '1050.53');
 });
 
 test('plan migration creates the catalog tables', async () => {

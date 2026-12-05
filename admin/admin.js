@@ -822,6 +822,22 @@ function buildPlanFields() {
   });
 }
 
+function planMoney(baseAmount, taxPercent) {
+  const base = Math.round((Number(baseAmount) || 0) * 100);
+  const rate = Math.round((Number(taxPercent) || 0) * 100);
+  const tax = Math.round(base * rate / 10000);
+  const format = (paise) => `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, '0')}`;
+  return { taxAmount: format(tax), totalAmount: format(base + tax) };
+}
+
+function refreshPlanPrice() {
+  const form = $('planForm');
+  if (!form) return;
+  const price = planMoney(form.baseAmount.value, form.taxPercent.value);
+  form.taxAmount.value = price.taxAmount;
+  form.totalAmount.value = price.totalAmount;
+}
+
 function readPlanForm() {
   const form = $('planForm');
   const features = {};
@@ -831,10 +847,13 @@ function readPlanForm() {
     const value = form.querySelector(`[name="limit-${key}"]`).value.trim();
     if (value !== '') limits[key] = Number(value);
   });
+  refreshPlanPrice();
   return {
     name: form.name.value.trim(),
     status: form.status.value,
     notes: form.notes.value.trim(),
+    baseAmount: form.baseAmount.value,
+    taxPercent: form.taxPercent.value,
     features,
     limits
   };
@@ -852,6 +871,9 @@ function fillPlanForm(plan) {
     const value = plan?.limits?.[key];
     form.querySelector(`[name="limit-${key}"]`).value = value === undefined || value === null ? '' : String(value);
   });
+  form.baseAmount.value = plan?.price?.baseAmount || '0.00';
+  form.taxPercent.value = plan?.price?.taxPercent || '0.00';
+  refreshPlanPrice();
   state.editingPlanId = plan?.planId || '';
   $('planSave').textContent = plan ? 'Save plan' : 'Add plan';
 }
@@ -903,7 +925,13 @@ function renderPlans() {
     toggle.textContent = plan.status === 'active' ? 'Inactivate' : 'Activate';
     toggle.addEventListener('click', () => setPlanStatus(plan, plan.status === 'active' ? 'inactive' : 'active'));
     actions.append(edit, toggle);
-    row.append(cell(plan.name, 'name'), status, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
+    const amount = document.createElement('td');
+    amount.textContent = `₹${plan.price?.totalAmount || '0.00'}`;
+    const taxNote = document.createElement('span');
+    taxNote.className = 'sub';
+    taxNote.textContent = `Base ₹${plan.price?.baseAmount || '0.00'} · Tax ${plan.price?.taxPercent || '0.00'}%`;
+    amount.append(taxNote);
+    row.append(cell(plan.name, 'name'), status, amount, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
     rows.append(row);
   });
 }
@@ -919,6 +947,9 @@ async function setPlanStatus(plan, status) {
 }
 
 buildPlanFields();
+$('planForm')?.querySelector('[name="baseAmount"]')?.addEventListener('input', refreshPlanPrice);
+$('planForm')?.querySelector('[name="taxPercent"]')?.addEventListener('input', refreshPlanPrice);
+refreshPlanPrice();
 $('planReset')?.addEventListener('click', () => fillPlanForm(null));
 $('planForm')?.addEventListener('submit', async event => {
   event.preventDefault();
