@@ -6,6 +6,7 @@
   const title = script.getAttribute("data-title") || "Hi there!";
   const defaultMessage = "We are here to help you! Chat with us on WhatsApp for any queries.";
   const buttonLabel = script.getAttribute("data-label") || "Start chat";
+  const prefill = String(script.getAttribute("data-prefill") || "").trim();
   const iconNames = ["whatsapp", "chat", "message", "headset", "phone"];
   const fonts = {
     arial: "Arial, Helvetica, sans-serif",
@@ -191,7 +192,8 @@
       else screenQuery.addListener(() => apply(choose()));
     }
     const link = shadow.querySelector("a");
-    link.href = `https://wa.me/${phone}`;
+    const prefillQuery = prefill ? `?text=${encodeURIComponent(prefill)}` : "";
+    link.href = `https://wa.me/${phone}${prefillQuery}`;
     link.querySelector("span").textContent = buttonLabel;
     const panel = shadow.querySelector(".panel");
     const launcher = shadow.querySelector(".launcher");
