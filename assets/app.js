@@ -9469,6 +9469,42 @@
       .filter(Boolean).join(" ").toLocaleLowerCase();
   }
 
+  function collapseSharedWhatsAppTemplates(templates) {
+    const grouped = new Map();
+    templates.forEach((template) => {
+      const key = `${template.wabaId || template.channelId}|${template.templateId}|${template.languageCode}`;
+      const existing = grouped.get(key);
+      if (!existing) {
+        grouped.set(key, template);
+        return;
+      }
+      const channels = [...asItems(existing.channels), ...asItems(template.channels)];
+      const seen = new Set();
+      existing.channels = channels.filter((channel) => {
+        if (!channel?.channelId || seen.has(channel.channelId)) return false;
+        seen.add(channel.channelId);
+        return true;
+      });
+      existing.channelIds = templateChannelIds(existing);
+    });
+    return [...grouped.values()];
+  }
+
+  function templateChannelIds(template) {
+    return [...new Set([
+      template?.channelId,
+      ...(template?.channelIds || []),
+      ...asItems(template?.channels).map((channel) => channel.channelId),
+    ].map((value) => String(value || "").trim()).filter(Boolean))];
+  }
+
+  function templateMatchesChannel(template, channel) {
+    if (!channel) return false;
+    const wabaId = String(channel.config?.wabaId || channel.wabaId || "").trim();
+    if (template?.wabaId && wabaId && template.wabaId === wabaId) return true;
+    return templateChannelIds(template).includes(channel.channelId);
+  }
+
   function templateFilterValue(template, type) {
     if (type === "channel") return template.channelId;
     if (type === "language") return template.languageCode;
@@ -9506,8 +9542,11 @@
     const search = state.whatsappTemplateSearch.trim().toLocaleLowerCase();
     return state.whatsappTemplates.filter((template) => {
       if (search && !templateLibrarySearchText(template).includes(search)) return false;
-      return Object.entries(state.whatsappTemplateFilters).every(([type, selected]) =>
-        !selected.size || selected.has(templateFilterValue(template, type)));
+      return Object.entries(state.whatsappTemplateFilters).every(([type, selected]) => {
+        if (!selected.size) return true;
+        if (type === "channel") return templateChannelIds(template).some((channelId) => selected.has(channelId));
+        return selected.has(templateFilterValue(template, type));
+      });
     });
   }
 
@@ -9630,8 +9669,18 @@
     logo.alt = "";
     identity.append(logo);
     const channelCopy = document.createElement("div");
-    const providerLine = [template.providerDisplayName || "WhatsApp account", template.channelEnabled ? "" : "Channel disabled"].filter(Boolean).join(" · ");
-    channelCopy.append(element("strong", "", template.channelName), element("span", "", providerLine));
+    const sharedNumbers = asItems(template.channels);
+    const channelTitle = sharedNumbers.length > 1
+      ? sharedNumbers.map((channel) => channel.channelName).filter(Boolean).join(", ")
+      : template.channelName;
+    const phoneLine = sharedNumbers.map((channel) => channel.phoneNumber || channel.phoneNumberId).filter(Boolean).join(", ");
+    const providerLine = [
+      template.providerDisplayName || "WhatsApp account",
+      phoneLine,
+      sharedNumbers.length > 1 ? "Shared by this WhatsApp Business Account" : "",
+      template.channelEnabled ? "" : "Channel disabled",
+    ].filter(Boolean).join(" · ");
+    channelCopy.append(element("strong", "", channelTitle), element("span", "", providerLine));
     identity.append(channelCopy);
     const statusClass = template.status.toLocaleLowerCase().replace(/[^a-z0-9-]/g, "-");
     head.append(identity, element("span", `template-status-badge is-${statusClass}`, template.status));
@@ -10729,7 +10778,7 @@
     renderWhatsAppTemplateLibrary();
     try {
       const data = await state.api.getWhatsAppTemplates(refresh ? { refresh: true } : { saved: true });
-      state.whatsappTemplates = asItems(data).map(normalizeWhatsAppTemplate);
+      state.whatsappTemplates = collapseSharedWhatsAppTemplates(asItems(data).map(normalizeWhatsAppTemplate));
       state.whatsappTemplateErrors = asItems(data?.errors);
       state.whatsappTemplateTruncatedChannels = asItems(data?.truncatedChannels);
       state.whatsappTemplateFilterOptions = data?.filterOptions && typeof data.filterOptions === "object" ? data.filterOptions : {};
@@ -16957,7 +17006,7 @@
       await loadWhatsAppTemplateMappings();
       if (selectedCampaignChannel()?.channelId !== channel.channelId) return;
       state.campaigns.templates = (state.whatsappTemplates || [])
-        .filter((template) => !template.channelId || template.channelId === channel.channelId)
+        .filter((template) => templateMatchesChannel(template, channel))
         .filter(isApprovedWhatsAppTemplate);
       const selectedKey = state.campaigns.templateKey || $("campaignTemplateSelect")?.value || "";
       if (selectedKey && !state.campaigns.templates.some((template) => `${template.name}:${template.language?.code || template.language || ""}` === selectedKey)) {
@@ -20116,7 +20165,10 @@
       state.conversations = state.conversations.filter((conversation) => !relatedConversationIds.has(conversation.conversationId));
       state.expandedChannelIds.delete(channelId);
       state.recentVerifyTokens.delete(channelId);
-      state.whatsappTemplates = state.whatsappTemplates.filter((template) => template.channelId !== channelId);
+      state.whatsappTemplates = state.whatsappTemplates.filter((template) => {
+        const remaining = templateChannelIds(template).filter((id) => id !== channelId);
+        return template.wabaId ? remaining.length > 0 : template.channelId !== channelId;
+      });
       state.whatsappTemplateFilters.channel.delete(channelId);
       if (relatedConversationIds.has(state.selectedConversationId)) clearSelectedConversation();
       $("channelDialog").close();

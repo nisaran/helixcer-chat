@@ -2632,7 +2632,9 @@ async function listExternalWhatsAppTemplates(env, url, principal, requestId) {
   } catch (error) {
     throw mapExternalTemplateLookupError(error);
   }
-  const saved = await listStoredWhatsAppTemplates(env, principal.workspaceId, { channelId: channel.channelId });
+  const saved = await listStoredWhatsAppTemplates(env, principal.workspaceId, {
+    wabaId: String(channel.config?.wabaId || '').trim()
+  });
   const items = saved || result?.items || [];
   await auditApiKey(env, principal, 'list_templates', 'channel', channel.channelId, {
     count: items.length, truncated: Boolean(result?.truncated)
@@ -2660,7 +2662,9 @@ async function fetchExternalWhatsAppTemplate(env, url, principal, requestId, tem
     }
   }
   const channel = await resolveExternalWhatsAppChannel(env, principal, channelId);
-  const saved = await listStoredWhatsAppTemplates(env, principal.workspaceId, { channelId: channel.channelId });
+  const saved = await listStoredWhatsAppTemplates(env, principal.workspaceId, {
+    wabaId: String(channel.config?.wabaId || '').trim()
+  });
   let items = (saved || []).filter(item => item.name === name && (!language || item.language.code === language));
   if (!items.length) {
     try {
@@ -9399,22 +9403,50 @@ async function listConversationTemplates(env, workspaceId, conversationId,
     throw httpError(409, 'Templates are available only for WhatsApp conversations.');
   }
   if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
-  const syncedAt = await whatsAppTemplateSyncedAt(env, workspaceId, target.channel.channelId);
-  const saved = await listStoredWhatsAppTemplates(env, workspaceId, {
-    channelId: target.channel.channelId,
-    approvedOnly: true
-  });
+  const wabaId = String(target.channel.config?.wabaId || '').trim();
+  const syncedAt = await whatsAppTemplateSyncedAt(env, workspaceId, wabaId);
+  const saved = await listStoredWhatsAppTemplates(env, workspaceId, { wabaId, approvedOnly: true });
   if (syncedAt && saved) return saved;
   if (saved === null) return listWhatsAppChannelTemplates(env, target.channel, { approvedOnly: true });
   const live = await listWhatsAppChannelTemplates(env, target.channel, {
     approvedOnly: false, includeMetadata: true, forceRefresh: true
   });
   await replaceStoredWhatsAppTemplates(env, target.channel, live.items);
-  const stored = await listStoredWhatsAppTemplates(env, workspaceId, {
-    channelId: target.channel.channelId,
-    approvedOnly: true
-  });
+  const stored = await listStoredWhatsAppTemplates(env, workspaceId, { wabaId, approvedOnly: true });
   return stored || live.items.filter(item => item.status === 'APPROVED');
+}
+
+function whatsAppChannelsByWaba(channels) {
+  const groups = new Map();
+  for (const channel of channels) {
+    const wabaId = String(channel.config?.wabaId || '').trim();
+    if (!wabaId) continue;
+    const list = groups.get(wabaId) || [];
+    list.push(channel);
+    groups.set(wabaId, list);
+  }
+  return groups;
+}
+
+function presentStoredWhatsAppTemplate(template, group) {
+  const primary = group.find(channel => channel.channelEnabled) || group[0];
+  const channels = group.map(channel => ({
+    channelId: channel.channelId,
+    channelName: channel.channelName,
+    phoneNumberId: String(channel.config?.phoneNumberId || ''),
+    phoneNumber: String(channel.config?.verifiedPhoneNumber || ''),
+    channelEnabled: channel.channelEnabled,
+    providerDisplayName: channel.providerDisplayName
+  }));
+  return {
+    ...template,
+    channelId: primary?.channelId || '',
+    channelIds: channels.map(channel => channel.channelId),
+    channelName: channels.map(channel => channel.channelName).filter(Boolean).join(', '),
+    channelEnabled: channels.some(channel => channel.channelEnabled),
+    providerDisplayName: primary?.providerDisplayName || '',
+    channels
+  };
 }
 
 async function listWorkspaceWhatsAppTemplates(env, workspaceId, { sync = false } = {}) {
@@ -9438,17 +9470,22 @@ async function listWorkspaceWhatsAppTemplates(env, workspaceId, { sync = false }
   const errors = [];
   const truncatedChannels = [];
   const unsaved = [];
+  const wabaGroups = [...whatsAppChannelsByWaba(channels).values()];
   if (sync) {
-    const channelResults = await Promise.all(channels.map(async channel => {
-      try {
-        const templateResult = await listWhatsAppChannelTemplates(env, channel, {
-          approvedOnly: false, includeMetadata: true, forceRefresh: true
-        });
-        const stored = await replaceStoredWhatsAppTemplates(env, channel, templateResult.items);
-        return { channel, templateResult, stored };
-      } catch (error) {
-        return { channel, error };
+    const channelResults = await Promise.all(wabaGroups.map(async group => {
+      let lastError = null;
+      for (const channel of group) {
+        try {
+          const templateResult = await listWhatsAppChannelTemplates(env, channel, {
+            approvedOnly: false, includeMetadata: true, forceRefresh: true
+          });
+          const stored = await replaceStoredWhatsAppTemplates(env, channel, templateResult.items);
+          return { channel, templateResult, stored };
+        } catch (error) {
+          lastError = error;
+        }
       }
+      return { channel: group[0], error: lastError };
     }));
     for (const result of channelResults) {
       const { channel } = result;
@@ -9484,16 +9521,20 @@ async function listWorkspaceWhatsAppTemplates(env, workspaceId, { sync = false }
   }
   const saved = await listStoredWhatsAppTemplates(env, workspaceId);
   if (saved) {
-    const byChannel = new Map(channels.map(channel => [channel.channelId, channel]));
+    const byWaba = whatsAppChannelsByWaba(channels);
     for (const template of saved) {
-      const channel = byChannel.get(template.channelId);
-      if (!channel) continue;
-      items.push({
-        ...template,
-        channelName: channel.channelName,
-        channelEnabled: channel.channelEnabled,
-        providerDisplayName: channel.providerDisplayName
-      });
+      const group = byWaba.get(template.wabaId);
+      if (!group?.length) continue;
+      const shared = presentStoredWhatsAppTemplate(template, group);
+      for (const channel of group) {
+        items.push({
+          ...shared,
+          channelId: channel.channelId,
+          channelName: channel.channelName,
+          channelEnabled: channel.channelEnabled,
+          providerDisplayName: channel.providerDisplayName
+        });
+      }
     }
   } else if (unsaved.length) {
     items.push(...unsaved);
@@ -11022,7 +11063,7 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
     throw httpError(409, 'Payment configurations are available only for WhatsApp conversations.');
   }
   if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
-  let rows = await listStoredWhatsAppPaymentConfigurations(env, workspaceId, target.channel_id);
+  let rows = await listStoredWhatsAppPaymentConfigurations(env, workspaceId, String(target.channel.config?.wabaId || '').trim());
   if (!rows?.length) {
     const credentials = await readChannelCredentials(env, target.channel);
     try {
@@ -11042,7 +11083,7 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
       status: row.status,
       merchantVpa: row.merchantVpa || '',
       wabaId: row.wabaId || target.channel.config?.wabaId || '',
-      phoneNumberId: row.phoneNumberId || target.channel.config?.phoneNumberId || ''
+      phoneNumberId: target.channel.config?.phoneNumberId || ''
     })),
     allCount: rows.length,
     activeCount: active.length
@@ -11307,7 +11348,7 @@ async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload,
 }
 
 async function resolveActiveWhatsAppPaymentConfiguration(env, channel, configurationName) {
-  let rows = await listStoredWhatsAppPaymentConfigurations(env, channel.workspaceId, channel.channelId);
+  let rows = await listStoredWhatsAppPaymentConfigurations(env, channel.workspaceId, String(channel.config?.wabaId || '').trim());
   let match = findActivePaymentConfiguration(rows || [], configurationName);
   if (!match) {
     const credentials = await readChannelCredentials(env, channel);

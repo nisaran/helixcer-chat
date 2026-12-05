@@ -30,6 +30,7 @@ class TestD1Statement {
 async function database() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(await readFile(new URL('../migrations/0044_whatsapp_template_store.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0045_waba_template_store.sql', import.meta.url), 'utf8'));
   return {
     DB: {
       prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); },
@@ -79,16 +80,15 @@ test('a channel sync replaces saved templates and keeps channel identifiers', as
       variables: []
     }
   ]);
-  const saved = await listStoredWhatsAppTemplates(env, 'ws-1', { channelId: 'ch-1' });
+  const saved = await listStoredWhatsAppTemplates(env, 'ws-1', { wabaId: '111' });
   assert.deepEqual(saved.map(item => item.name), ['order_update', 'promo']);
-  assert.equal(saved[0].phoneNumberId, '222');
   assert.equal(saved[0].wabaId, '111');
-  assert.equal(saved[0].channelId, 'ch-1');
   assert.equal(saved[0].components[0].text, 'Hello {{1}}');
-  const approved = await listStoredWhatsAppTemplates(env, 'ws-1', { channelId: 'ch-1', approvedOnly: true });
+  const approved = await listStoredWhatsAppTemplates(env, 'ws-1', { wabaId: '111', approvedOnly: true });
   assert.deepEqual(approved.map(item => item.name), ['order_update']);
-  assert.equal((await findStoredWhatsAppTemplate(env, channel, 'order_update', 'en')).templateId, 't-1');
-  assert.ok(await whatsAppTemplateSyncedAt(env, 'ws-1', 'ch-1'));
+  const otherPhone = { ...channel, channelId: 'ch-2', config: { wabaId: '111', phoneNumberId: '333' } };
+  assert.equal((await findStoredWhatsAppTemplate(env, otherPhone, 'order_update', 'en')).templateId, 't-1');
+  assert.ok(await whatsAppTemplateSyncedAt(env, 'ws-1', '111'));
 });
 
 test('create, update, and delete keep one saved template row', async () => {
@@ -115,10 +115,14 @@ test('payment configurations are saved with the channel phone number', async () 
   await replaceStoredWhatsAppPaymentConfigurations(env, channel, [
     { configurationName: 'Federal_3250_UPI', status: 'Active', providerType: 'upi_vpa', providerName: 'upi_vpa', merchantVpa: 'shop@okaxis' }
   ]);
-  const rows = await listStoredWhatsAppPaymentConfigurations(env, 'ws-1', 'ch-1');
+  const rows = await listStoredWhatsAppPaymentConfigurations(env, 'ws-1', '111');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].configurationName, 'Federal_3250_UPI');
-  assert.equal(rows[0].phoneNumberId, '222');
   assert.equal(rows[0].wabaId, '111');
   assert.equal(rows[0].merchantVpa, 'shop@okaxis');
+  const otherPhone = { ...channel, channelId: 'ch-2', config: { wabaId: '111', phoneNumberId: '333' } };
+  await replaceStoredWhatsAppPaymentConfigurations(env, otherPhone, [
+    { configurationName: 'Federal_3250_UPI', status: 'Active', providerType: 'upi_vpa', providerName: 'upi_vpa', merchantVpa: 'shop@okaxis' }
+  ]);
+  assert.equal((await listStoredWhatsAppPaymentConfigurations(env, 'ws-1', '111')).length, 1);
 });

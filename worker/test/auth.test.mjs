@@ -3208,6 +3208,7 @@ test('conversation template discovery is authenticated, workspace scoped, pagina
     .run(await hashToken(agentSessionToken), new Date(Date.now() + 3600000).toISOString(), now, now);
 
   database.exec(await readFile(new URL('../migrations/0044_whatsapp_template_store.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0045_waba_template_store.sql', import.meta.url), 'utf8'));
   const originalFetch = globalThis.fetch;
   const originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
   const templateCache = new Map();
@@ -3270,7 +3271,6 @@ test('conversation template discovery is authenticated, workspace scoped, pagina
     assert.ok(body.items[1].variables.some(item => item.key === 'customer_name'));
     assert.ok(body.items[1].variables.some(item => item.component === 'button' && item.kind === 'url'));
     assert.doesNotMatch(JSON.stringify(body), new RegExp(accessToken));
-    assert.equal(body.items[0].phoneNumberId, '623456789012346');
     assert.equal(body.items[0].wabaId, '623456789012345');
     assert.equal(providerRequests.length, 2);
 
@@ -3399,6 +3399,7 @@ test('workspace WhatsApp template library aggregates every account and contains 
       'DATABASE',?,?, 'ws_library_other')`).run(now, now);
 
   database.exec(await readFile(new URL('../migrations/0044_whatsapp_template_store.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0045_waba_template_store.sql', import.meta.url), 'utf8'));
   const originalFetch = globalThis.fetch;
   const providerRequests = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -3450,8 +3451,8 @@ test('workspace WhatsApp template library aggregates every account and contains 
     ]);
     assert.deepEqual(body.items.map(item => item.status), ['APPROVED', 'PENDING', 'REJECTED', 'APPROVED']);
     const alphaItem = body.items.find(item => item.name === 'alpha_order_update');
-    assert.equal(alphaItem.phoneNumberId, '111111111111112');
     assert.equal(alphaItem.wabaId, '111111111111111');
+    assert.ok(alphaItem.channels.some(channel => channel.phoneNumberId === '111111111111112'));
     assert.equal(alphaItem.channelId, 'wa-library-alpha');
     assert.equal(alphaItem.channelName, 'Alpha WhatsApp');
     assert.equal(alphaItem.channelEnabled, true);

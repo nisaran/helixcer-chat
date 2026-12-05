@@ -6,8 +6,7 @@ function channelIdentity(channel) {
   return {
     workspaceId: String(channel?.workspaceId || '').trim(),
     channelId: String(channel?.channelId || '').trim(),
-    wabaId: String(channel?.config?.wabaId || '').trim(),
-    phoneNumberId: String(channel?.config?.phoneNumberId || '').trim()
+    wabaId: String(channel?.config?.wabaId || '').trim()
   };
 }
 
@@ -31,6 +30,9 @@ async function runBatch(env, statements) {
   for (const statement of statements) await statement.run();
 }
 
+const TEMPLATE_COLUMNS = `workspace_id,waba_id,template_id,name,language_code,status,category,
+  components_json,variables_json,synced_at`;
+
 export function storedTemplateView(row) {
   if (!row) return null;
   const languageCode = String(row.language_code || '');
@@ -43,9 +45,7 @@ export function storedTemplateView(row) {
     category: row.category || '',
     components: parseJson(row.components_json, []),
     variables: parseJson(row.variables_json, []),
-    channelId: row.channel_id,
     wabaId: row.waba_id || '',
-    phoneNumberId: row.phone_number_id || '',
     syncedAt: row.synced_at || ''
   };
 }
@@ -59,19 +59,18 @@ export function storedPaymentConfigurationView(row) {
     status: row.status || '',
     merchantVpa: row.merchant_vpa || '',
     providerMid: row.provider_mid || '',
-    channelId: row.channel_id,
     wabaId: row.waba_id || '',
-    phoneNumberId: row.phone_number_id || '',
     createdTimestamp: Number(row.created_timestamp) || 0,
     updatedTimestamp: Number(row.updated_timestamp) || 0,
     syncedAt: row.synced_at || ''
   };
 }
 
-export async function whatsAppTemplateSyncedAt(env, workspaceId, channelId) {
+export async function whatsAppTemplateSyncedAt(env, workspaceId, wabaId) {
+  if (!wabaId) return '';
   try {
     const row = await env.DB.prepare(`SELECT synced_at FROM whatsapp_template_syncs
-      WHERE workspace_id=?1 AND channel_id=?2`).bind(workspaceId, channelId).first();
+      WHERE workspace_id=?1 AND waba_id=?2`).bind(workspaceId, wabaId).first();
     return row?.synced_at || '';
   } catch (error) {
     if (missingTable(error)) return null;
@@ -79,17 +78,15 @@ export async function whatsAppTemplateSyncedAt(env, workspaceId, channelId) {
   }
 }
 
-export async function listStoredWhatsAppTemplates(env, workspaceId, { channelId = '', approvedOnly = false } = {}) {
+export async function listStoredWhatsAppTemplates(env, workspaceId, { wabaId = '', approvedOnly = false } = {}) {
   try {
     const binds = [workspaceId];
-    let sql = `SELECT workspace_id,channel_id,template_id,name,language_code,status,category,
-        waba_id,phone_number_id,components_json,variables_json,synced_at
-      FROM whatsapp_templates WHERE workspace_id=?1`;
-    if (channelId) {
-      binds.push(channelId);
-      sql += ` AND channel_id=?${binds.length}`;
+    let sql = `SELECT ${TEMPLATE_COLUMNS} FROM whatsapp_templates WHERE workspace_id=?1`;
+    if (wabaId) {
+      binds.push(wabaId);
+      sql += ` AND waba_id=?${binds.length}`;
     }
-    sql += ' ORDER BY name COLLATE NOCASE, language_code, channel_id';
+    sql += ' ORDER BY name COLLATE NOCASE, language_code, waba_id';
     const result = await env.DB.prepare(sql).bind(...binds).all();
     return (result.results || [])
       .map(storedTemplateView)
@@ -101,15 +98,13 @@ export async function listStoredWhatsAppTemplates(env, workspaceId, { channelId 
 }
 
 export async function findStoredWhatsAppTemplate(env, channel, name, languageCode) {
-  const { workspaceId, channelId } = channelIdentity(channel);
-  if (!workspaceId || !channelId || !name) return null;
+  const { workspaceId, wabaId } = channelIdentity(channel);
+  if (!workspaceId || !wabaId || !name) return null;
   try {
-    const row = await env.DB.prepare(`SELECT workspace_id,channel_id,template_id,name,language_code,status,category,
-        waba_id,phone_number_id,components_json,variables_json,synced_at
-      FROM whatsapp_templates
-      WHERE workspace_id=?1 AND channel_id=?2 AND name=?3 AND language_code=?4
+    const row = await env.DB.prepare(`SELECT ${TEMPLATE_COLUMNS} FROM whatsapp_templates
+      WHERE workspace_id=?1 AND waba_id=?2 AND name=?3 AND language_code=?4
       ORDER BY synced_at DESC LIMIT 1`)
-      .bind(workspaceId, channelId, name, languageCode).first();
+      .bind(workspaceId, wabaId, name, languageCode).first();
     return storedTemplateView(row);
   } catch (error) {
     if (missingTable(error)) return null;
@@ -121,29 +116,24 @@ function templateInsert(env, channel, template, syncedAt) {
   const identity = channelIdentity(channel);
   const templateId = String(template.templateId || template.id || `${template.name}:${template.language?.code || ''}`);
   return env.DB.prepare(`INSERT INTO whatsapp_templates
-      (workspace_id,channel_id,template_id,name,language_code,status,category,waba_id,phone_number_id,
-       components_json,variables_json,synced_at)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
-    ON CONFLICT(workspace_id, channel_id, template_id) DO UPDATE SET
+      (workspace_id,waba_id,template_id,name,language_code,status,category,components_json,variables_json,synced_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+    ON CONFLICT(workspace_id, waba_id, template_id) DO UPDATE SET
       name=excluded.name,
       language_code=excluded.language_code,
       status=excluded.status,
       category=excluded.category,
-      waba_id=excluded.waba_id,
-      phone_number_id=excluded.phone_number_id,
       components_json=excluded.components_json,
       variables_json=excluded.variables_json,
       synced_at=excluded.synced_at`)
     .bind(
       identity.workspaceId,
-      identity.channelId,
+      identity.wabaId,
       templateId,
       template.name,
       template.language?.code || '',
       template.status || '',
       template.category || '',
-      identity.wabaId,
-      identity.phoneNumberId,
       JSON.stringify(template.components || []),
       JSON.stringify(template.variables || []),
       syncedAt
@@ -152,16 +142,16 @@ function templateInsert(env, channel, template, syncedAt) {
 
 export async function replaceStoredWhatsAppTemplates(env, channel, templates) {
   const identity = channelIdentity(channel);
-  if (!identity.workspaceId || !identity.channelId) return false;
+  if (!identity.workspaceId || !identity.wabaId) return false;
   const syncedAt = new Date().toISOString();
   try {
     const statements = [
-      env.DB.prepare('DELETE FROM whatsapp_templates WHERE workspace_id=?1 AND channel_id=?2')
-        .bind(identity.workspaceId, identity.channelId),
-      env.DB.prepare(`INSERT INTO whatsapp_template_syncs (workspace_id,channel_id,synced_at)
+      env.DB.prepare('DELETE FROM whatsapp_templates WHERE workspace_id=?1 AND waba_id=?2')
+        .bind(identity.workspaceId, identity.wabaId),
+      env.DB.prepare(`INSERT INTO whatsapp_template_syncs (workspace_id,waba_id,synced_at)
         VALUES (?1,?2,?3)
-        ON CONFLICT(workspace_id, channel_id) DO UPDATE SET synced_at=excluded.synced_at`)
-        .bind(identity.workspaceId, identity.channelId, syncedAt),
+        ON CONFLICT(workspace_id, waba_id) DO UPDATE SET synced_at=excluded.synced_at`)
+        .bind(identity.workspaceId, identity.wabaId, syncedAt),
       ...(templates || []).filter(item => item?.name).map(item => templateInsert(env, channel, item, syncedAt))
     ];
     await runBatch(env, statements);
@@ -173,7 +163,7 @@ export async function replaceStoredWhatsAppTemplates(env, channel, templates) {
 }
 
 export async function upsertStoredWhatsAppTemplate(env, channel, template) {
-  if (!template?.name) return false;
+  if (!template?.name || !channelIdentity(channel).wabaId) return false;
   try {
     await templateInsert(env, channel, template, new Date().toISOString()).run();
     return true;
@@ -185,12 +175,12 @@ export async function upsertStoredWhatsAppTemplate(env, channel, template) {
 
 export async function deleteStoredWhatsAppTemplate(env, channel, { templateId = '', name = '', language = '' } = {}) {
   const identity = channelIdentity(channel);
-  if (!identity.workspaceId || !identity.channelId) return false;
+  if (!identity.workspaceId || !identity.wabaId) return false;
   try {
     await env.DB.prepare(`DELETE FROM whatsapp_templates
-      WHERE workspace_id=?1 AND channel_id=?2
+      WHERE workspace_id=?1 AND waba_id=?2
         AND (template_id=?3 OR (name=?4 AND (?5 = '' OR language_code=?5)))`)
-      .bind(identity.workspaceId, identity.channelId, templateId, name, language).run();
+      .bind(identity.workspaceId, identity.wabaId, templateId, name, language).run();
     return true;
   } catch (error) {
     if (missingTable(error)) return false;
@@ -198,14 +188,15 @@ export async function deleteStoredWhatsAppTemplate(env, channel, { templateId = 
   }
 }
 
-export async function listStoredWhatsAppPaymentConfigurations(env, workspaceId, channelId) {
+export async function listStoredWhatsAppPaymentConfigurations(env, workspaceId, wabaId) {
+  if (!wabaId) return [];
   try {
-    const result = await env.DB.prepare(`SELECT workspace_id,channel_id,configuration_name,provider_type,provider_name,
-        status,merchant_vpa,provider_mid,waba_id,phone_number_id,created_timestamp,updated_timestamp,synced_at
+    const result = await env.DB.prepare(`SELECT workspace_id,waba_id,configuration_name,provider_type,provider_name,
+        status,merchant_vpa,provider_mid,created_timestamp,updated_timestamp,synced_at
       FROM whatsapp_payment_configurations
-      WHERE workspace_id=?1 AND channel_id=?2
+      WHERE workspace_id=?1 AND waba_id=?2
       ORDER BY configuration_name COLLATE NOCASE`)
-      .bind(workspaceId, channelId).all();
+      .bind(workspaceId, wabaId).all();
     return (result.results || []).map(storedPaymentConfigurationView).filter(Boolean);
   } catch (error) {
     if (missingTable(error)) return null;
@@ -215,27 +206,25 @@ export async function listStoredWhatsAppPaymentConfigurations(env, workspaceId, 
 
 export async function replaceStoredWhatsAppPaymentConfigurations(env, channel, rows) {
   const identity = channelIdentity(channel);
-  if (!identity.workspaceId || !identity.channelId) return false;
+  if (!identity.workspaceId || !identity.wabaId) return false;
   const syncedAt = new Date().toISOString();
   try {
     const statements = [
-      env.DB.prepare('DELETE FROM whatsapp_payment_configurations WHERE workspace_id=?1 AND channel_id=?2')
-        .bind(identity.workspaceId, identity.channelId),
+      env.DB.prepare('DELETE FROM whatsapp_payment_configurations WHERE workspace_id=?1 AND waba_id=?2')
+        .bind(identity.workspaceId, identity.wabaId),
       ...(rows || []).filter(row => row?.configurationName).map(row => env.DB.prepare(`INSERT INTO whatsapp_payment_configurations
-          (workspace_id,channel_id,configuration_name,provider_type,provider_name,status,merchant_vpa,provider_mid,
-           waba_id,phone_number_id,created_timestamp,updated_timestamp,synced_at)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`)
+          (workspace_id,waba_id,configuration_name,provider_type,provider_name,status,merchant_vpa,provider_mid,
+           created_timestamp,updated_timestamp,synced_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`)
         .bind(
           identity.workspaceId,
-          identity.channelId,
+          identity.wabaId,
           row.configurationName,
           row.providerType || '',
           row.providerName || row.providerType || '',
           row.status || '',
           row.merchantVpa || '',
           row.providerMid || '',
-          identity.wabaId,
-          identity.phoneNumberId,
           Number(row.createdTimestamp) || 0,
           Number(row.updatedTimestamp) || 0,
           syncedAt
