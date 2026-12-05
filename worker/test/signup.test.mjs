@@ -163,6 +163,8 @@ test('a zero-amount plan starts immediately and a paid plan goes to support', as
   const paid = await createPlan(env, { name: 'Growth', baseAmount: '1000', taxPercent: '18' });
   const listed = await listPublicPlans(env);
   assert.deepEqual(listed.items.map(item => item.name), ['Free trial', 'Growth']);
+  assert.equal(listed.items[0].features.find(feature => feature.key === 'chat').enabled, true);
+  assert.equal(listed.items[0].limits.find(limit => limit.key === 'members').value, null);
 
   const principal = {
     user: { email: 'asha@example.com' },
