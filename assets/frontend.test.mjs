@@ -336,7 +336,10 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(app, /"website-widget":\s*\{\s*label:\s*"Website Widget"/);
   assert.match(app, /integrationSlug === "website-widget"/);
   assert.match(styles, /\.website-widget-layout/);
+  assert.match(styles, /\.website-widget-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+minmax\(300px,\s*0\.85fr\)/);
   assert.match(styles, /\.website-widget-note\s*\{[^}]*font-size:\s*16px/);
+  assert.match(html, /id="websiteWidgetTitle"/);
+  assert.match(html, /id="websiteWidgetLabel"/);
   assert.match(widget, /max-width: 640px/);
   assert.match(widget, /data-\$\{prefix\}/);
   assert.match(widget, /https:\/\/wa\.me\/\$\{phone\}/);
