@@ -183,7 +183,17 @@ test('a zero-amount plan starts immediately and a paid plan goes to support', as
   assert.equal(started.activated, true);
   const billing = await signupBilling(env, principal.workspace.workspaceId);
   assert.equal(billing.subscription.status, 'active');
+  assert.equal(billing.subscription.planId, free.item.planId);
   assert.equal(billing.subscription.planName, 'Free trial');
   assert.equal(billing.billing.totalAmount, '0.00');
   assert.ok(billing.subscription.validThrough);
+
+  const change = await chooseSignupPlan(env, principal, { planId: paid.item.planId });
+  assert.equal(change.activated, false);
+  assert.equal(change.redirect, PAID_PLAN_SUPPORT_URL);
+  const changed = await signupBilling(env, principal.workspace.workspaceId);
+  assert.equal(changed.subscription.status, 'active');
+  assert.equal(changed.subscription.planName, 'Free trial');
+  assert.equal(changed.subscription.pendingPlanName, 'Growth');
+  assert.equal(changed.subscription.pendingPlanId, paid.item.planId);
 });

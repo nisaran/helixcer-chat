@@ -230,8 +230,10 @@ export async function workspaceSignupState(env, workspaceId) {
 
 export async function chooseSignupPlan(env, principal, payload = {}) {
   const workspaceId = principal?.workspace?.workspaceId;
-  const state = await workspaceSignupState(env, workspaceId);
-  if (!state.needsPlan && !state.pendingSupport) {
+  const workspace = workspaceId
+    ? await env.DB.prepare('SELECT kind FROM workspaces WHERE workspace_id=?1').bind(workspaceId).first()
+    : null;
+  if (!workspace || workspace.kind !== 'client') {
     throw signupError(409, 'This workspace already has a plan choice.');
   }
   const planId = String(payload.planId || '').trim();
@@ -267,11 +269,7 @@ export async function signupBilling(env, workspaceId) {
   const active = await effectivePlan(env, workspaceId);
   let pending = null;
   let price = emptyPrice;
-  if (active?.planId) {
-    const row = await env.DB.prepare('SELECT base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
-      .bind(active.planId).first();
-    price = planPrice(row?.base_amount_paise, row?.tax_rate_bps);
-  } else if (choice.startsWith('support:')) {
+  if (choice.startsWith('support:')) {
     const row = await env.DB.prepare(`SELECT plan_id, name, validity_days, base_amount_paise, tax_rate_bps
       FROM plans WHERE plan_id=?1`).bind(choice.slice('support:'.length)).first();
     if (row) {
@@ -280,8 +278,13 @@ export async function signupBilling(env, workspaceId) {
         name: row.name,
         validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null
       };
-      price = planPrice(row.base_amount_paise, row.tax_rate_bps);
+      if (!active?.planId) price = planPrice(row.base_amount_paise, row.tax_rate_bps);
     }
+  }
+  if (active?.planId) {
+    const row = await env.DB.prepare('SELECT base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
+      .bind(active.planId).first();
+    price = planPrice(row?.base_amount_paise, row?.tax_rate_bps);
   }
   const status = active ? 'active' : choice.startsWith('support:') ? 'pending_support' : 'none';
   return {
@@ -289,7 +292,10 @@ export async function signupBilling(env, workspaceId) {
     companyName: workspace?.name || '',
     subscription: {
       status,
+      planId: active?.planId || '',
       planName: active?.name || pending?.name || '',
+      pendingPlanId: pending?.planId || '',
+      pendingPlanName: pending?.name || '',
       effectiveFrom: active?.effectiveFrom || '',
       validThrough: active?.validThrough || '',
       validityDays: active?.validityDays || pending?.validityDays || null
