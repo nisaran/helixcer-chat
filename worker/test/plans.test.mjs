@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, listPlans, movePlan, planPrice, planValidThrough, updatePlan
+  addCalendarDays, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, listPlans, movePlan, planPrice, planValidThrough, updatePlan, workspacePlanState
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -142,10 +142,10 @@ test('validity is counted from the date the plan takes effect', async () => {
   await assert.rejects(() => createPlan(env, { name: 'Bad', validityDays: 1.5 }), /whole number of days/);
 
   const endedOn = addCalendarDays(today, -14);
-  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
-    planId: trial.item.planId,
-    effectiveFrom: endedOn
-  });
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+    VALUES ('ended-1','client-1',?1,?2,'2020-01-01T00:00:00.000Z','owner@example.com','',0)`)
+    .bind(trial.item.planId, endedOn).run();
   assert.equal(await effectivePlan(env, 'client-1'), null);
   await assert.rejects(
     () => enforceWorkspacePlan(env, 'client-1', 'GET', '/api/contacts'),
@@ -256,12 +256,20 @@ test('applying another plan keeps the earlier plan in the client history', async
   const today = businessToday();
   const trial = await createPlan(env, { name: 'Free trial', validityDays: 14, baseAmount: '0', taxPercent: '0' });
   const basic = await createPlan(env, { name: 'Basic', baseAmount: '199', taxPercent: '18' });
-  const first = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
-    planId: trial.item.planId,
-    effectiveFrom: addCalendarDays(today, -20)
-  });
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+    VALUES ('ended-1','client-1',?1,?2,'2020-01-01T00:00:00.000Z','owner@example.com','',0)`)
+    .bind(trial.item.planId, addCalendarDays(today, -20)).run();
+  const first = await workspacePlanState(env, 'client-1');
   assert.equal(first.history.length, 1);
   assert.equal(first.history[0].status, 'ended');
+  await assert.rejects(
+    () => assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+      planId: basic.item.planId,
+      effectiveFrom: addCalendarDays(today, -1)
+    }),
+    /cannot start in the past/
+  );
   await new Promise(resolve => setTimeout(resolve, 5));
   const second = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
     planId: basic.item.planId,
