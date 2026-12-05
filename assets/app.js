@@ -15067,6 +15067,7 @@
       if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
       if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
       if (chatPermissionScope("view") === "none" && route === "inbox") route = permissionFallbackRoute();
+      if (workspaceNeedsPlan() && route !== "subscription" && route !== "support") route = "subscription";
     }
     if (!preserveLocation) {
       state.pendingConversationId = null;
@@ -18472,8 +18473,14 @@
     }
   }
 
+  function workspaceNeedsPlan() {
+    const user = state.currentUser;
+    if (!user || state.api?.isDemo) return false;
+    return user.needsPlan === true || user.planBlocked === true;
+  }
+
   async function maybeOpenPlanChoice() {
-    if (!state.currentUser?.needsPlan || state.api?.isDemo) return;
+    if (!workspaceNeedsPlan()) return;
     if (state.route === "subscription") {
       await renderSubscriptionPage();
       return;
@@ -18645,7 +18652,10 @@
         location.assign(result.redirect);
         return;
       }
-      if (state.currentUser) state.currentUser.needsPlan = false;
+      if (state.currentUser) {
+        state.currentUser.needsPlan = false;
+        if (result.activated) state.currentUser.planBlocked = false;
+      }
       if (wasRequired) {
         setRoute("inbox");
         replaceAppHash("#inbox");
