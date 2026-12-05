@@ -18497,23 +18497,33 @@
     return list;
   }
 
+  function planAmountLabel(amount) {
+    const text = String(amount || "0.00");
+    return text.endsWith(".00") ? text.slice(0, -3) : text;
+  }
+
+  function planHasTax(plan) {
+    return Number(plan.price?.taxPercent || 0) > 0;
+  }
+
   function planCard(plan) {
-    const total = plan.price?.totalAmount || "0.00";
+    const base = planAmountLabel(plan.price?.baseAmount);
     const card = document.createElement("article");
     card.className = "plan-card";
     const name = document.createElement("h3");
     name.textContent = plan.name;
     const price = document.createElement("p");
     price.className = "plan-card-price";
-    price.append(document.createTextNode(`₹${total}`));
-    const period = document.createElement("span");
-    period.textContent = plan.validityDays ? ` / ${plan.validityDays} days` : " total";
-    price.append(period);
+    price.append(document.createTextNode(`₹${base}`));
+    if (planHasTax(plan)) {
+      const tax = document.createElement("span");
+      tax.textContent = " + Tax";
+      price.append(tax);
+    }
     const meta = document.createElement("p");
     meta.className = "plan-card-meta";
-    meta.textContent = total === "0.00"
-      ? "Starts immediately"
-      : `Base ₹${plan.price?.baseAmount || "0.00"} · Tax ${plan.price?.taxPercent || "0.00"}% · ₹${plan.price?.taxAmount || "0.00"}`;
+    meta.textContent = plan.price?.totalAmount === "0.00" ? "Starts immediately" : "";
+    meta.hidden = !meta.textContent;
     const validity = document.createElement("p");
     validity.className = "plan-card-meta";
     validity.textContent = plan.validityDays
@@ -18558,13 +18568,14 @@
   }
 
   async function openPlanConfirm(plan) {
-    const total = plan.price?.totalAmount || "0.00";
+    const base = planAmountLabel(plan.price?.baseAmount);
+    const priceLabel = planHasTax(plan) ? `₹${base} + Tax` : `₹${base}`;
     const confirmed = await requestConfirmation({
       eyebrow: "Confirm subscription",
       title: `Subscribe to ${plan.name}?`,
-      message: total === "0.00"
-        ? `${plan.name} is ₹0.00 and starts today${plan.validityDays ? ` for ${plan.validityDays} days` : ""}.`
-        : `${plan.name} is ₹${total}. Confirming opens the support page so this plan can be activated.`,
+      message: plan.price?.totalAmount === "0.00"
+        ? `${plan.name} is ${priceLabel} and starts today${plan.validityDays ? ` for ${plan.validityDays} days` : ""}.`
+        : `${plan.name} is ${priceLabel}. Confirming opens the support page so this plan can be activated.`,
       confirmLabel: "Subscribe",
       danger: false,
     });
