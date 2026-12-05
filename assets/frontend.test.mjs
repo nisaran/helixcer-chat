@@ -116,6 +116,9 @@ test("single workspace profile stores organisation, address, and GST details", (
   assert.match(app, /const editable = editablePermission && state\.workspaceProfileLoaded/);
   assert.match(html, /Only workspace owners and admins can edit these details/);
   assert.match(app, /const APP_ROUTES = \["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription"\]/);
+  assert.match(app, /function workspaceNeedsPlan\(\)/);
+  assert.match(app, /user\.needsPlan === true \|\| user\.planBlocked === true/);
+  assert.match(app, /workspaceNeedsPlan\(\) && route !== "subscription" && route !== "support"\) route = "subscription"/);
   assert.match(styles, /\.workspace-form-grid \{[^}]*grid-template-columns: repeat\(2/);
   assert.match(styles, /\.workspace-profile-form \.text-field\[readonly\]/);
   assert.doesNotMatch(`${html}\n${app}`, /createWorkspace|deleteWorkspace|workspaceSwitcher/i);
