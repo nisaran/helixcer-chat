@@ -2114,9 +2114,12 @@
       const contentType = response.headers.get("content-type") || "";
       const payload = contentType.includes("application/json") ? await response.json() : await response.text();
       if (!response.ok) {
-        const message = typeof payload === "object" && payload
+        let message = typeof payload === "object" && payload
           ? payload.error?.message || payload.error || payload.message
           : String(payload || "");
+        if (response.status === 403 && (payload?.code === "plan_restricted" || /no plan in effect|plan ended on/i.test(String(message || "")))) {
+          message = "No active subscription.";
+        }
         const error = new Error(message || `Request failed (${response.status})`);
         error.status = response.status;
         if (response.status === 401 && path !== "/api/me") window.dispatchEvent(new CustomEvent("helixcer:unauthorized"));
@@ -3592,21 +3595,7 @@
       blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "automation");
     }
     const planBlock = $("planBlock");
-    if (planBlock) {
-      planBlock.hidden = !state.currentUser?.planBlocked;
-      const strong = planBlock.querySelector("strong");
-      const detail = planBlock.querySelector("span");
-      if (strong && detail && state.currentUser?.planBlocked) {
-        if (state.currentUser.planEndedOn) {
-          const name = state.currentUser.planEndedName || "This";
-          strong.textContent = `${name} plan ended on ${state.currentUser.planEndedOn}.`;
-          detail.textContent = "Access stays paused until a plan is applied again. Existing records stay in place. Settings and support stay open.";
-        } else {
-          strong.textContent = "No plan is in effect.";
-          detail.textContent = "This workspace cannot use chat, contacts, campaigns, or the API until a plan starts. Existing records stay in place. Settings and support stay open.";
-        }
-      }
-    }
+    if (planBlock) planBlock.hidden = !state.currentUser?.planBlocked;
     const planEnds = $("planEnds");
     if (planEnds) {
       const through = state.currentUser?.plan?.validThrough || "";
@@ -4673,12 +4662,12 @@
       applyContactPageMeta({ nextCursor: "", total: 0, page: 1, pageSize: CONTACT_PAGE_SIZE });
       renderAll();
       setConnectionState("error");
-      const planBlocked = error.status === 403 && /no plan in effect|plan ended on/i.test(error.message || "");
+      const planBlocked = error.status === 403 && /no active subscription|no plan in effect|plan ended on/i.test(error.message || "");
       if (planBlocked) {
         state.currentUser = { ...(state.currentUser || {}), plan: null, planBlocked: true };
         applyPermissions();
       }
-      showToast(planBlocked ? "No plan is in effect" : "Unable to load the workspace", error.message, true);
+      showToast(planBlocked ? "No active subscription" : "Unable to load the workspace", planBlocked ? "" : error.message, true);
     } finally {
       state.loading = false;
     }
