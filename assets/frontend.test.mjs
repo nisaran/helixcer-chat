@@ -341,7 +341,9 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(html, /id="websiteWidgetTitle"/);
   assert.match(html, /id="websiteWidgetLabel"/);
   assert.match(html, /id="websiteWidgetPrefill"/);
-  assert.match(html, /same on desktop and mobile/);
+  assert.doesNotMatch(html, /same on desktop and mobile/);
+  assert.doesNotMatch(html, /Set the button separately for desktop and mobile/);
+  assert.match(styles, /\.website-widget-preview\s*\{[^}]*height:\s*420px/);
   assert.match(widget, /max-width: 640px/);
   assert.match(widget, /data-\$\{prefix\}/);
   assert.match(widget, /https:\/\/wa\.me\/\$\{phone\}/);
