@@ -85,6 +85,27 @@ export function templatesForWhatsAppChannel(templates, channel, { allowUntagged 
   });
 }
 
+export function paymentConfigurationsForWhatsAppChannel(rows, channel, { allowUntagged = false } = {}) {
+  const wabaId = String(channel?.config?.wabaId || '').trim();
+  const channelId = String(channel?.channelId || '').trim();
+  const phoneNumberId = String(channel?.config?.phoneNumberId || '').trim();
+  return (rows || []).flatMap(row => {
+    if (!row?.configurationName) return [];
+    const rowWaba = String(row.wabaId || '').trim();
+    if (rowWaba) {
+      if (!wabaId || rowWaba !== wabaId) return [];
+    } else if (!allowUntagged) {
+      return [];
+    }
+    return [{
+      ...row,
+      wabaId: rowWaba || wabaId,
+      channelId,
+      phoneNumberId
+    }];
+  });
+}
+
 export async function whatsAppTemplateSyncedAt(env, workspaceId, wabaId) {
   if (!wabaId) return '';
   try {

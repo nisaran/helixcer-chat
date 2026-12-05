@@ -13401,9 +13401,25 @@
     if ($("paymentAmount")) $("paymentAmount").value = "";
     state.paymentAutoBodyText = "";
     state.paymentConversationId = conversation.conversationId;
+    const dialogCopy = $("paymentDialogCopy");
+    if (dialogCopy) {
+      dialogCopy.textContent = `Payment configurations for ${route.channelName || "the selected channel"}. Choose an Active configuration, enter the amount, and send a Pay on WhatsApp request.`;
+    }
     applySelectedPaymentProduct(route, { forceBody: true, preferDefault: true });
     $("paymentDialog").showModal();
     loadConversationPaymentConfigurations(conversation.conversationId);
+  }
+
+  function paymentConfigurationsForComposerRoute(items, route) {
+    if (!route?.channelId) return [];
+    const channel = channelFor(route.channelId);
+    const wabaId = String(channel?.config?.wabaId || route.wabaId || "").trim();
+    return (items || []).filter((item) => {
+      const itemWaba = String(item?.wabaId || "").trim();
+      if (wabaId && itemWaba) return itemWaba === wabaId;
+      if (item?.channelId) return item.channelId === route.channelId;
+      return !itemWaba && !item?.channelId;
+    });
   }
 
   async function loadConversationPaymentConfigurations(conversationId) {
@@ -13411,24 +13427,28 @@
     const select = $("paymentConfigSelect");
     const submit = $("paymentSubmit");
     if (!status || !select || !submit) return;
+    const conversation = state.conversations.find((item) => item.conversationId === conversationId);
+    const route = selectedComposerRoute(conversation);
+    const routeKey = conversationRouteKey(route || {});
+    const channelName = route?.channelName || "this channel";
     status.classList.remove("is-error");
-    status.textContent = "Loading payment configurations from Meta…";
+    status.textContent = `Loading payment configurations for ${channelName}…`;
     select.disabled = true;
     submit.disabled = true;
     select.replaceChildren(new Option("Loading configurations…", ""));
     try {
-      const conversation = state.conversations.find((item) => item.conversationId === conversationId);
-      const route = selectedComposerRoute(conversation);
       const result = await state.api.getPaymentConfigurations(conversationId, route || {});
       if (state.paymentConversationId !== conversationId) return;
-      const items = asItems(result?.items);
+      const currentRoute = selectedComposerRoute(state.conversations.find((item) => item.conversationId === conversationId));
+      if (conversationRouteKey(currentRoute || {}) !== routeKey) return;
+      const items = paymentConfigurationsForComposerRoute(asItems(result?.items), route);
       state.paymentConfigurations = items;
       select.replaceChildren();
       if (!items.length) {
         select.append(new Option("No Active payment configurations", ""));
         status.textContent = result?.allCount
-          ? "Meta returned payment configurations, but none are Active yet. Use an Active UPI VPA config, or finish Needs Testing for Razorpay/PayU/BillDesk/Zaakpay."
-          : "No Active payment configurations on this WhatsApp Business Account. Add one in WhatsApp Manager → Payment configurations.";
+          ? `Payment configurations for ${channelName} are not Active yet. Use an Active UPI VPA config, or finish Needs Testing for Razorpay/PayU/BillDesk/Zaakpay.`
+          : `No Active payment configurations for ${channelName}. Add one in WhatsApp Manager → Payment configurations.`;
         return;
       }
       select.append(new Option("Choose a configuration…", ""));
@@ -13443,7 +13463,7 @@
       if (defaultConfigurationName && items.some((item) => item.configurationName === defaultConfigurationName)) {
         select.value = defaultConfigurationName;
       }
-      status.textContent = `${items.length} Active payment configuration${items.length === 1 ? "" : "s"} available.`;
+      status.textContent = `${items.length} Active payment configuration${items.length === 1 ? "" : "s"} for ${channelName}.`;
       const refresh = element("button", "inline-retry", "Refresh");
       refresh.type = "button";
       refresh.dataset.action = "reload-payment-configs";

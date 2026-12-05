@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="./assets/styles.css?v=20261205-half-yearly">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-compose-channel-templates" defer></script>
+  <script src="./assets/app.js?v=20261205-compose-channel-payments" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -2288,7 +2288,7 @@
         <div><p class="eyebrow">WhatsApp payment</p><h2 id="paymentDialogTitle">Request a payment</h2></div>
         <button class="icon-button" type="button" data-action="close-payment" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
-      <p class="modal-copy">Choose an Active payment configuration from Meta, enter the amount, and send a Pay on WhatsApp request.</p>
+      <p class="modal-copy" id="paymentDialogCopy">Choose an Active payment configuration for the selected channel, enter the amount, and send a Pay on WhatsApp request.</p>
       <div class="form-grid">
         <label class="field-label form-span">Payment configuration
           <select class="text-field" id="paymentConfigSelect" name="configurationName" required disabled>

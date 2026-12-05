@@ -135,6 +135,7 @@ import {
   listStoredWhatsAppPaymentConfigurations,
   listStoredWhatsAppTemplates,
   replaceStoredWhatsAppPaymentConfigurations,
+  paymentConfigurationsForWhatsAppChannel,
   replaceStoredWhatsAppTemplates,
   templatesForWhatsAppChannel,
   upsertStoredWhatsAppTemplate,
@@ -11069,8 +11070,11 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
     throw httpError(409, 'Payment configurations are available only for WhatsApp conversations.');
   }
   if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
-  let rows = await listStoredWhatsAppPaymentConfigurations(env, workspaceId, String(target.channel.config?.wabaId || '').trim());
-  if (!rows?.length) {
+  const wabaId = String(target.channel.config?.wabaId || '').trim();
+  if (!/^\d{5,40}$/.test(wabaId)) throw httpError(409, 'The WhatsApp Business Account ID is not configured.');
+  let rows = await listStoredWhatsAppPaymentConfigurations(env, workspaceId, wabaId);
+  let fromStore = Array.isArray(rows) && rows.length > 0;
+  if (!fromStore) {
     const credentials = await readChannelCredentials(env, target.channel);
     try {
       rows = await fetchWhatsAppPaymentConfigurations(env, target.channel, credentials);
@@ -11078,20 +11082,28 @@ async function listConversationPaymentConfigurations(env, workspaceId, conversat
       throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
     }
     await replaceStoredWhatsAppPaymentConfigurations(env, target.channel, rows);
+    const stored = await listStoredWhatsAppPaymentConfigurations(env, workspaceId, wabaId);
+    if (Array.isArray(stored)) {
+      rows = stored;
+      fromStore = stored.length > 0;
+    }
   }
-  const active = activePaymentConfigurations(rows);
+  const scoped = paymentConfigurationsForWhatsAppChannel(rows, target.channel, { allowUntagged: !fromStore });
+  const active = activePaymentConfigurations(scoped);
   return {
     channelId: target.channel_id,
+    wabaId,
     items: active.map((row) => ({
       configurationName: row.configurationName,
       providerType: row.providerType || row.providerName,
       providerName: row.providerName || row.providerType,
       status: row.status,
       merchantVpa: row.merchantVpa || '',
-      wabaId: row.wabaId || target.channel.config?.wabaId || '',
+      wabaId: row.wabaId || wabaId,
+      channelId: target.channel_id,
       phoneNumberId: target.channel.config?.phoneNumberId || ''
     })),
-    allCount: rows.length,
+    allCount: scoped.length,
     activeCount: active.length
   };
 }
@@ -11354,7 +11366,10 @@ async function updateWorkspaceWhatsAppPaymentSettings(env, workspaceId, payload,
 }
 
 async function resolveActiveWhatsAppPaymentConfiguration(env, channel, configurationName) {
-  let rows = await listStoredWhatsAppPaymentConfigurations(env, channel.workspaceId, String(channel.config?.wabaId || '').trim());
+  let rows = paymentConfigurationsForWhatsAppChannel(
+    await listStoredWhatsAppPaymentConfigurations(env, channel.workspaceId, String(channel.config?.wabaId || '').trim()),
+    channel
+  );
   let match = findActivePaymentConfiguration(rows || [], configurationName);
   if (!match) {
     const credentials = await readChannelCredentials(env, channel);
@@ -11364,6 +11379,7 @@ async function resolveActiveWhatsAppPaymentConfiguration(env, channel, configura
       throw httpError(error.status || 422, error.message || 'Meta could not list payment configurations.');
     }
     await replaceStoredWhatsAppPaymentConfigurations(env, channel, rows);
+    rows = paymentConfigurationsForWhatsAppChannel(rows, channel, { allowUntagged: true });
     match = findActivePaymentConfiguration(rows, configurationName);
   }
   if (!match) {
