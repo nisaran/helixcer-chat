@@ -284,6 +284,11 @@ html.vv-keyboard-open .composer {
   color: #7a271a;
 }
 .plan-block strong { display: block; margin-bottom: 4px; }
+.plan-ends {
+  margin: 12px 16px 0;
+  color: var(--ink-soft, #475569);
+  font-size: 13px;
+}
 
 .notification-bell-wrap { position: relative; }
 .notification-bell-button { position: relative; }

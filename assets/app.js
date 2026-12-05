@@ -3040,6 +3040,8 @@
       workspace: source.workspace || { workspaceId: "default", name: DEFAULT_WORKSPACE, slug: "helixcer" },
       plan: source.plan && source.plan.features ? source.plan : null,
       planBlocked: source.plan?.blocked === true,
+      planEndedOn: source.plan?.endedOn || "",
+      planEndedName: source.plan?.blocked ? (source.plan?.name || "") : "",
     };
   }
 
@@ -3590,7 +3592,27 @@
       blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "automation");
     }
     const planBlock = $("planBlock");
-    if (planBlock) planBlock.hidden = !state.currentUser?.planBlocked;
+    if (planBlock) {
+      planBlock.hidden = !state.currentUser?.planBlocked;
+      const strong = planBlock.querySelector("strong");
+      const detail = planBlock.querySelector("span");
+      if (strong && detail && state.currentUser?.planBlocked) {
+        if (state.currentUser.planEndedOn) {
+          const name = state.currentUser.planEndedName || "This";
+          strong.textContent = `${name} plan ended on ${state.currentUser.planEndedOn}.`;
+          detail.textContent = "Access stays paused until a plan is applied again. Existing records stay in place. Settings and support stay open.";
+        } else {
+          strong.textContent = "No plan is in effect.";
+          detail.textContent = "This workspace cannot use chat, contacts, campaigns, or the API until a plan starts. Existing records stay in place. Settings and support stay open.";
+        }
+      }
+    }
+    const planEnds = $("planEnds");
+    if (planEnds) {
+      const through = state.currentUser?.plan?.validThrough || "";
+      planEnds.hidden = !through || state.currentUser?.planBlocked;
+      planEnds.textContent = through ? `This plan is valid through ${through}.` : "";
+    }
     document.querySelectorAll("[data-route]").forEach((node) => {
       const route = String(node.dataset.route || "");
       if (!route || route.includes("/")) return;
@@ -4651,7 +4673,7 @@
       applyContactPageMeta({ nextCursor: "", total: 0, page: 1, pageSize: CONTACT_PAGE_SIZE });
       renderAll();
       setConnectionState("error");
-      const planBlocked = error.status === 403 && /no plan in effect/i.test(error.message || "");
+      const planBlocked = error.status === 403 && /no plan in effect|plan ended on/i.test(error.message || "");
       if (planBlocked) {
         state.currentUser = { ...(state.currentUser || {}), plan: null, planBlocked: true };
         applyPermissions();

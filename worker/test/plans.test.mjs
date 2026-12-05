@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, planPrice, updatePlan
+  addCalendarDays, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, planPrice, planValidThrough, updatePlan
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -24,6 +24,7 @@ async function database() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0038_plan_price.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -124,6 +125,45 @@ test('tax amount and total follow the base amount and tax percent', async () => 
   assert.equal(updated.item.price.baseAmount, '1000.50');
   assert.equal(updated.item.price.taxAmount, '50.03');
   assert.equal(updated.item.price.totalAmount, '1050.53');
+});
+
+test('validity is counted from the date the plan takes effect', async () => {
+  const today = businessToday();
+  assert.equal(planValidThrough('2026-12-05', 14), '2026-12-18');
+  assert.equal(planValidThrough('2026-12-05', null), '');
+  const env = await database();
+  const trial = await createPlan(env, { name: 'Free trial', validityDays: 14, baseAmount: '0', taxPercent: '0' });
+  assert.equal(trial.item.validityDays, 14);
+  const open = await createPlan(env, { name: 'Growth' });
+  assert.equal(open.item.validityDays, null);
+  await assert.rejects(() => createPlan(env, { name: 'Bad', validityDays: 1.5 }), /whole number of days/);
+
+  const endedOn = addCalendarDays(today, -14);
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: endedOn
+  });
+  assert.equal(await effectivePlan(env, 'client-1'), null);
+  await assert.rejects(
+    () => enforceWorkspacePlan(env, 'client-1', 'GET', '/api/contacts'),
+    new RegExp(`Free trial plan ended on ${addCalendarDays(endedOn, 13)}`)
+  );
+
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: today
+  });
+  const active = await effectivePlan(env, 'client-1');
+  assert.equal(active.validityDays, 14);
+  assert.equal(active.validThrough, addCalendarDays(today, 13));
+  await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/contacts');
+
+  const shortened = await updatePlan(env, trial.item.planId, { validityDays: 7 });
+  assert.equal(shortened.item.validityDays, 7);
+  assert.equal((await effectivePlan(env, 'client-1')).validThrough, addCalendarDays(today, 6));
+  const cleared = await updatePlan(env, trial.item.planId, { validityDays: '' });
+  assert.equal(cleared.item.validityDays, null);
+  assert.equal((await effectivePlan(env, 'client-1')).validThrough, '');
 });
 
 test('plan migration creates the catalog tables', async () => {

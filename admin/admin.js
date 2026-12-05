@@ -777,12 +777,14 @@ const PLAN_LIMITS = [
 
 function planSummary(plan, kind) {
   if (kind === 'client' && !plan?.currentName) {
+    if (plan?.expiredOn) return `${plan.expiredName} ended ${plan.expiredOn} · blocked`;
     if (plan?.scheduledName) return `Blocked until ${plan.scheduledFrom} · ${plan.scheduledName}`;
     return 'No plan · blocked';
   }
   if (!plan) return '';
-  if (plan.currentName && plan.scheduledName) return `${plan.currentName} · ${plan.scheduledName} from ${plan.scheduledFrom}`;
-  if (plan.currentName) return plan.currentName;
+  const current = plan.currentThrough ? `${plan.currentName} through ${plan.currentThrough}` : plan.currentName;
+  if (current && plan.scheduledName) return `${current} · ${plan.scheduledName} from ${plan.scheduledFrom}`;
+  if (current) return current;
   if (plan.scheduledName) return `${plan.scheduledName} from ${plan.scheduledFrom}`;
   return '';
 }
@@ -858,6 +860,7 @@ function readPlanForm() {
     notes: form.notes.value.trim(),
     baseAmount: form.baseAmount.value,
     taxPercent: form.taxPercent.value,
+    validityDays: form.validityDays.value.trim(),
     features,
     limits
   };
@@ -877,6 +880,7 @@ function fillPlanForm(plan) {
   });
   form.baseAmount.value = plan?.price?.baseAmount || '0.00';
   form.taxPercent.value = plan?.price?.taxPercent || '0.00';
+  form.validityDays.value = plan?.validityDays ? String(plan.validityDays) : '';
   refreshPlanPrice();
   state.editingPlanId = plan?.planId || '';
   $('planSave').textContent = plan ? 'Save plan' : 'Add plan';
@@ -935,7 +939,9 @@ function renderPlans() {
     taxNote.className = 'sub';
     taxNote.textContent = `Base ₹${plan.price?.baseAmount || '0.00'} · Tax ${plan.price?.taxPercent || '0.00'}%`;
     amount.append(taxNote);
-    row.append(cell(plan.name, 'name'), status, amount, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
+    const validity = document.createElement('td');
+    validity.textContent = plan.validityDays ? `${plan.validityDays} days` : 'Does not expire';
+    row.append(cell(plan.name, 'name'), status, amount, validity, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
     rows.append(row);
   });
 }
@@ -963,7 +969,7 @@ $('planForm')?.addEventListener('submit', async event => {
       const body = readPlanForm();
       if (state.editingPlanId) {
         await api(`/api/platform/plans/${encodeURIComponent(state.editingPlanId)}`, { method: 'PATCH', body });
-        toast('Plan saved. Clients already in effect use the updated functions and limits.');
+        toast('Plan saved. Clients already on this plan use the updated functions, limits, and validity.');
       } else {
         await api('/api/platform/plans', { method: 'POST', body });
         toast('Plan added.');
@@ -984,10 +990,22 @@ function renderClientPlan(data) {
   const plan = data.plan || {};
   const current = plan.current;
   const scheduled = plan.scheduled;
+  const expired = plan.expired;
   const lines = [];
-  if (current) lines.push(`In effect: ${current.name} since ${current.effectiveFrom}.`);
-  else lines.push('No plan is in effect. This client is blocked until a plan starts.');
-  if (scheduled) lines.push(`${scheduled.name} starts ${scheduled.effectiveFrom}.`);
+  if (current) {
+    const until = current.validThrough
+      ? ` Valid through ${current.validThrough} (${current.validityDays} days from ${current.effectiveFrom}).`
+      : ' This plan does not expire.';
+    lines.push(`In effect: ${current.name} since ${current.effectiveFrom}.${until}`);
+  } else if (expired?.validThrough) {
+    lines.push(`${expired.name} ended on ${expired.validThrough}. This client is blocked.`);
+  } else {
+    lines.push('No plan is in effect. This client is blocked until a plan starts.');
+  }
+  if (scheduled) {
+    const until = scheduled.validThrough ? `, valid through ${scheduled.validThrough}` : ', and it does not expire';
+    lines.push(`${scheduled.name} starts ${scheduled.effectiveFrom}${until}.`);
+  }
   $('clientPlanCurrent').textContent = lines.join(' ');
   const select = $('clientPlanSelect');
   const active = (state.plans || []).filter(item => item.status === 'active');
@@ -1001,7 +1019,7 @@ function renderClientPlan(data) {
   active.forEach(item => {
     const option = document.createElement('option');
     option.value = item.planId;
-    option.textContent = item.name;
+    option.textContent = item.validityDays ? `${item.name} · ${item.validityDays} days` : item.name;
     select.append(option);
   });
   $('clientPlanDate').value = scheduled?.effectiveFrom || indiaDate(1);
