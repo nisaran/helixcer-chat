@@ -258,12 +258,14 @@ html.vv-keyboard-open .composer {
 .workspace-card div > span { margin-top: 2px; color: #91a09e; font-size: 11px; }
 .presence-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #50c995; box-shadow: 0 0 0 4px rgba(80,201,149,.12); }
 
-.main { display: grid; grid-template-rows: 50px minmax(0, 1fr); width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.main { display: grid; grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.main-top { min-width: 0; }
 .topbar {
   position: relative;
   z-index: 20;
   display: flex;
   align-items: center;
+  height: 50px;
   gap: 16px;
   border-bottom: 1px solid var(--line);
   background: rgba(255,255,255,.91);
@@ -276,11 +278,11 @@ html.vv-keyboard-open .composer {
 .topbar h1 { margin: 0; font-family: var(--font-sans); font-size: 18px; font-weight: 720; letter-spacing: -.35px; }
 .topbar-actions { display: flex; align-items: center; gap: 9px; margin-left: auto; }
 .plan-block {
-  margin: 12px 16px 0;
-  padding: 12px 14px;
+  margin: 8px 16px;
+  padding: 8px 12px;
   border: 1px solid #f5c2c7;
   background: #fff5f5;
-  border-radius: 12px;
+  border-radius: 10px;
   color: #7a271a;
 }
 .plan-block strong { display: block; margin: 0; }
@@ -4030,7 +4032,7 @@ html.vv-keyboard-open .viewport-fit-modal {
     mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent);
   }
   .filter-chip { min-height: 28px; padding: 3px 9px; font-size: 10px; }
-  .main { grid-template-rows: 52px minmax(0, 1fr); }
+  .topbar { height: 52px; }
   .topbar-title .eyebrow { display: none; }
   .topbar h1 { font-size: 18px; }
   .topbar-actions { gap: 3px; }
