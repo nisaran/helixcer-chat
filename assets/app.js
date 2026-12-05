@@ -18583,7 +18583,9 @@
       const base = planAmountLabel(priceSource.baseAmount);
       priceAmount.textContent = `₹${base}`;
       const taxed = Number(priceSource.taxPercent || 0) > 0;
-      const suffix = selected?.suffix ? ` / ${selected.suffix}` : "";
+      const suffix = selected?.suffix
+        ? ` / ${selected.suffix}`
+        : priceSource.totalAmount === "0.00" ? "" : " / month";
       priceSuffix.textContent = `${taxed ? " + Tax" : ""}${suffix}`;
       const discount = Number(selected?.discountPercent || 0);
       saving.hidden = !(selected && discount > 0);
@@ -18691,7 +18693,8 @@
 
   async function openPlanConfirm(plan, period) {
     const priceSource = period?.price || plan.price;
-    const priceLabel = planPriceText(priceSource);
+    const monthly = !period?.label && priceSource?.totalAmount !== "0.00";
+    const priceLabel = `${planPriceText(priceSource)}${monthly ? " / month" : ""}`;
     const periodLabel = period?.label ? ` ${period.label.toLowerCase()}` : "";
     const days = period?.validityDays || plan.validityDays;
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
