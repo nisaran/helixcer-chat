@@ -1,0 +1,337 @@
+const PLAN_TIME_ZONE = 'Asia/Kolkata';
+
+export const PLAN_FEATURES = [
+  { key: 'chat', label: 'Chat' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'campaigns', label: 'Campaigns' },
+  { key: 'channels', label: 'Channels' },
+  { key: 'templates', label: 'WhatsApp templates' },
+  { key: 'payments', label: 'WhatsApp payments' },
+  { key: 'importChat', label: 'Import chat' },
+  { key: 'integrations', label: 'Integrations' },
+  { key: 'api', label: 'Developer API' },
+  { key: 'team', label: 'Team' },
+  { key: 'automation', label: 'Automation' }
+];
+
+export const PLAN_LIMITS = [
+  { key: 'members', label: 'Team members' },
+  { key: 'channels', label: 'Channels' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'campaigns', label: 'Campaigns' }
+];
+
+const FEATURE_KEYS = new Set(PLAN_FEATURES.map(item => item.key));
+const LIMIT_KEYS = new Set(PLAN_LIMITS.map(item => item.key));
+
+function planError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  error.code = status === 403 ? 'plan_restricted' : 'invalid_request';
+  return error;
+}
+
+export function businessToday(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: PLAN_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(now);
+}
+
+export function normalizeFeatures(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const features = {};
+  for (const key of FEATURE_KEYS) features[key] = source[key] !== false;
+  return features;
+}
+
+export function normalizeLimits(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const limits = {};
+  for (const key of LIMIT_KEYS) {
+    if (source[key] === '' || source[key] === null || source[key] === undefined) continue;
+    const number = Number(source[key]);
+    if (!Number.isInteger(number) || number < 0 || number > 10000000) {
+      throw planError(400, 'Plan limits must be a whole number, or left blank for no limit.');
+    }
+    limits[key] = number;
+  }
+  return limits;
+}
+
+function cleanName(value) {
+  const name = String(value || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 80) throw planError(400, 'Plan name must be 2 to 80 characters.');
+  return name;
+}
+
+function cleanStatus(value, fallback = 'active') {
+  const status = String(value || fallback);
+  if (status !== 'active' && status !== 'inactive') throw planError(400, 'Plan status must be active or inactive.');
+  return status;
+}
+
+function cleanDate(value) {
+  const date = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw planError(400, 'Choose the date the plan should take effect.');
+  const [year, month, day] = date.split('-').map(Number);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    throw planError(400, 'Choose a real calendar date for the plan.');
+  }
+  return date;
+}
+
+function parseJson(value, fallback) {
+  try {
+    const parsed = JSON.parse(value || '');
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function planView(row) {
+  return {
+    planId: row.plan_id,
+    name: row.name,
+    status: row.status,
+    features: normalizeFeatures(parseJson(row.features_json, {})),
+    limits: normalizeLimits(parseJson(row.limits_json, {})),
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function missingTable(error) {
+  return /no such table/i.test(String(error?.message || error));
+}
+
+export async function listPlans(env) {
+  try {
+    const result = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
+      FROM plans ORDER BY status, name COLLATE NOCASE`).all();
+    return { ok: true, items: (result.results || []).map(planView) };
+  } catch (error) {
+    if (missingTable(error)) return { ok: true, items: [] };
+    throw error;
+  }
+}
+
+export async function createPlan(env, payload) {
+  const name = cleanName(payload?.name);
+  const status = cleanStatus(payload?.status, 'active');
+  const features = normalizeFeatures(payload?.features);
+  const limits = normalizeLimits(payload?.limits);
+  const notes = String(payload?.notes || '').trim().slice(0, 2000);
+  const now = new Date().toISOString();
+  const planId = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO plans
+      (plan_id,name,status,features_json,limits_json,notes,created_at,updated_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?7)`)
+    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, now).run();
+  const row = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
+    FROM plans WHERE plan_id=?1`).bind(planId).first();
+  return { ok: true, item: planView(row) };
+}
+
+export async function updatePlan(env, planId, payload) {
+  const current = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
+    FROM plans WHERE plan_id=?1`).bind(planId).first();
+  if (!current) throw planError(404, 'Plan not found.');
+  const name = payload?.name === undefined ? current.name : cleanName(payload.name);
+  const status = payload?.status === undefined ? current.status : cleanStatus(payload.status);
+  const features = payload?.features === undefined
+    ? normalizeFeatures(parseJson(current.features_json, {}))
+    : normalizeFeatures(payload.features);
+  const limits = payload?.limits === undefined
+    ? normalizeLimits(parseJson(current.limits_json, {}))
+    : normalizeLimits(payload.limits);
+  const notes = payload?.notes === undefined ? (current.notes || '') : String(payload.notes || '').trim().slice(0, 2000);
+  const now = new Date().toISOString();
+  await env.DB.prepare(`UPDATE plans
+    SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,updated_at=?7
+    WHERE plan_id=?1`)
+    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, now).run();
+  const row = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
+    FROM plans WHERE plan_id=?1`).bind(planId).first();
+  return { ok: true, item: planView(row) };
+}
+
+async function assignmentsFor(env, workspaceId) {
+  const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
+      p.name,p.status,p.features_json,p.limits_json
+    FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+    WHERE a.workspace_id=?1`).bind(workspaceId).all();
+  return result.results || [];
+}
+
+function splitAssignments(rows, today) {
+  const current = rows
+    .filter(row => row.effective_from <= today)
+    .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0] || null;
+  const scheduled = rows
+    .filter(row => row.effective_from > today)
+    .sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0] || null;
+  return { current, scheduled };
+}
+
+function assignmentView(row) {
+  if (!row) return null;
+  return {
+    planId: row.plan_id,
+    name: row.name,
+    status: row.status,
+    effectiveFrom: row.effective_from,
+    features: normalizeFeatures(parseJson(row.features_json, {})),
+    limits: normalizeLimits(parseJson(row.limits_json, {}))
+  };
+}
+
+export async function workspacePlanState(env, workspaceId) {
+  try {
+    const rows = await assignmentsFor(env, workspaceId);
+    const { current, scheduled } = splitAssignments(rows, businessToday());
+    return { current: assignmentView(current), scheduled: assignmentView(scheduled) };
+  } catch (error) {
+    if (missingTable(error)) return { current: null, scheduled: null };
+    throw error;
+  }
+}
+
+export async function assignWorkspacePlan(env, principal, workspaceId, payload) {
+  const workspace = await env.DB.prepare(`SELECT workspace_id,kind FROM workspaces WHERE workspace_id=?1`)
+    .bind(workspaceId).first();
+  if (!workspace || workspace.kind !== 'client') throw planError(404, 'Client workspace not found.');
+  const plan = await env.DB.prepare('SELECT plan_id,status,name FROM plans WHERE plan_id=?1')
+    .bind(String(payload?.planId || '')).first();
+  if (!plan) throw planError(404, 'Plan not found.');
+  if (plan.status !== 'active') throw planError(409, 'Inactive plans cannot be applied. Choose an active plan.');
+  const effectiveFrom = cleanDate(payload?.effectiveFrom);
+  const now = new Date().toISOString();
+  const assignmentId = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email)
+    VALUES (?1,?2,?3,?4,?5,?6)
+    ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
+      plan_id=excluded.plan_id,
+      created_at=excluded.created_at,
+      created_by_email=excluded.created_by_email`)
+    .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, principal?.user?.email || '').run();
+  return { ok: true, ...(await workspacePlanState(env, workspaceId)) };
+}
+
+async function workspaceKind(env, workspaceId) {
+  try {
+    const row = await env.DB.prepare('SELECT kind FROM workspaces WHERE workspace_id=?1').bind(workspaceId).first();
+    return row?.kind || '';
+  } catch (error) {
+    if (/no such column/i.test(String(error?.message || error))) return '';
+    throw error;
+  }
+}
+
+export async function effectivePlan(env, workspaceId) {
+  try {
+    if (!workspaceId) return null;
+    if (await workspaceKind(env, workspaceId) !== 'client') return null;
+    const rows = await assignmentsFor(env, workspaceId);
+    const { current } = splitAssignments(rows, businessToday());
+    return assignmentView(current);
+  } catch (error) {
+    if (missingTable(error)) return null;
+    throw error;
+  }
+}
+
+function featureForPath(pathname) {
+  if (pathname.startsWith('/api/v1/')) return 'api';
+  if (pathname.startsWith('/api/contacts') || pathname.startsWith('/api/tags')) return 'contacts';
+  if (pathname.startsWith('/api/campaigns')) return 'campaigns';
+  if (pathname.startsWith('/api/channel-data/whatsapp-templates')) return 'templates';
+  if (pathname.startsWith('/api/channel-data/whatsapp-payments')) return 'payments';
+  if (pathname.startsWith('/api/channel-data/import-chat')) return 'importChat';
+  if (pathname.startsWith('/api/channel-data/')) return 'channels';
+  if (pathname.startsWith('/api/channels')) return 'channels';
+  if (pathname.startsWith('/api/conversations') || pathname.startsWith('/api/messages') || pathname === '/api/search/messages') return 'chat';
+  if (pathname.startsWith('/api/developer')) return 'api';
+  if (pathname.startsWith('/api/team') || pathname.startsWith('/api/roles')) return 'team';
+  if (pathname.startsWith('/api/automation')) return 'automation';
+  return '';
+}
+
+function limitForRequest(method, pathname) {
+  if (method !== 'POST') return '';
+  if (pathname === '/api/contacts' || pathname === '/api/v1/contacts') return 'contacts';
+  if (pathname === '/api/channels') return 'channels';
+  if (pathname === '/api/campaigns') return 'campaigns';
+  if (pathname === '/api/team/invitations') return 'members';
+  return '';
+}
+
+const LIMIT_SQL = {
+  members: `SELECT count(*) AS count FROM memberships WHERE workspace_id=?1 AND status='active'`,
+  channels: 'SELECT count(*) AS count FROM channels WHERE workspace_id=?1',
+  contacts: 'SELECT count(*) AS count FROM contacts WHERE workspace_id=?1',
+  campaigns: 'SELECT count(*) AS count FROM campaigns WHERE workspace_id=?1'
+};
+
+export async function enforceWorkspacePlan(env, workspaceId, method, pathname) {
+  const plan = await effectivePlan(env, workspaceId);
+  if (!plan) return;
+  const feature = featureForPath(pathname);
+  if (feature && plan.features[feature] === false) {
+    const label = PLAN_FEATURES.find(item => item.key === feature)?.label || 'This function';
+    throw planError(403, `${label} is not included in the ${plan.name} plan. Existing records stay as they are.`);
+  }
+  const limitKey = limitForRequest(method, pathname);
+  if (!limitKey || plan.limits[limitKey] === undefined) return;
+  const countRow = await env.DB.prepare(LIMIT_SQL[limitKey]).bind(workspaceId).first();
+  const count = Number(countRow?.count || 0);
+  if (count >= plan.limits[limitKey]) {
+    const label = PLAN_LIMITS.find(item => item.key === limitKey)?.label || 'items';
+    throw planError(403, `The ${plan.name} plan allows ${plan.limits[limitKey]} ${label.toLowerCase()}. Existing records stay as they are.`);
+  }
+}
+
+export async function plansForWorkspaces(env, workspaceIds) {
+  const ids = [...new Set(workspaceIds.filter(Boolean))];
+  if (!ids.length) return {};
+  try {
+    const placeholders = ids.map((_, index) => `?${index + 1}`).join(',');
+    const result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,p.name
+      FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+      WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();
+    const today = businessToday();
+    const grouped = new Map();
+    for (const row of result.results || []) {
+      const list = grouped.get(row.workspace_id) || [];
+      list.push(row);
+      grouped.set(row.workspace_id, list);
+    }
+    const summary = {};
+    for (const id of ids) {
+      const { current, scheduled } = splitAssignments(grouped.get(id) || [], today);
+      summary[id] = {
+        currentName: current?.name || '',
+        scheduledName: scheduled?.name || '',
+        scheduledFrom: scheduled?.effective_from || ''
+      };
+    }
+    return summary;
+  } catch (error) {
+    if (missingTable(error)) return {};
+    throw error;
+  }
+}
+
+export async function deleteWorkspacePlans(env, workspaceId) {
+  try {
+    await env.DB.prepare('DELETE FROM workspace_plans WHERE workspace_id=?1').bind(workspaceId).run();
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+  }
+}

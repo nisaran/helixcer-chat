@@ -3038,6 +3038,7 @@
       allowedChannelIds: normalizeAllowedChannelIds(membership.allowedChannelIds ?? membership.allowed_channel_ids),
       permissions: normalizeRolePermissions(source.permissions || membership.permissions, role),
       workspace: source.workspace || { workspaceId: "default", name: DEFAULT_WORKSPACE, slug: "helixcer" },
+      plan: source.plan && source.plan.features ? source.plan : null,
     };
   }
 
@@ -3570,8 +3571,29 @@
     if (!hasPermission("settings.view")) blockedRoutes.push("settings");
     if (!hasPermission("support.view")) blockedRoutes.push("support");
     if (chatPermissionScope("view") === "none") blockedRoutes.push("inbox");
+    const planFeatures = state.currentUser?.plan?.features;
+    if (planFeatures) {
+      if (planFeatures.chat === false) blockedRoutes.push("inbox");
+      if (planFeatures.contacts === false) blockedRoutes.push("contacts");
+      if (planFeatures.campaigns === false) blockedRoutes.push("campaigns");
+      if (planFeatures.channels === false) blockedRoutes.push("channels");
+      if (planFeatures.templates === false) blockedRoutes.push("whatsapp-templates");
+      if (planFeatures.payments === false) blockedRoutes.push("whatsapp-payments");
+      if (planFeatures.importChat === false) blockedRoutes.push("import-chat");
+      if (planFeatures.integrations === false) blockedRoutes.push("integrations");
+      if (planFeatures.api === false) blockedRoutes.push("developer");
+      if (planFeatures.team === false) blockedRoutes.push("team", "roles");
+      if (planFeatures.automation === false) blockedRoutes.push("automation");
+    }
+    document.querySelectorAll("[data-route]").forEach((node) => {
+      const route = String(node.dataset.route || "");
+      if (!route || route.includes("/")) return;
+      if (blockedRoutes.includes(route)) node.hidden = true;
+    });
     if (blockedRoutes.includes(state.route)) {
-      setRoute(chatPermissionScope("view") === "none" ? permissionFallbackRoute() : "inbox");
+      const inboxOpen = !blockedRoutes.includes("inbox");
+      const fallback = inboxOpen && chatPermissionScope("view") !== "none" ? "inbox" : permissionFallbackRoute();
+      if (fallback !== state.route && !blockedRoutes.includes(fallback)) setRoute(fallback);
     }
   }
 

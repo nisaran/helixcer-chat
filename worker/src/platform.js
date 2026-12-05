@@ -1,6 +1,7 @@
 import {
   auditAuthAction, hashToken, normalizeEmail, parseAllowedChannelIds, resolveAllowedChannelIds
 } from './auth.js';
+import { deleteWorkspacePlans, enforceWorkspacePlan, plansForWorkspaces, workspacePlanState } from './plans.js';
 
 const RESERVED_SLUGS = new Set(['default', 'admin', 'api', 'www', 'app', 'helixcer', 'chat', 'mail', 'support', 'billing']);
 const CLIENT_KIND = 'client';
@@ -94,7 +95,12 @@ export async function listClientWorkspaces(env, url) {
   const statement = env.DB.prepare(`${CLIENT_SELECT} WHERE ${conditions.join(' AND ')}
     ORDER BY w.created_at DESC LIMIT 200`);
   const result = await (params.length ? statement.bind(...params) : statement).all();
-  return { ok: true, items: (result.results || []).map(clientView) };
+  const items = (result.results || []).map(clientView);
+  const plans = await plansForWorkspaces(env, items.map(item => item.workspaceId));
+  return {
+    ok: true,
+    items: items.map(item => ({ ...item, plan: plans[item.workspaceId] || null }))
+  };
 }
 
 export async function getClientWorkspace(env, workspaceId) {
@@ -114,6 +120,7 @@ export async function getClientWorkspace(env, workspaceId) {
   return {
     ok: true,
     item: clientView(row),
+    plan: await workspacePlanState(env, workspaceId),
     members: (members.results || []).map(memberView),
     invitations: (invitations.results || []).map(invitationView),
     messageCount: Number(messageCount?.count || 0)
@@ -231,6 +238,7 @@ export async function deleteClientWorkspace(env, principal, workspaceId, payload
     'push_subscriptions', 'mobile_push_devices', 'memberships', 'sessions',
     'invitations', 'audit_log'
   ];
+  await deleteWorkspacePlans(env, workspaceId);
   const statements = workspaceTables.map(table =>
     env.DB.prepare(`DELETE FROM ${table} WHERE workspace_id=?1`).bind(workspaceId));
   statements.push(env.DB.prepare(`DELETE FROM workspaces WHERE workspace_id=?1 AND kind='client'`).bind(workspaceId));
@@ -242,6 +250,7 @@ export async function deleteClientWorkspace(env, principal, workspaceId, payload
 }
 
 export async function inviteWorkspaceMember(env, principal, request, workspaceId, payload) {
+  await enforceWorkspacePlan(env, workspaceId, 'POST', '/api/team/invitations');
   const workspace = await env.DB.prepare(`SELECT workspace_id,name FROM workspaces
     WHERE workspace_id=?1 AND kind IN ('internal','client')`).bind(workspaceId).first();
   if (!workspace) throw platformError(404, 'Client workspace not found.');
