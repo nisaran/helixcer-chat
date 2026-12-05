@@ -3997,6 +3997,7 @@
       identityId: String(raw.identityId || raw.contactIdentityId || conversation.contactIdentityId || ""),
       connectorType: String(raw.connectorType || channel.connectorType || conversation.connectorType || ""),
       channelName: String(raw.channelName || channel.name || conversation.channelName || "Channel"),
+      wabaId: String(channel.config?.wabaId || raw.wabaId || "").trim(),
       channelProfileId: String(raw.channelProfileId || raw.profileId || raw.scopedProfileId || conversation.channelProfileId || ""),
       enabled: raw.enabled !== false && raw.channelEnabled !== false,
       freeformAllowed: typeof raw.freeformAllowed === "boolean" ? raw.freeformAllowed : undefined,
@@ -12362,7 +12363,10 @@
   }
 
   function currentTemplate() {
-    const templates = state.templatesByConversation.get(templateConversationCacheKey(state.templateConversationId)) || [];
+    const templates = templatesForComposerRoute(
+      state.templatesByConversation.get(templateConversationCacheKey(state.templateConversationId)) || [],
+      selectedComposerRoute(state.conversations.find((item) => item.conversationId === state.templateConversationId))
+    );
     return templates.find((template) => template._selectionKey === $("templateSelect").value) || null;
   }
 
@@ -13611,6 +13615,19 @@
     return `${template.name}${language ? ` · ${language}` : ""}`;
   }
 
+  function templatesForComposerRoute(templates, route) {
+    if (!route?.channelId) return [];
+    const channel = state.channels.find((item) => item.channelId === route.channelId);
+    const wabaId = String(channel?.config?.wabaId || route.wabaId || "").trim();
+    return (templates || []).filter((template) => {
+      const templateWaba = String(template?.wabaId || "").trim();
+      if (wabaId && templateWaba) return templateWaba === wabaId;
+      if (template?.channelId && template.channelId === route.channelId) return true;
+      if (templateChannelIds(template).includes(route.channelId)) return true;
+      return !templateWaba && !template?.channelId && !templateChannelIds(template).length;
+    });
+  }
+
   function templateConversationCacheKey(conversationId) {
     const conversation = state.conversations.find((item) => item.conversationId === conversationId);
     return `${conversationId || ""}|${conversationRouteKey(selectedComposerRoute(conversation) || {})}`;
@@ -13641,7 +13658,10 @@
     const select = $("templateSelect");
     const search = $("templateSearch");
     const menu = $("templateOptions");
-    const templates = state.templatesByConversation.get(templateConversationCacheKey(state.templateConversationId)) || [];
+    const templates = templatesForComposerRoute(
+      state.templatesByConversation.get(templateConversationCacheKey(state.templateConversationId)) || [],
+      selectedComposerRoute(state.conversations.find((item) => item.conversationId === state.templateConversationId))
+    );
     const selected = select.value;
     const needle = String(query || "").trim().toLocaleLowerCase();
     const filtered = templates.filter((template) => !needle || templateSearchText(template).includes(needle));
@@ -13682,7 +13702,10 @@
       let templates = !refresh ? state.templatesByConversation.get(cacheKey) : null;
       if (!templates) {
         const result = await state.api.getTemplates(conversationId, route || {});
-        templates = asItems(result).filter((template) => !template.status || String(template.status).toUpperCase() === "APPROVED");
+        templates = templatesForComposerRoute(
+          asItems(result).filter((template) => !template.status || String(template.status).toUpperCase() === "APPROVED"),
+          route
+        );
         templates = templates.map((template, index) => ({
           ...template,
           _selectionKey: `${template.templateId || template.name || index}::${template.language?.code || template.language || ""}::${index}`,
@@ -13693,9 +13716,10 @@
       renderTemplateSelectOptions("", { open: false });
       search.disabled = !templates.length;
       submit.disabled = true;
+      const channelName = route?.channelName || "this channel";
       status.textContent = templates.length
-        ? `${templates.length} approved template${templates.length === 1 ? "" : "s"} available.`
-        : "No saved templates yet. Open WhatsApp Templates and sync them from Meta.";
+        ? `${templates.length} approved template${templates.length === 1 ? "" : "s"} for ${channelName}.`
+        : `No saved templates for ${channelName}. Open WhatsApp Templates and sync them from Meta.`;
       status.append(document.createTextNode(" "));
       const refreshButton = element("button", "inline-retry", "Refresh");
       refreshButton.type = "button";
@@ -13729,6 +13753,10 @@
     delete $("templateSearch").dataset.selectedLabel;
     $("templateSelect").value = "";
     state.templateConversationId = conversation.conversationId;
+    const dialogCopy = $("templateDialogCopy");
+    if (dialogCopy) {
+      dialogCopy.textContent = `Templates for ${route.channelName || "the selected channel"}. Choose an approved template, then map every required value from this contact or enter it manually.`;
+    }
     $("templateDialog").showModal();
     loadWhatsAppTemplateMappings().catch(() => {});
     loadConversationTemplates(conversation.conversationId);
