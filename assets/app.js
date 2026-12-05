@@ -18534,10 +18534,23 @@
     return Number(price?.taxPercent || 0) > 0 ? `₹${base} + Tax` : `₹${base}`;
   }
 
+  function samePlanName(left, right) {
+    const name = String(left || "").trim().toLowerCase();
+    return name.length > 0 && name === String(right || "").trim().toLowerCase();
+  }
+
   function planCard(plan) {
     const subscription = state.subscription || {};
-    const current = subscription.status === "active" && subscription.planId === plan.planId;
-    const requested = subscription.pendingPlanId === plan.planId;
+    const knownPlanId = subscription.planId || (subscription.status === "active" ? state.currentUser?.plan?.planId : "") || "";
+    const knownPlanName = subscription.planName || (subscription.status === "active" ? state.currentUser?.plan?.name : "") || "";
+    const current = subscription.status === "active" && (
+      (knownPlanId && knownPlanId === plan.planId)
+      || (!knownPlanId && samePlanName(knownPlanName, plan.name))
+      || (!subscription.planId && state.currentUser?.plan?.planId === plan.planId)
+    );
+    const requested = subscription.pendingPlanId
+      ? subscription.pendingPlanId === plan.planId
+      : subscription.status === "pending_support" && samePlanName(subscription.planName, plan.name);
     const changing = Boolean(subscription.planId || subscription.pendingPlanId || subscription.status === "active");
     const base = planAmountLabel(plan.price?.baseAmount);
     const card = document.createElement("article");
