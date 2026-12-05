@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, planPrice, planValidThrough, updatePlan
+  addCalendarDays, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, listPlans, movePlan, planPrice, planValidThrough, updatePlan
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -25,6 +25,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0038_plan_price.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0041_plan_order.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -164,6 +165,22 @@ test('validity is counted from the date the plan takes effect', async () => {
   const cleared = await updatePlan(env, trial.item.planId, { validityDays: '' });
   assert.equal(cleared.item.validityDays, null);
   assert.equal((await effectivePlan(env, 'client-1')).validThrough, '');
+});
+
+test('moving a plan up or down keeps that order everywhere the catalog is listed', async () => {
+  const env = await database();
+  const advanced = await createPlan(env, { name: 'Advanced' });
+  const basic = await createPlan(env, { name: 'Basic' });
+  await createPlan(env, { name: 'Free Trial' });
+  const names = async () => (await listPlans(env)).items.map(item => item.name);
+  assert.deepEqual(await names(), ['Advanced', 'Basic', 'Free Trial']);
+  await movePlan(env, advanced.item.planId, { direction: 'down' });
+  assert.deepEqual(await names(), ['Basic', 'Advanced', 'Free Trial']);
+  await movePlan(env, 'missing', { direction: 'up' }).then(() => assert.fail('missing plan'), (error) => {
+    assert.equal(error.status, 404);
+  });
+  const listed = await movePlan(env, basic.item.planId, { direction: 'up' });
+  assert.deepEqual(listed.items.map(item => item.name), ['Basic', 'Advanced', 'Free Trial']);
 });
 
 test('plan migration creates the catalog tables', async () => {

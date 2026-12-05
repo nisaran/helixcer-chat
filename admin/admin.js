@@ -913,7 +913,7 @@ function renderPlans() {
   const rows = $('planRows');
   rows.replaceChildren();
   $('plansEmpty').hidden = state.plans.length > 0;
-  state.plans.forEach(plan => {
+  state.plans.forEach((plan, index) => {
     const row = document.createElement('tr');
     const status = document.createElement('td');
     const chip = document.createElement('span');
@@ -922,6 +922,20 @@ function renderPlans() {
     status.append(chip);
     const actions = document.createElement('td');
     actions.className = 'row-actions';
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'button button-quiet mini';
+    up.textContent = 'Up';
+    up.disabled = index === 0;
+    up.setAttribute('aria-label', `Move ${plan.name} up`);
+    up.addEventListener('click', () => movePlanRow(plan, 'up'));
+    const down = document.createElement('button');
+    down.type = 'button';
+    down.className = 'button button-quiet mini';
+    down.textContent = 'Down';
+    down.disabled = index === state.plans.length - 1;
+    down.setAttribute('aria-label', `Move ${plan.name} down`);
+    down.addEventListener('click', () => movePlanRow(plan, 'down'));
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.className = 'button button-secondary mini';
@@ -932,7 +946,7 @@ function renderPlans() {
     toggle.className = 'button button-quiet mini';
     toggle.textContent = plan.status === 'active' ? 'Inactivate' : 'Activate';
     toggle.addEventListener('click', () => setPlanStatus(plan, plan.status === 'active' ? 'inactive' : 'active'));
-    actions.append(edit, toggle);
+    actions.append(up, down, edit, toggle);
     const amount = document.createElement('td');
     amount.textContent = `₹${plan.price?.totalAmount || '0.00'}`;
     const taxNote = document.createElement('span');
@@ -944,6 +958,20 @@ function renderPlans() {
     row.append(cell(plan.name, 'name'), status, amount, validity, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
     rows.append(row);
   });
+}
+
+async function movePlanRow(plan, direction) {
+  try {
+    const data = await api(`/api/platform/plans/${encodeURIComponent(plan.planId)}/move`, {
+      method: 'POST',
+      body: { direction }
+    });
+    state.plans = data.items || [];
+    state.plansLoaded = true;
+    renderPlans();
+  } catch (error) {
+    handleError(error);
+  }
 }
 
 async function setPlanStatus(plan, status) {
