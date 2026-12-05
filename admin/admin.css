@@ -293,6 +293,8 @@ textarea.input { resize: vertical; }
 .field-label { margin: 14px 0 6px; font-size: 12px; font-weight: 750; color: #344054; }
 .field-label .hint { font-weight: 600; color: var(--muted); }
 .plan-grid, .plan-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
+.plan-price { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.plan-price input[readonly] { background: #f8fafc; color: #101828; }
 .plan-grid label, .plan-check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
 .plan-apply { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .plan-apply-form { margin: 10px 0; }

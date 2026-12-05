@@ -73,6 +73,56 @@ function cleanStatus(value, fallback = 'active') {
   return status;
 }
 
+function rupeesToPaise(value, label) {
+  const text = String(value ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) throw planError(400, `${label} must be a rupee amount with up to 2 decimals.`);
+  const [whole, fraction = ''] = text.split('.');
+  const paise = Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
+  if (paise > 10000000000) throw planError(400, `${label} is too large.`);
+  return paise;
+}
+
+function percentToBps(value) {
+  const text = String(value ?? '').trim();
+  if (text === '') return 0;
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) throw planError(400, 'Tax percent must be from 0 to 100, with up to 2 decimals.');
+  const [whole, fraction = ''] = text.split('.');
+  const bps = Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
+  if (bps > 10000) throw planError(400, 'Tax percent must be from 0 to 100.');
+  return bps;
+}
+
+export function planPrice(baseAmountPaise, taxRateBps) {
+  const base = Math.max(0, Number(baseAmountPaise) || 0);
+  const rate = Math.max(0, Number(taxRateBps) || 0);
+  const tax = Math.round(base * rate / 10000);
+  const formatPaise = (paise) => {
+    const abs = Math.abs(Math.round(paise));
+    return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+  };
+  const formatPercent = (bps) => {
+    const abs = Math.abs(Math.round(bps));
+    return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+  };
+  return {
+    currency: 'INR',
+    baseAmount: formatPaise(base),
+    taxPercent: formatPercent(rate),
+    taxAmount: formatPaise(tax),
+    totalAmount: formatPaise(base + tax)
+  };
+}
+
+function priceFromPayload(payload, current = {}) {
+  const base = payload?.baseAmount === undefined
+    ? Number(current.base_amount_paise) || 0
+    : rupeesToPaise(payload.baseAmount, 'Plan amount');
+  const taxRate = payload?.taxPercent === undefined
+    ? Number(current.tax_rate_bps) || 0
+    : percentToBps(payload.taxPercent);
+  return { base, taxRate };
+}
+
 function cleanDate(value) {
   const date = String(value || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw planError(400, 'Choose the date the plan should take effect.');
@@ -93,6 +143,8 @@ function parseJson(value, fallback) {
   }
 }
 
+const PLAN_COLUMNS = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,created_at,updated_at`;
+
 function planView(row) {
   return {
     planId: row.plan_id,
@@ -100,6 +152,7 @@ function planView(row) {
     status: row.status,
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {})),
+    price: planPrice(row.base_amount_paise, row.tax_rate_bps),
     notes: row.notes || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -112,7 +165,7 @@ function missingTable(error) {
 
 export async function listPlans(env) {
   try {
-    const result = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
+    const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS}
       FROM plans ORDER BY status, name COLLATE NOCASE`).all();
     return { ok: true, items: (result.results || []).map(planView) };
   } catch (error) {
@@ -127,20 +180,19 @@ export async function createPlan(env, payload) {
   const features = normalizeFeatures(payload?.features);
   const limits = normalizeLimits(payload?.limits);
   const notes = String(payload?.notes || '').trim().slice(0, 2000);
+  const { base, taxRate } = priceFromPayload(payload);
   const now = new Date().toISOString();
   const planId = crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO plans
-      (plan_id,name,status,features_json,limits_json,notes,created_at,updated_at)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?7)`)
-    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, now).run();
-  const row = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
-    FROM plans WHERE plan_id=?1`).bind(planId).first();
+      (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,created_at,updated_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)`)
+    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, now).run();
+  const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
   return { ok: true, item: planView(row) };
 }
 
 export async function updatePlan(env, planId, payload) {
-  const current = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
-    FROM plans WHERE plan_id=?1`).bind(planId).first();
+  const current = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
   if (!current) throw planError(404, 'Plan not found.');
   const name = payload?.name === undefined ? current.name : cleanName(payload.name);
   const status = payload?.status === undefined ? current.status : cleanStatus(payload.status);
@@ -151,13 +203,13 @@ export async function updatePlan(env, planId, payload) {
     ? normalizeLimits(parseJson(current.limits_json, {}))
     : normalizeLimits(payload.limits);
   const notes = payload?.notes === undefined ? (current.notes || '') : String(payload.notes || '').trim().slice(0, 2000);
+  const { base, taxRate } = priceFromPayload(payload, current);
   const now = new Date().toISOString();
   await env.DB.prepare(`UPDATE plans
-    SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,updated_at=?7
+    SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,base_amount_paise=?7,tax_rate_bps=?8,updated_at=?9
     WHERE plan_id=?1`)
-    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, now).run();
-  const row = await env.DB.prepare(`SELECT plan_id,name,status,features_json,limits_json,notes,created_at,updated_at
-    FROM plans WHERE plan_id=?1`).bind(planId).first();
+    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, now).run();
+  const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
   return { ok: true, item: planView(row) };
 }
 
