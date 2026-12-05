@@ -18549,8 +18549,8 @@
       : "Does not expire";
     const button = document.createElement("button");
     button.type = "button";
-    button.className = current || requested ? "secondary-button" : "primary-button";
-    button.textContent = current ? "Current plan" : requested ? "Requested" : changing ? "Change" : "Subscribe";
+    button.className = current ? "secondary-button is-active-plan" : requested ? "secondary-button" : "primary-button";
+    button.textContent = current ? "Active Plan" : requested ? "Requested" : changing ? "Change" : "Subscribe";
     button.disabled = current || requested;
     if (!button.disabled) button.addEventListener("click", () => openPlanConfirm(plan));
     card.append(

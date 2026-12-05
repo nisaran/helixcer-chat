@@ -315,6 +315,15 @@ html.vv-keyboard-open .composer {
 .plan-card-list li.is-off { color: var(--muted); }
 .plan-card-list li.is-off::before { content: "✕"; color: #d92d20; }
 .plan-card .primary-button, .plan-card .secondary-button { width: 100%; margin-top: auto; }
+.plan-card .is-active-plan,
+.plan-card .is-active-plan:disabled {
+  border-color: #e4e7ec;
+  background: #e4e7ec;
+  color: #98a2b3;
+  cursor: not-allowed;
+  opacity: 1;
+}
+.plan-card .is-active-plan:hover { background: #e4e7ec; color: #98a2b3; }
 .plan-choice-list { display: grid; gap: 8px; }
 .plan-choice-option { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
 .plan-choice-option strong, .plan-choice-option span { display: block; }
