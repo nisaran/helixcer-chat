@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-widget-preview-side">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-widget-prefill">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-widget-preview-screen" defer></script>
+  <script src="./assets/app.js?v=20261205-widget-prefill" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1369,7 +1369,10 @@
                   <input class="text-field" id="websiteWidgetLabel" type="text" maxlength="40" value="Start chat" placeholder="Start chat">
                 </label>
               </div>
-              <p class="field-help">Title and button text appear in the chat popup for every screen size.</p>
+              <label class="field-label">Prefill message
+                <textarea class="text-field" id="websiteWidgetPrefill" rows="2" maxlength="500" placeholder="Hi, I would like to know more about your services."></textarea>
+              </label>
+              <p class="field-help">Title, button text, and the prefill message are the same on desktop and mobile. The prefill message is typed into the WhatsApp chat. Leave it blank to open a chat with no message.</p>
               <div class="website-widget-screens">
                 <fieldset class="website-widget-screen">
                   <legend>Desktop</legend>

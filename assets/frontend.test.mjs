@@ -340,9 +340,13 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(styles, /\.website-widget-note\s*\{[^}]*font-size:\s*16px/);
   assert.match(html, /id="websiteWidgetTitle"/);
   assert.match(html, /id="websiteWidgetLabel"/);
+  assert.match(html, /id="websiteWidgetPrefill"/);
+  assert.match(html, /same on desktop and mobile/);
   assert.match(widget, /max-width: 640px/);
   assert.match(widget, /data-\$\{prefix\}/);
   assert.match(widget, /https:\/\/wa\.me\/\$\{phone\}/);
+  assert.match(widget, /encodeURIComponent\(prefill\)/);
+  assert.match(widget, /data-prefill/);
   assert.match(widget, /"position"/);
   assert.match(widget, /attachShadow/);
   assert.match(widget, /data-force-screen/);
@@ -378,6 +382,10 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(styled, /data-mobile-icon="phone"/);
   assert.match(styled, /data-mobile-icon-size="small"/);
   assert.match(styled, /data-mobile-color="purple"/);
+  const prefilled = websiteWidgetSnippet({ phone: "916282010794", prefill: 'Hello "there" & team' });
+  assert.match(prefilled, /data-prefill="Hello &quot;there&quot; &amp; team"/);
+  assert.doesNotMatch(prefilled, /data-mobile-prefill/);
+  assert.doesNotMatch(websiteWidgetSnippet({ phone: "9199", prefill: "   " }), /data-prefill=/);
   assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-icon="whatsapp"/);
   assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-color="green"/);
   assert.match(websiteWidgetSnippet({ phone: "9199", icon: "nope", font: "comic", size: "huge", color: "pink" }), /data-icon-size="medium"/);
