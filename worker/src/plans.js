@@ -415,7 +415,7 @@ function normalizeAssignmentRows(rows) {
 
 async function assignmentsFor(env, workspaceId) {
   try {
-    const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
+    const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,a.created_by_email,
         a.period_key,a.validity_days AS assignment_validity_days,
         p.name,p.status,p.features_json,p.limits_json,p.validity_days
       FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
@@ -437,26 +437,57 @@ function assignmentCovers(row, today) {
   return !through || today <= through;
 }
 
+function governingAssignments(rows) {
+  const latest = new Map();
+  for (const row of rows || []) {
+    const key = `${row.workspace_id || ''}|${row.effective_from}`;
+    const existing = latest.get(key);
+    if (!existing || String(row.created_at || '') >= String(existing.created_at || '')) latest.set(key, row);
+  }
+  return [...latest.values()];
+}
+
 function splitAssignments(rows, today) {
-  const started = rows
+  const governing = governingAssignments(rows);
+  const started = governing
     .filter(row => row.effective_from <= today)
     .sort((a, b) => b.effective_from.localeCompare(a.effective_from));
   const current = started.find(row => assignmentCovers(row, today)) || null;
   const latestStarted = started[0] || null;
   const expired = latestStarted && !assignmentCovers(latestStarted, today) ? latestStarted : null;
-  const scheduled = rows
+  const scheduled = governing
     .filter(row => row.effective_from > today)
     .sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0] || null;
   return { current, scheduled, expired };
 }
 
+function historyViews(rows, today, current) {
+  const governingIds = new Set(governingAssignments(rows).map(row => row.assignment_id));
+  return [...(rows || [])]
+    .sort((a, b) => {
+      const byDate = b.effective_from.localeCompare(a.effective_from);
+      if (byDate) return byDate;
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    })
+    .map(row => {
+      let status = 'ended';
+      if (row.assignment_id === current?.assignment_id) status = 'in_effect';
+      else if (!governingIds.has(row.assignment_id)) status = 'replaced';
+      else if (row.effective_from > today) status = 'scheduled';
+      return { ...assignmentView(row), status };
+    });
+}
+
 function assignmentView(row) {
   if (!row) return null;
-  return {
-    planId: row.plan_id,
-    name: row.name,
-    status: row.status,
-    effectiveFrom: row.effective_from,
+    return {
+      assignmentId: row.assignment_id,
+      planId: row.plan_id,
+      name: row.name,
+      status: row.status,
+      effectiveFrom: row.effective_from,
+      createdAt: row.created_at || '',
+      createdBy: row.created_by_email || '',
     validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null,
     validThrough: planValidThrough(row.effective_from, row.validity_days),
     periodKey: row.period_key || '',
@@ -469,11 +500,13 @@ function assignmentView(row) {
 export async function workspacePlanState(env, workspaceId) {
   try {
     const rows = await assignmentsFor(env, workspaceId);
-    const { current, scheduled, expired } = splitAssignments(rows, businessToday());
+    const today = businessToday();
+    const { current, scheduled, expired } = splitAssignments(rows, today);
     return {
       current: assignmentView(current),
       scheduled: assignmentView(scheduled),
-      expired: assignmentView(expired)
+      expired: assignmentView(expired),
+      history: historyViews(rows, today, current)
     };
   } catch (error) {
     if (missingTable(error)) return { current: null, scheduled: null, expired: null };
@@ -500,13 +533,7 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
   try {
     await env.DB.prepare(`INSERT INTO workspace_plans
         (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
-      ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
-        plan_id=excluded.plan_id,
-        created_at=excluded.created_at,
-        created_by_email=excluded.created_by_email,
-        period_key=excluded.period_key,
-        validity_days=excluded.validity_days`)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
       .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, email, periodKey, validityDays).run();
   } catch (error) {
     if (!/no such column/i.test(String(error?.message || error))) throw error;
