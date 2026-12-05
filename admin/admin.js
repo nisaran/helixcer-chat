@@ -1145,7 +1145,11 @@ function renderClientPlan(data) {
     option.textContent = item.validityDays ? `${item.name} · ${item.validityDays} days` : item.name;
     select.append(option);
   });
-  $('clientPlanDate').value = scheduled?.effectiveFrom || indiaDate(1);
+  const date = $('clientPlanDate');
+  const today = indiaDate(0);
+  date.min = today;
+  const scheduledFrom = scheduled?.effectiveFrom && scheduled.effectiveFrom >= today ? scheduled.effectiveFrom : '';
+  date.value = scheduledFrom || indiaDate(1);
 }
 
 $('clientPlanForm')?.addEventListener('submit', async event => {
@@ -1155,6 +1159,10 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
   const button = form.querySelector('button');
   await withBusy(button, async () => {
     try {
+      if (form.effectiveFrom.value < indiaDate(0)) {
+        toast('Choose today or a later date. A plan cannot start in the past.', true);
+        return;
+      }
       const [planId, periodKey = ''] = String(form.planId.value || '').split('|');
       await api(`/api/platform/clients/${encodeURIComponent(state.detail.item.workspaceId)}/plan`, {
         method: 'POST',

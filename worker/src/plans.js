@@ -523,6 +523,9 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
   if (!plan) throw planError(404, 'Plan not found.');
   if (plan.status !== 'active') throw planError(409, 'Inactive plans cannot be applied. Choose an active plan.');
   const effectiveFrom = cleanDate(payload?.effectiveFrom);
+  if (effectiveFrom < businessToday()) {
+    throw planError(400, 'Choose today or a later date. A plan cannot start in the past.');
+  }
   const periodKey = String(payload?.periodKey || '').trim();
   const period = periodKey ? periodCatalog(periodKey) : null;
   if (periodKey && !period) throw planError(400, 'Choose a monthly, quarterly, half yearly, or yearly period.');

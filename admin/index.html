@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
   <link rel="stylesheet" href="./admin.css?v=20261205-plan-history">
-  <script src="./admin.js?v=20261205-plan-history" defer></script>
+  <script src="./admin.js?v=20261205-no-past-date" defer></script>
   <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261105-logo" type="image/png">
 </head>
 <body>
@@ -292,7 +292,7 @@
               <input class="input" name="effectiveFrom" id="clientPlanDate" type="date" required>
               <button class="button button-secondary" type="submit">Apply plan</button>
             </form>
-            <p class="copy">Access starts on this date. If the plan has a validity in days, those days are counted from this date and the client is blocked again after the last day. Existing records stay in place, and nobody is signed out.</p>
+            <p class="copy">Access starts on this date. The date can be today or later. If the plan has a validity in days, those days are counted from this date and the client is blocked again after the last day. Existing records stay in place, and nobody is signed out.</p>
           </section>
           <div class="danger-zone">
             <h3>Danger zone</h3>
