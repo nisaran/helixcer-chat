@@ -18462,7 +18462,7 @@
       history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
       $("loginEmail").value = email;
       setAuthPanel("login");
-      setAuthAlert("Your account is active. Sign in to choose a plan.", { success: true });
+      setAuthAlert("Your account is active. Sign in to explore Helixcer Chat.", { success: true });
     } catch (error) {
       setAuthAlert(error.message || "The confirmation could not be completed.");
     } finally {
