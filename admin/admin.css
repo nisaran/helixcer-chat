@@ -304,6 +304,8 @@ textarea.input { resize: vertical; }
 .plan-grid label, .plan-check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
 .plan-apply { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .plan-apply-form { margin: 10px 0; }
+.plan-history { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.plan-history li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }

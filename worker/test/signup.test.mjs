@@ -94,6 +94,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0040_public_signup.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0043_plan_history.sql', import.meta.url), 'utf8'));
   const sent = [];
   return {
     sent,

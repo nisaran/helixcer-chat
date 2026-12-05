@@ -27,6 +27,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0041_plan_order.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0043_plan_history.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -248,6 +249,35 @@ test('billing periods store the discounted amount for the whole term', async () 
   assert.equal(active.periodKey, 'quarterly');
   assert.equal(active.validityDays, 90);
   assert.equal(active.validThrough, addCalendarDays(today, 89));
+});
+
+test('applying another plan keeps the earlier plan in the client history', async () => {
+  const env = await database();
+  const today = businessToday();
+  const trial = await createPlan(env, { name: 'Free trial', validityDays: 14, baseAmount: '0', taxPercent: '0' });
+  const basic = await createPlan(env, { name: 'Basic', baseAmount: '199', taxPercent: '18' });
+  const first = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: addCalendarDays(today, -20)
+  });
+  assert.equal(first.history.length, 1);
+  assert.equal(first.history[0].status, 'ended');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const second = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    effectiveFrom: today
+  });
+  assert.equal(second.current.name, 'Basic');
+  assert.deepEqual(second.history.map(item => `${item.name}:${item.status}`), ['Basic:in_effect', 'Free trial:ended']);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const replaced = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: today
+  });
+  assert.equal(replaced.current.name, 'Free trial');
+  assert.equal(replaced.history.length, 3);
+  assert.equal(replaced.history.find(item => item.name === 'Basic').status, 'replaced');
+  assert.equal((await effectivePlan(env, 'client-1')).name, 'Free trial');
 });
 
 test('plan migration creates the catalog tables', async () => {

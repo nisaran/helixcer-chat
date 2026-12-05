@@ -1104,6 +1104,23 @@ function renderClientPlan(data) {
     lines.push(`${scheduled.name} starts ${displayDate(scheduled.effectiveFrom)}${until}.`);
   }
   $('clientPlanCurrent').textContent = lines.join(' ');
+  const history = $('clientPlanHistory');
+  history.replaceChildren();
+  const items = plan.history || [];
+  history.hidden = items.length === 0;
+  const statusLabel = { in_effect: 'In effect', scheduled: 'Scheduled', ended: 'Ended', replaced: 'Replaced' };
+  items.forEach(item => {
+    const row = document.createElement('li');
+    const text = document.createElement('span');
+    const period = item.periodLabel ? ` · ${item.periodLabel}` : '';
+    const through = item.validThrough ? ` to ${displayDate(item.validThrough)}` : '';
+    text.textContent = `${item.name}${period} · ${displayDate(item.effectiveFrom)}${through}`;
+    const chip = document.createElement('span');
+    chip.className = item.status === 'in_effect' ? 'chip' : 'chip is-muted';
+    chip.textContent = statusLabel[item.status] || 'Ended';
+    row.append(text, chip);
+    history.append(row);
+  });
   const select = $('clientPlanSelect');
   const active = (state.plans || []).filter(item => item.status === 'active');
   select.replaceChildren();
@@ -1143,7 +1160,7 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
         method: 'POST',
         body: { planId, periodKey, effectiveFrom: form.effectiveFrom.value }
       });
-      toast('Plan scheduled. Current access stays until that date.');
+      toast('Plan saved. Earlier plans stay in this client’s history.');
       await Promise.all([reloadDetail(), loadClients()]);
     } catch (error) {
       handleError(error);
