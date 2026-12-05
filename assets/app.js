@@ -3633,7 +3633,7 @@
     if (planBlock) planBlock.hidden = !state.currentUser?.planBlocked;
     const planEnds = $("planEnds");
     if (planEnds) {
-      const through = state.currentUser?.plan?.validThrough || "";
+      const through = formatCalendarDate(state.currentUser?.plan?.validThrough || "");
       planEnds.hidden = !through || state.currentUser?.planBlocked;
       planEnds.textContent = through ? `This plan is valid through ${through}.` : "";
     }
@@ -18635,7 +18635,7 @@
     pending.hidden = true;
     pending.textContent = "";
     if (subscription.status === "active") {
-      const until = subscription.validThrough ? ` through ${subscription.validThrough}` : "";
+      const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
       title.textContent = `${subscription.planName || "Plan"} is active${until}.`;
       meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
     } else if (subscription.status === "pending_support") {
@@ -18754,7 +18754,7 @@
       const data = await state.api.signupBilling();
       const subscription = data.subscription || {};
       if (subscription.status === "active") {
-        const until = subscription.validThrough ? ` through ${subscription.validThrough}` : "";
+        const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
         summary.textContent = `${subscription.planName || "Plan"} is active${until}.`;
       } else if (subscription.status === "pending_support") {
         summary.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
@@ -21062,10 +21062,18 @@
   }
 
   function formatCalendarDate(value) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(undefined, {
-      day: "numeric", month: "short", year: "numeric",
-    }).format(date);
+    const text = String(value || "").trim();
+    if (!text) return "";
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (dateOnly) {
+      const month = monthNames[Number(dateOnly[2]) - 1];
+      return month ? `${dateOnly[3]}-${month}-${dateOnly[1]}` : "";
+    }
+    const date = new Date(text);
+    if (Number.isNaN(date.getTime())) return "";
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${day}-${monthNames[date.getMonth()]}-${date.getFullYear()}`;
   }
 
   function closeMessageStatusMenu(restoreFocus = false) {
