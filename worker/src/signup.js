@@ -1,5 +1,5 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
-import { assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
+import { PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
 import { ensureWorkspaceRoles } from './roles.js';
 import { sendTransactionalEmail } from './mail.js';
 
@@ -84,11 +84,23 @@ async function uniqueSlug(env, value) {
 }
 
 function publicPlan(item) {
+  const features = item.features || {};
+  const limits = item.limits || {};
   return {
     planId: item.planId,
     name: item.name,
     validityDays: item.validityDays,
-    price: item.price
+    price: item.price,
+    features: PLAN_FEATURES.map(feature => ({
+      key: feature.key,
+      label: feature.label,
+      enabled: features[feature.key] !== false
+    })),
+    limits: PLAN_LIMITS.map(limit => ({
+      key: limit.key,
+      label: limit.label,
+      value: limits[limit.key] == null ? null : limits[limit.key]
+    }))
   };
 }
 

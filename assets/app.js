@@ -14797,7 +14797,7 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
 
-  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support"];
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "plans"];
   const INTEGRATION_DETAILS = {
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
@@ -15111,12 +15111,13 @@
       "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
       integrations: "Integration",
       developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
-      settings: "Settings", support: "Support",
+      settings: "Settings", support: "Support", plans: "Plans",
     };
     const pageLabel = labels[route] || INTEGRATION_DETAILS[integrationSlug]?.label || "Helixcer Chat";
     $("pageTitle").textContent = pageLabel;
     updateBrowserTitle(pageLabel);
     if (route === "settings") renderNotificationSetting();
+    if (route === "plans") renderPlansPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
@@ -18472,72 +18473,114 @@
 
   async function maybeOpenPlanChoice() {
     if (!state.currentUser?.needsPlan || state.api?.isDemo) return;
-    await openPlanChoiceDialog();
+    if (state.route === "plans") {
+      await renderPlansPage();
+      return;
+    }
+    setRoute("plans");
+    replaceAppHash("#plans");
   }
 
-  async function openPlanChoiceDialog() {
-    const dialog = $("planChoiceDialog");
-    const list = $("planChoiceList");
-    const error = $("planChoiceError");
-    if (!dialog || !list || !state.api) return;
+  function planDetailList(items, kind) {
+    const list = document.createElement("ul");
+    list.className = "plan-card-list";
+    items.forEach(item => {
+      const row = document.createElement("li");
+      if (kind === "feature") {
+        row.textContent = item.label;
+        if (!item.enabled) row.classList.add("is-off");
+      } else {
+        row.textContent = item.value == null ? `${item.label}: no limit` : `${item.label}: ${item.value}`;
+      }
+      list.append(row);
+    });
+    return list;
+  }
+
+  function planCard(plan) {
+    const total = plan.price?.totalAmount || "0.00";
+    const card = document.createElement("article");
+    card.className = "plan-card";
+    const name = document.createElement("h3");
+    name.textContent = plan.name;
+    const price = document.createElement("p");
+    price.className = "plan-card-price";
+    price.append(document.createTextNode(`₹${total}`));
+    const period = document.createElement("span");
+    period.textContent = plan.validityDays ? ` / ${plan.validityDays} days` : " total";
+    price.append(period);
+    const meta = document.createElement("p");
+    meta.className = "plan-card-meta";
+    meta.textContent = total === "0.00"
+      ? "Starts immediately"
+      : `Base ₹${plan.price?.baseAmount || "0.00"} · Tax ${plan.price?.taxPercent || "0.00"}% · ₹${plan.price?.taxAmount || "0.00"}`;
+    const validity = document.createElement("p");
+    validity.className = "plan-card-meta";
+    validity.textContent = plan.validityDays
+      ? `${plan.validityDays} days from the day you start`
+      : "Does not expire";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "primary-button";
+    button.textContent = "Subscribe";
+    button.addEventListener("click", () => openPlanConfirm(plan));
+    card.append(
+      name,
+      price,
+      meta,
+      validity,
+      planDetailList(plan.features || [], "feature"),
+      planDetailList(plan.limits || [], "limit"),
+      button,
+    );
+    return card;
+  }
+
+  async function renderPlansPage() {
+    const grid = $("plansPageGrid");
+    const error = $("plansPageError");
+    if (!grid || !state.api) return;
     error.hidden = true;
-    list.replaceChildren();
+    grid.replaceChildren();
     try {
       const data = await state.api.listPublicPlans();
       const plans = Array.isArray(data.items) ? data.items : [];
       if (!plans.length) {
         error.hidden = false;
         error.textContent = "No plans are available yet.";
+        return;
       }
-      plans.forEach((plan, index) => {
-        const label = document.createElement("label");
-        label.className = "plan-choice-option";
-        const input = document.createElement("input");
-        input.type = "radio";
-        input.name = "planId";
-        input.value = plan.planId;
-        input.required = true;
-        if (index === 0) input.checked = true;
-        const copy = document.createElement("span");
-        const title = document.createElement("strong");
-        const total = plan.price?.totalAmount || "0.00";
-        title.textContent = `${plan.name} · ₹${total}`;
-        const detail = document.createElement("span");
-        detail.textContent = plan.validityDays
-          ? `${plan.validityDays} days from the day you start`
-          : "Does not expire";
-        copy.append(title, detail);
-        label.append(input, copy);
-        list.append(label);
-      });
+      plans.forEach(plan => grid.append(planCard(plan)));
     } catch (loadError) {
       error.hidden = false;
       error.textContent = loadError.message || "Plans could not be loaded.";
     }
-    if (!dialog.open) dialog.showModal();
   }
 
-  async function submitPlanChoice(form) {
-    if (!form.reportValidity() || !state.api) return;
-    const planId = String(new FormData(form).get("planId") || "");
-    const button = $("planChoiceButton");
-    const error = $("planChoiceError");
-    button.disabled = true;
-    error.hidden = true;
+  async function openPlanConfirm(plan) {
+    const total = plan.price?.totalAmount || "0.00";
+    const confirmed = await requestConfirmation({
+      eyebrow: "Confirm subscription",
+      title: `Subscribe to ${plan.name}?`,
+      message: total === "0.00"
+        ? `${plan.name} is ₹0.00 and starts today${plan.validityDays ? ` for ${plan.validityDays} days` : ""}.`
+        : `${plan.name} is ₹${total}. Confirming opens the support page so this plan can be activated.`,
+      confirmLabel: "Subscribe",
+      danger: false,
+    });
+    if (!confirmed || !state.api) return;
     try {
-      const result = await state.api.choosePlan(planId);
+      const result = await state.api.choosePlan(plan.planId);
       if (result.redirect) {
         location.assign(result.redirect);
         return;
       }
-      state.currentUser.needsPlan = false;
-      $("planChoiceDialog").close();
+      if (state.currentUser) state.currentUser.needsPlan = false;
+      setRoute("inbox");
+      replaceAppHash("#inbox");
       await loadAll({ preserveSelection: false });
     } catch (choiceError) {
-      error.hidden = false;
-      error.textContent = choiceError.message || "The plan could not be started.";
-    } finally {
-      button.disabled = false;
+      showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
     }
   }
 
@@ -21914,10 +21957,6 @@
     $("verifyEmailForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       submitVerifyEmail(event.currentTarget);
-    });
-    $("planChoiceForm")?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      submitPlanChoice(event.currentTarget);
     });
     ["profilePhoneCountryCode", "profilePhoneNumber"].forEach((id) => {
       $(id).addEventListener("input", (event) => {
