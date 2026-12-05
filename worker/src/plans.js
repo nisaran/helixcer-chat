@@ -366,7 +366,8 @@ function allowedWithoutPlan(pathname) {
     || pathname.startsWith('/api/support')
     || pathname.startsWith('/api/push')
     || pathname === '/api/realtime'
-    || pathname === '/api/workspace';
+    || pathname === '/api/workspace'
+    || pathname.startsWith('/api/signup');
 }
 
 function featureForPath(pathname) {

@@ -2205,6 +2205,26 @@
         : this.request("/api/channels/oauth/google-reviews/confirm", { method: "POST", body: JSON.stringify(payload) });
     }
 
+    signup(payload) {
+      return this.request("/auth/signup", { method: "POST", body: JSON.stringify(payload) });
+    }
+
+    verifyEmail(payload) {
+      return this.request("/auth/verify-email", { method: "POST", body: JSON.stringify(payload) });
+    }
+
+    listPublicPlans() {
+      return this.request("/auth/plans");
+    }
+
+    choosePlan(planId) {
+      return this.request("/api/signup/plan", { method: "POST", body: JSON.stringify({ planId }) });
+    }
+
+    signupBilling() {
+      return this.request("/api/signup/billing");
+    }
+
     loginWithPassword(payload) {
       return this.isDemo
         ? Promise.reject(Object.assign(new Error("Password sign-in is unavailable in demo mode."), { status: 400 }))
@@ -3045,6 +3065,8 @@
       planBlocked: source.plan?.blocked === true,
       planEndedOn: source.plan?.endedOn || "",
       planEndedName: source.plan?.blocked ? (source.plan?.name || "") : "",
+      needsPlan: source.signup?.needsPlan === true,
+      pendingSupport: source.signup?.pendingSupport === true,
     };
   }
 
@@ -3499,13 +3521,26 @@
     const forgot = panel === "forgot";
     const reset = panel === "reset";
     const invite = panel === "invite";
+    const signup = panel === "signup";
+    const verify = panel === "verify";
     $("passwordLoginForm").hidden = !login;
     $("forgotPasswordForm").hidden = !forgot;
     $("resetPasswordForm").hidden = !reset;
     $("invitePasswordForm").hidden = !invite;
-    $("authDivider").hidden = reset;
-    $("googleSignInLink").hidden = reset;
-    $("signedOutTitle").textContent = invite ? "Set password" : reset ? "Set password" : forgot ? "Forgot password" : "Welcome back";
+    $("signupForm").hidden = !signup;
+    $("verifyEmailForm").hidden = !verify;
+    const hideSocial = reset || signup || verify;
+    $("authDivider").hidden = hideSocial;
+    $("googleSignInLink").hidden = hideSocial;
+    $("signedOutTitle").textContent = signup
+      ? "Create an account"
+      : verify
+        ? "Confirm your email"
+        : invite || reset
+          ? "Set password"
+          : forgot
+            ? "Forgot password"
+            : "Welcome back";
   }
 
   function passwordsMatch(password, confirm, confirmField) {
@@ -3621,6 +3656,7 @@
     const callbackError = String(authParams.get("auth_error") || authParams.get("authError") || "").trim();
     const resetToken = String(authParams.get("reset") || "").trim();
     const inviteToken = String(authParams.get("invite") || "").trim();
+    const verifyToken = String(authParams.get("verify") || "").trim();
     const signedOutNotice = String(authParams.get("signed_out") || authParams.get("signedOut") || "").trim();
     if (callbackError || resetToken || inviteToken || signedOutNotice) {
       authParams.delete("auth_error");
@@ -3666,7 +3702,7 @@
           ? (signedOutNotice ? "You have signed out of the workspace." : "")
           : "We could not reach the secure session service. Please try again.";
       showSignedOut(callbackError || message);
-      await prepareSignedOutAuth({ resetToken, inviteToken });
+      await prepareSignedOutAuth({ resetToken, inviteToken, verifyToken });
       return;
     }
     try {
@@ -3681,15 +3717,18 @@
       await consumeGoogleReviewsOAuthReturn();
       await consumeInstagramOAuthReturn();
       await consumeMessengerOAuthReturn();
+      await maybeOpenPlanChoice();
     } catch (error) {
       console.error("Workspace initialization failed", error);
       showToast("Unable to load the workspace", error?.message || "Please refresh and try again.", true);
+      await maybeOpenPlanChoice();
     }
   }
 
-  async function prepareSignedOutAuth({ resetToken = "", inviteToken = "" } = {}) {
+  async function prepareSignedOutAuth({ resetToken = "", inviteToken = "", verifyToken = "" } = {}) {
     state.pendingResetToken = resetToken || "";
     state.pendingInviteToken = inviteToken || "";
+    state.pendingVerifyToken = verifyToken || "";
     $("googleSignInLink").href = state.api?.loginUrl() || "#";
     if (resetToken) {
       setAuthPanel("reset");
@@ -3711,6 +3750,13 @@
         return;
       }
       $("invitePassword").focus();
+      return;
+    }
+    if (verifyToken) {
+      setAuthPanel("verify");
+      $("verifyOtp").required = false;
+      $("verifyEmail").required = false;
+      $("verifyEmail").focus();
       return;
     }
     setAuthPanel("login");
@@ -3747,6 +3793,7 @@
     await consumeGoogleReviewsOAuthReturn();
     await consumeInstagramOAuthReturn();
     await consumeMessengerOAuthReturn();
+    await maybeOpenPlanChoice();
   }
 
   async function submitPasswordLogin(form) {
@@ -18363,6 +18410,184 @@
     $("passwordSaveButton").disabled = false;
   }
 
+  async function submitSignup(form) {
+    if (!form.reportValidity() || !state.api) return;
+    const data = new FormData(form);
+    const button = $("signupButton");
+    button.disabled = true;
+    setAuthAlert("");
+    try {
+      const email = String(data.get("email") || "").trim();
+      await state.api.signup({
+        name: String(data.get("name") || "").trim(),
+        email,
+        companyName: String(data.get("companyName") || "").trim(),
+        password: String(data.get("password") || ""),
+      });
+      state.pendingVerifyToken = "";
+      $("verifyEmail").value = email;
+      $("verifyOtp").required = true;
+      $("verifyEmail").required = true;
+      setAuthPanel("verify");
+      setAuthAlert("Check your email for a confirmation link and a 6-digit code.", { success: true });
+      $("verifyOtp").focus();
+    } catch (error) {
+      setAuthAlert(error.message || "The account could not be created.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function submitVerifyEmail(form) {
+    if (!state.api) return;
+    const data = new FormData(form);
+    const otp = String(data.get("otp") || "").replace(/\s+/g, "");
+    const email = String(data.get("email") || "").trim();
+    const token = state.pendingVerifyToken || "";
+    $("verifyOtp").required = !token;
+    $("verifyEmail").required = !token || Boolean(otp);
+    if (!form.reportValidity()) return;
+    const button = $("verifyEmailButton");
+    button.disabled = true;
+    setAuthAlert("");
+    try {
+      const payload = otp ? { email, otp } : { token };
+      await state.api.verifyEmail(payload);
+      state.pendingVerifyToken = "";
+      const clean = new URLSearchParams(location.search);
+      clean.delete("verify");
+      const query = clean.toString();
+      history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+      $("loginEmail").value = email;
+      setAuthPanel("login");
+      setAuthAlert("Your account is active. Sign in to choose a plan.", { success: true });
+    } catch (error) {
+      setAuthAlert(error.message || "The confirmation could not be completed.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function maybeOpenPlanChoice() {
+    if (!state.currentUser?.needsPlan || state.api?.isDemo) return;
+    await openPlanChoiceDialog();
+  }
+
+  async function openPlanChoiceDialog() {
+    const dialog = $("planChoiceDialog");
+    const list = $("planChoiceList");
+    const error = $("planChoiceError");
+    if (!dialog || !list || !state.api) return;
+    error.hidden = true;
+    list.replaceChildren();
+    try {
+      const data = await state.api.listPublicPlans();
+      const plans = Array.isArray(data.items) ? data.items : [];
+      if (!plans.length) {
+        error.hidden = false;
+        error.textContent = "No plans are available yet.";
+      }
+      plans.forEach((plan, index) => {
+        const label = document.createElement("label");
+        label.className = "plan-choice-option";
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = "planId";
+        input.value = plan.planId;
+        input.required = true;
+        if (index === 0) input.checked = true;
+        const copy = document.createElement("span");
+        const title = document.createElement("strong");
+        const total = plan.price?.totalAmount || "0.00";
+        title.textContent = `${plan.name} · ₹${total}`;
+        const detail = document.createElement("span");
+        detail.textContent = plan.validityDays
+          ? `${plan.validityDays} days from the day you start`
+          : "Does not expire";
+        copy.append(title, detail);
+        label.append(input, copy);
+        list.append(label);
+      });
+    } catch (loadError) {
+      error.hidden = false;
+      error.textContent = loadError.message || "Plans could not be loaded.";
+    }
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function submitPlanChoice(form) {
+    if (!form.reportValidity() || !state.api) return;
+    const planId = String(new FormData(form).get("planId") || "");
+    const button = $("planChoiceButton");
+    const error = $("planChoiceError");
+    button.disabled = true;
+    error.hidden = true;
+    try {
+      const result = await state.api.choosePlan(planId);
+      if (result.redirect) {
+        location.assign(result.redirect);
+        return;
+      }
+      state.currentUser.needsPlan = false;
+      $("planChoiceDialog").close();
+      await loadAll({ preserveSelection: false });
+    } catch (choiceError) {
+      error.hidden = false;
+      error.textContent = choiceError.message || "The plan could not be started.";
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function billingRow(label, value) {
+    const row = document.createElement("div");
+    const name = document.createElement("dt");
+    name.textContent = label;
+    const amount = document.createElement("dd");
+    amount.textContent = value;
+    row.append(name, amount);
+    return row;
+  }
+
+  async function openSubscriptionDialog({ billing = false } = {}) {
+    if (!state.api || state.api.isDemo) return;
+    toggleUserMenu(false);
+    const summary = $("subscriptionSummary");
+    const lines = $("billingLines");
+    summary.textContent = "Loading…";
+    lines.replaceChildren();
+    $("subscriptionDialog").showModal();
+    try {
+      const data = await state.api.signupBilling();
+      const subscription = data.subscription || {};
+      if (subscription.status === "active") {
+        const until = subscription.validThrough ? ` through ${subscription.validThrough}` : "";
+        summary.textContent = `${subscription.planName || "Plan"} is active${until}.`;
+      } else if (subscription.status === "pending_support") {
+        summary.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
+      } else if (state.currentUser?.needsPlan) {
+        summary.textContent = "Choose a plan to start.";
+      } else {
+        summary.textContent = "No active subscription";
+      }
+      const price = data.billing || {};
+      lines.append(
+        billingRow("Plan amount", `₹${price.baseAmount || "0.00"}`),
+        billingRow("Tax", `${price.taxPercent || "0.00"}% · ₹${price.taxAmount || "0.00"}`),
+        billingRow("Total", `₹${price.totalAmount || "0.00"}`),
+      );
+      if (data.supportUrl) {
+        const link = document.createElement("a");
+        link.href = data.supportUrl;
+        link.textContent = "Open support";
+        lines.append(link);
+      }
+      if (billing) $("billingSection")?.scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      summary.textContent = error.message || "Subscription details could not be loaded.";
+    }
+  }
+
   function openProfileDialog() {
     const user = state.currentUser;
     if (!user) return;
@@ -21271,6 +21496,14 @@
             openPlatformNotification(actionButton.dataset.notificationId, actionButton.dataset.linkUrl).catch(() => {});
           },
           "open-profile": openProfileDialog,
+          "open-subscription": () => { openSubscriptionDialog().catch(() => {}); },
+          "open-billing": () => { openSubscriptionDialog({ billing: true }).catch(() => {}); },
+          "close-subscription": () => $("subscriptionDialog")?.close(),
+          "show-signup": () => {
+            setAuthPanel("signup");
+            setAuthAlert("");
+            $("signupName").focus();
+          },
           "close-profile": () => $("profileDialog").close(),
           "show-forgot-password": () => {
             setAuthPanel("forgot");
@@ -21669,6 +21902,18 @@
     $("invitePasswordForm").addEventListener("submit", (event) => {
       event.preventDefault();
       submitInvitePassword(event.currentTarget);
+    });
+    $("signupForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitSignup(event.currentTarget);
+    });
+    $("verifyEmailForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitVerifyEmail(event.currentTarget);
+    });
+    $("planChoiceForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitPlanChoice(event.currentTarget);
     });
     ["profilePhoneCountryCode", "profilePhoneNumber"].forEach((id) => {
       $(id).addEventListener("input", (event) => {

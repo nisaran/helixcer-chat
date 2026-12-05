@@ -185,6 +185,14 @@ import {
   updatePlan
 } from './plans.js';
 import {
+  chooseSignupPlan,
+  listPublicPlans,
+  signupBilling,
+  startSignup,
+  verifySignup,
+  workspaceSignupState
+} from './signup.js';
+import {
   createPlatformNotification,
   deletePlatformNotification,
   listMyNotifications,
@@ -557,6 +565,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       const limited = await enforceOAuthRateLimit(request, env);
       if (limited) return withCors(limited, cors);
       const result = await loginWithPassword(env, await readJson(request));
+      if (result?.me?.workspace?.workspaceId) {
+        result.me.signup = await workspaceSignupState(env, result.me.workspace.workspaceId);
+      }
       return withCors(passwordSessionResponse(result), cors);
     }
     if (request.method === 'POST' && url.pathname === '/auth/forgot-password') {
@@ -571,6 +582,24 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       if (limited) return withCors(limited, cors);
       const result = await resetPasswordWithToken(env, await readJson(request));
       return withCors(passwordSessionResponse(result), cors);
+    }
+    if (request.method === 'POST' && url.pathname === '/auth/signup') {
+      if (!cors['Access-Control-Allow-Origin']) return json({ ok: false, error: 'Origin not allowed.' }, 403);
+      const limited = await enforceOAuthRateLimit(request, env);
+      if (limited) return withCors(limited, cors);
+      return withCors(json(await startSignup(env, await readJson(request)), 201), cors);
+    }
+    if (request.method === 'POST' && url.pathname === '/auth/verify-email') {
+      if (!cors['Access-Control-Allow-Origin']) return json({ ok: false, error: 'Origin not allowed.' }, 403);
+      const limited = await enforceOAuthRateLimit(request, env);
+      if (limited) return withCors(limited, cors);
+      return withCors(json(await verifySignup(env, await readJson(request))), cors);
+    }
+    if (request.method === 'GET' && url.pathname === '/auth/plans') {
+      if (request.headers.get('Origin') && !cors['Access-Control-Allow-Origin']) {
+        return json({ ok: false, error: 'Origin not allowed.' }, 403);
+      }
+      return withCors(json(await listPublicPlans(env)), cors);
     }
     if (request.method === 'POST' && url.pathname === '/auth/accept-invite') {
       if (!cors['Access-Control-Allow-Origin']) return json({ ok: false, error: 'Origin not allowed.' }, 403);
@@ -739,7 +768,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(await markMyNotificationRead(env, principal, decodeURIComponent(myNotificationMatch[1]))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'GET') {
-      return withCors(json({ ...principalView(principal), plan: await clientPlanView(env, workspaceId) }), cors);
+      return withCors(json({
+        ...principalView(principal),
+        plan: await clientPlanView(env, workspaceId),
+        signup: await workspaceSignupState(env, workspaceId)
+      }), cors);
+    }
+    if (url.pathname === '/api/signup/billing' && request.method === 'GET') {
+      return withCors(json(await signupBilling(env, workspaceId)), cors);
+    }
+    if (url.pathname === '/api/signup/plan' && request.method === 'POST') {
+      return withCors(json(await chooseSignupPlan(env, principal, await readJson(request))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
       const updated = await updateUserProfile(env, principal, await readJson(request));
@@ -813,6 +852,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         ? channelsRaw.filter(channel => allowedChannels.includes(channel.channelId))
         : channelsRaw;
       const plan = await clientPlanView(env, workspaceId);
+      const signup = await workspaceSignupState(env, workspaceId);
       const blocked = plan?.blocked === true;
       return withCors(json({
         appName: env.APP_NAME || 'Helixcer Chat',
@@ -826,7 +866,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         contactNextCursor: blocked ? '' : contactPage.nextCursor,
         tags: blocked ? [] : tags,
         workspace,
-        me: { ...principalView(principal), plan },
+        me: { ...principalView(principal), plan, signup },
         whatsappEmbeddedSignup: metaEmbeddedSignupPublicConfig(env),
         instagramLogin: instagramLoginPublicConfig(env),
         messengerLogin: messengerLoginPublicConfig(env),
