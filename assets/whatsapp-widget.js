@@ -81,7 +81,7 @@
           text-align: center;
         }
         .panel[hidden] { display: none; }
-        h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+        h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: .01em; }
         p { margin: 12px 0 0; color: #3d4946; font-size: 16px; line-height: 1.45; white-space: pre-line; }
         :host(.size-small) h2 { font-size: 20px; }
         :host(.size-small) p, :host(.size-small) a { font-size: 14px; }
@@ -99,9 +99,8 @@
           color: #fff;
           font-size: 16px;
           font-weight: 800;
-          letter-spacing: .04em;
+          letter-spacing: .01em;
           text-decoration: none;
-          text-transform: uppercase;
         }
         a svg, a img { width: 22px; height: 22px; flex: 0 0 22px; fill: currentColor; object-fit: contain; }
         a:hover { background: var(--hxw-hover, #1aaf52); }

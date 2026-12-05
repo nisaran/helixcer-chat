@@ -14711,7 +14711,7 @@
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
   };
-  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261205-widget-label";
+  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261205-widget-label-case";
   const WEBSITE_WIDGET_ICONS = new Set(["whatsapp", "chat", "message", "headset", "phone"]);
   const WEBSITE_WIDGET_FONTS = new Set(["arial", "georgia", "verdana", "trebuchet", "courier"]);
   const WEBSITE_WIDGET_SIZES = new Set(["small", "medium", "large"]);
