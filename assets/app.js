@@ -14797,7 +14797,7 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
 
-  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "plans"];
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription"];
   const INTEGRATION_DETAILS = {
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
@@ -14994,6 +14994,7 @@
     }
     const separator = raw.indexOf("/");
     const requestedRoute = separator >= 0 ? raw.slice(0, separator) : raw;
+    if (requestedRoute === "plans") return { route: "subscription", conversationId: "" };
     const route = APP_ROUTES.includes(requestedRoute) ? requestedRoute : "inbox";
     if (route !== "inbox" || separator < 0) return { route, conversationId: "" };
     let conversationId = "";
@@ -15111,13 +15112,13 @@
       "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
       integrations: "Integration",
       developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
-      settings: "Settings", support: "Support", plans: "Plans",
+      settings: "Settings", support: "Support", subscription: "Subscription",
     };
     const pageLabel = labels[route] || INTEGRATION_DETAILS[integrationSlug]?.label || "Helixcer Chat";
     $("pageTitle").textContent = pageLabel;
     updateBrowserTitle(pageLabel);
     if (route === "settings") renderNotificationSetting();
-    if (route === "plans") renderPlansPage().catch(() => {});
+    if (route === "subscription") renderSubscriptionPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary().catch(() => {});
@@ -18473,12 +18474,12 @@
 
   async function maybeOpenPlanChoice() {
     if (!state.currentUser?.needsPlan || state.api?.isDemo) return;
-    if (state.route === "plans") {
-      await renderPlansPage();
+    if (state.route === "subscription") {
+      await renderSubscriptionPage();
       return;
     }
-    setRoute("plans");
-    replaceAppHash("#plans");
+    setRoute("subscription");
+    replaceAppHash("#subscription");
   }
 
   function planDetailList(items, kind) {
@@ -18506,10 +18507,20 @@
     return Number(plan.price?.taxPercent || 0) > 0;
   }
 
+  function planPriceText(price) {
+    const base = planAmountLabel(price?.baseAmount);
+    return Number(price?.taxPercent || 0) > 0 ? `₹${base} + Tax` : `₹${base}`;
+  }
+
   function planCard(plan) {
+    const subscription = state.subscription || {};
+    const current = subscription.status === "active" && subscription.planId === plan.planId;
+    const requested = subscription.pendingPlanId === plan.planId;
+    const changing = Boolean(subscription.planId || subscription.pendingPlanId || subscription.status === "active");
     const base = planAmountLabel(plan.price?.baseAmount);
     const card = document.createElement("article");
     card.className = "plan-card";
+    if (current || requested) card.classList.add("is-current");
     const name = document.createElement("h3");
     name.textContent = plan.name;
     const price = document.createElement("p");
@@ -18531,9 +18542,10 @@
       : "Does not expire";
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "primary-button";
-    button.textContent = "Subscribe";
-    button.addEventListener("click", () => openPlanConfirm(plan));
+    button.className = current || requested ? "secondary-button" : "primary-button";
+    button.textContent = current ? "Current plan" : requested ? "Requested" : changing ? "Change" : "Subscribe";
+    button.disabled = current || requested;
+    if (!button.disabled) button.addEventListener("click", () => openPlanConfirm(plan));
     card.append(
       name,
       price,
@@ -18546,14 +18558,57 @@
     return card;
   }
 
-  async function renderPlansPage() {
+  function renderCurrentSubscription(data) {
+    const title = $("currentSubscriptionTitle");
+    const meta = $("currentSubscriptionMeta");
+    const pending = $("currentSubscriptionPending");
+    if (!title || !meta || !pending) return;
+    const subscription = data?.subscription || {};
+    state.subscription = subscription;
+    const price = planPriceText(data?.billing);
+    pending.hidden = true;
+    pending.textContent = "";
+    if (subscription.status === "active") {
+      const until = subscription.validThrough ? ` through ${subscription.validThrough}` : "";
+      title.textContent = `${subscription.planName || "Plan"} is active${until}.`;
+      meta.textContent = price;
+    } else if (subscription.status === "pending_support") {
+      title.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
+      meta.textContent = price;
+    } else if (state.currentUser?.needsPlan) {
+      title.textContent = "No active subscription";
+      meta.textContent = "Choose a plan below to start.";
+    } else {
+      title.textContent = "No active subscription";
+      meta.textContent = "Choose a plan below.";
+    }
+    if (subscription.status === "active" && subscription.pendingPlanName) {
+      pending.hidden = false;
+      pending.textContent = `${subscription.pendingPlanName} is waiting for support to activate it.`;
+    }
+  }
+
+  async function renderSubscriptionPage() {
     const grid = $("plansPageGrid");
     const error = $("plansPageError");
     if (!grid || !state.api) return;
     error.hidden = true;
     grid.replaceChildren();
+    const title = $("currentSubscriptionTitle");
+    if (title) title.textContent = "Loading…";
     try {
-      const data = await state.api.listPublicPlans();
+      const [billing, data] = await Promise.all([
+        state.api.signupBilling().catch(loadError => ({ error: loadError })),
+        state.api.listPublicPlans(),
+      ]);
+      if (billing?.error) {
+        state.subscription = {};
+        if (title) title.textContent = "Subscription";
+        const meta = $("currentSubscriptionMeta");
+        if (meta) meta.textContent = billing.error.message || "Subscription details could not be loaded.";
+      } else {
+        renderCurrentSubscription(billing);
+      }
       const plans = Array.isArray(data.items) ? data.items : [];
       if (!plans.length) {
         error.hidden = false;
@@ -18562,21 +18617,25 @@
       }
       plans.forEach(plan => grid.append(planCard(plan)));
     } catch (loadError) {
+      if (title) title.textContent = "Subscription";
+      const meta = $("currentSubscriptionMeta");
+      if (meta) meta.textContent = loadError.message || "Subscription details could not be loaded.";
       error.hidden = false;
       error.textContent = loadError.message || "Plans could not be loaded.";
     }
   }
 
   async function openPlanConfirm(plan) {
-    const base = planAmountLabel(plan.price?.baseAmount);
-    const priceLabel = planHasTax(plan) ? `₹${base} + Tax` : `₹${base}`;
+    const priceLabel = planPriceText(plan.price);
+    const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
+    const wasRequired = state.currentUser?.needsPlan === true;
     const confirmed = await requestConfirmation({
       eyebrow: "Confirm subscription",
-      title: `Subscribe to ${plan.name}?`,
+      title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
       message: plan.price?.totalAmount === "0.00"
         ? `${plan.name} is ${priceLabel} and starts today${plan.validityDays ? ` for ${plan.validityDays} days` : ""}.`
         : `${plan.name} is ${priceLabel}. Confirming opens the support page so this plan can be activated.`,
-      confirmLabel: "Subscribe",
+      confirmLabel: changing ? "Change plan" : "Subscribe",
       danger: false,
     });
     if (!confirmed || !state.api) return;
@@ -18587,9 +18646,14 @@
         return;
       }
       if (state.currentUser) state.currentUser.needsPlan = false;
-      setRoute("inbox");
-      replaceAppHash("#inbox");
-      await loadAll({ preserveSelection: false });
+      if (wasRequired) {
+        setRoute("inbox");
+        replaceAppHash("#inbox");
+        await loadAll({ preserveSelection: false });
+        return;
+      }
+      await renderSubscriptionPage();
+      showToast("Plan updated", `${plan.name} is active.`);
     } catch (choiceError) {
       showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
     }
@@ -21552,7 +21616,7 @@
             openPlatformNotification(actionButton.dataset.notificationId, actionButton.dataset.linkUrl).catch(() => {});
           },
           "open-profile": openProfileDialog,
-          "open-subscription": () => { openSubscriptionDialog().catch(() => {}); },
+          "open-subscription": () => { toggleUserMenu(false); setRoute("subscription"); },
           "open-billing": () => { openSubscriptionDialog({ billing: true }).catch(() => {}); },
           "close-subscription": () => $("subscriptionDialog")?.close(),
           "show-signup": () => {

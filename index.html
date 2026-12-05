@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-plans-page">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-subscription-page">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-plan-price-label" defer></script>
+  <script src="./assets/app.js?v=20261205-subscription-page" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -196,12 +196,6 @@
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
           </span>
           <span>Settings</span>
-        </button>
-        <button class="nav-button" type="button" data-route="plans">
-          <span class="nav-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
-          </span>
-          <span>Plans</span>
         </button>
         <button class="nav-button" type="button" data-route="support" data-permission="support.view">
           <span class="nav-icon" aria-hidden="true">
@@ -1569,14 +1563,21 @@
         </section>
       </section>
 
-      <section class="route content-route" id="plansRoute" data-route-panel="plans" aria-labelledby="plansPageTitle" hidden>
+      <section class="route content-route" id="subscriptionRoute" data-route-panel="subscription" aria-labelledby="subscriptionPageTitle" hidden>
         <div class="route-heading">
           <div>
-            <p class="eyebrow">Subscription</p>
-            <h2 id="plansPageTitle">Choose a plan</h2>
-            <p>A free plan starts immediately. A paid plan continues on the support page.</p>
+            <p class="eyebrow">Account</p>
+            <h2 id="subscriptionPageTitle">Subscription</h2>
+            <p>Your current plan is shown first. Choose another plan below to change it. A free plan starts immediately. A paid plan continues on the support page.</p>
           </div>
         </div>
+        <section class="current-subscription" id="currentSubscription" aria-live="polite">
+          <p class="eyebrow">Current subscription</p>
+          <h3 id="currentSubscriptionTitle">Loading…</h3>
+          <p id="currentSubscriptionMeta"></p>
+          <p id="currentSubscriptionPending" hidden></p>
+        </section>
+        <h3 class="plans-section-title">Plans</h3>
         <p class="auth-alert" id="plansPageError" hidden></p>
         <div class="plans-page-grid" id="plansPageGrid"></div>
       </section>

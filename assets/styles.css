@@ -297,8 +297,14 @@ html.vv-keyboard-open .composer {
   color: #7a271a;
 }
 .plan-block strong { display: block; margin: 0; }
-.plans-page-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; align-items: stretch; }
+.current-subscription { max-width: 1180px; margin: 0 auto 18px; border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-sm); padding: 18px 20px; }
+.current-subscription h3 { margin: 2px 0 6px; font-size: 22px; letter-spacing: -.3px; }
+.current-subscription p { margin: 0; color: var(--muted); }
+.current-subscription .eyebrow { margin-bottom: 6px; }
+.plans-section-title { max-width: 1180px; margin: 4px auto 12px; font-size: 16px; }
+.plans-page-grid { display: grid; max-width: 1180px; margin: 0 auto; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; align-items: stretch; }
 .plan-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-sm); padding: 22px 20px 18px; }
+.plan-card.is-current { border-color: var(--green); }
 .plan-card h3 { margin: 0; font-size: 20px; letter-spacing: -.3px; }
 .plan-card-price { margin: 0; font-size: 34px; font-weight: 750; letter-spacing: -.8px; line-height: 1; }
 .plan-card-price span { margin-left: 4px; color: var(--muted); font-size: 13px; font-weight: 650; letter-spacing: 0; }
@@ -308,7 +314,7 @@ html.vv-keyboard-open .composer {
 .plan-card-list li::before { content: "✓"; color: var(--green); font-weight: 750; }
 .plan-card-list li.is-off { color: var(--muted); }
 .plan-card-list li.is-off::before { content: "–"; color: #98a2b3; }
-.plan-card .primary-button { width: 100%; margin-top: auto; }
+.plan-card .primary-button, .plan-card .secondary-button { width: 100%; margin-top: auto; }
 .plan-choice-list { display: grid; gap: 8px; }
 .plan-choice-option { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
 .plan-choice-option strong, .plan-choice-option span { display: block; }
