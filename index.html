@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-widget-prefill">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-widget-compact">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-widget-prefill" defer></script>
+  <script src="./assets/app.js?v=20261205-widget-compact" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1352,7 +1352,6 @@
             <button class="integration-back" type="button" data-route="integrations">← All integrations</button>
             <p class="eyebrow">Integration</p>
             <h2 id="integrationWebsiteWidgetTitle">Website Widget</h2>
-            <p>Set the button separately for desktop and mobile. Copy one snippet and paste it on your website, just before the closing body tag.</p>
           </div>
         </div>
         <section class="surface settings-surface integration-surface is-website-widget" aria-label="Website widget integration">
@@ -1370,9 +1369,8 @@
                 </label>
               </div>
               <label class="field-label">Prefill message
-                <textarea class="text-field" id="websiteWidgetPrefill" rows="2" maxlength="500" placeholder="Hi, I would like to know more about your services."></textarea>
+                <textarea class="text-field" id="websiteWidgetPrefill" rows="2" maxlength="500"></textarea>
               </label>
-              <p class="field-help">Title, button text, and the prefill message are the same on desktop and mobile. The prefill message is typed into the WhatsApp chat. Leave it blank to open a chat with no message.</p>
               <div class="website-widget-screens">
                 <fieldset class="website-widget-screen">
                   <legend>Desktop</legend>

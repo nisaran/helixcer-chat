@@ -3126,6 +3126,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .integration-card-logo.is-whatsapp,
 .integration-logo.is-whatsapp { background: #e8f8ef; border-color: #b7e7cf; }
 .integration-surface.is-website-widget { max-width: 1180px; }
+#integrationWebsiteWidgetRoute .route-heading { margin-bottom: 12px; }
 .website-widget-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
@@ -3147,15 +3148,15 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .website-widget-code-actions { display: grid; gap: 8px; justify-items: start; }
 .website-widget-preview {
   position: sticky;
-  top: 16px;
+  top: 12px;
   min-width: 0;
-  height: min(640px, calc(100dvh - 48px));
-  overflow: auto;
+  height: 420px;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: #f4f7f6;
 }
-.website-widget-preview iframe { display: block; width: 100%; height: calc(100% - 52px); min-height: 480px; border: 0; background: transparent; }
+.website-widget-preview iframe { display: block; width: 100%; height: calc(100% - 52px); min-height: 0; border: 0; background: transparent; }
 .website-widget-preview.is-mobile iframe {
   width: min(390px, 100%);
   margin: 0 auto;
@@ -3166,8 +3167,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .integration-actions .primary-button { text-decoration: none; }
 @media (max-width: 980px) {
   .website-widget-layout { grid-template-columns: 1fr; }
-  .website-widget-preview { position: static; height: 480px; }
-  .website-widget-preview iframe { min-height: 0; height: 428px; }
+  .website-widget-preview { position: static; height: 420px; }
+  .website-widget-preview iframe { min-height: 0; height: calc(100% - 52px); }
 }
 @media (max-width: 640px) {
   .integrations-grid { grid-template-columns: 1fr; }
