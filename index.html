@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="./assets/styles.css?v=20261204-integration-logos">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261204-integration-logos" defer></script>
+  <script src="./assets/app.js?v=20261205-widget-label" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1361,6 +1361,15 @@
               <label class="field-label">WhatsApp channel
                 <select class="text-field" id="websiteWidgetChannel"></select>
               </label>
+              <div class="website-widget-options">
+                <label class="field-label">Title
+                  <input class="text-field" id="websiteWidgetTitle" type="text" maxlength="80" value="Hi there!" placeholder="Hi there!">
+                </label>
+                <label class="field-label">Button text
+                  <input class="text-field" id="websiteWidgetLabel" type="text" maxlength="40" value="Start chat" placeholder="Start chat">
+                </label>
+              </div>
+              <p class="field-help">Title and button text appear in the chat popup for every screen size.</p>
               <div class="website-widget-screens">
                 <fieldset class="website-widget-screen">
                   <legend>Desktop</legend>
