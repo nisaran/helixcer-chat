@@ -93,6 +93,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0038_plan_price.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0040_public_signup.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
   const sent = [];
   return {
     sent,
@@ -178,6 +179,23 @@ test('a zero-amount plan starts immediately and a paid plan goes to support', as
   assert.equal(waiting.subscription.planName, 'Growth');
   assert.equal(waiting.billing.totalAmount, '1180.00');
   assert.equal(waiting.supportUrl, PAID_PLAN_SUPPORT_URL);
+
+  const termed = await createPlan(env, {
+    name: 'Termed',
+    baseAmount: '199',
+    taxPercent: '18',
+    billingPeriods: true,
+    quarterlyDiscount: '10',
+    yearlyDiscount: '20'
+  });
+  const quarter = await chooseSignupPlan(env, principal, { planId: termed.item.planId, periodKey: 'quarterly' });
+  assert.equal(quarter.activated, false);
+  assert.equal(quarter.period.key, 'quarterly');
+  const quoted = await signupBilling(env, principal.workspace.workspaceId);
+  assert.equal(quoted.subscription.status, 'pending_support');
+  assert.equal(quoted.subscription.pendingPlanId, termed.item.planId);
+  assert.equal(quoted.subscription.periodLabel, 'Quarterly');
+  assert.equal(quoted.billing.baseAmount, '537.30');
 
   const started = await chooseSignupPlan(env, principal, { planId: free.item.planId });
   assert.equal(started.activated, true);

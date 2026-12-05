@@ -836,12 +836,31 @@ function planMoney(baseAmount, taxPercent) {
   return { taxAmount: format(tax), totalAmount: format(base + tax) };
 }
 
+function periodAmount(monthly, months, discountPercent) {
+  const paise = Math.round((Number(monthly) || 0) * 100);
+  const discount = Math.round((Number(discountPercent) || 0) * 100);
+  const base = Math.round(paise * months * (10000 - Math.min(10000, Math.max(0, discount))) / 10000);
+  const perMonth = Math.round(base / months);
+  const format = (value) => `${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
+  return { amount: format(base), perMonth: format(perMonth) };
+}
+
 function refreshPlanPrice() {
   const form = $('planForm');
   if (!form) return;
   const price = planMoney(form.baseAmount.value, form.taxPercent.value);
   form.taxAmount.value = price.taxAmount;
   form.totalAmount.value = price.totalAmount;
+  const fields = $('planPeriodFields');
+  const preview = $('planPeriodPreview');
+  const enabled = Boolean(form.billingPeriods?.checked);
+  if (fields) fields.hidden = !enabled;
+  if (!preview) return;
+  preview.hidden = !enabled;
+  if (!enabled) return;
+  const quarterly = periodAmount(form.baseAmount.value, 3, form.quarterlyDiscount.value);
+  const yearly = periodAmount(form.baseAmount.value, 12, form.yearlyDiscount.value);
+  preview.textContent = `Monthly ₹${form.baseAmount.value || '0'} for 30 days. Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month). Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month). Tax is added on top.`;
 }
 
 function readPlanForm() {
@@ -861,6 +880,9 @@ function readPlanForm() {
     baseAmount: form.baseAmount.value,
     taxPercent: form.taxPercent.value,
     validityDays: form.validityDays.value.trim(),
+    billingPeriods: Boolean(form.billingPeriods.checked),
+    quarterlyDiscount: form.quarterlyDiscount.value,
+    yearlyDiscount: form.yearlyDiscount.value,
     features,
     limits
   };
@@ -881,6 +903,11 @@ function fillPlanForm(plan) {
   form.baseAmount.value = plan?.price?.baseAmount || '0.00';
   form.taxPercent.value = plan?.price?.taxPercent || '0.00';
   form.validityDays.value = plan?.validityDays ? String(plan.validityDays) : '';
+  form.billingPeriods.checked = Boolean(plan?.billingPeriods);
+  const quarterly = (plan?.periods || []).find(item => item.key === 'quarterly');
+  const yearly = (plan?.periods || []).find(item => item.key === 'yearly');
+  form.quarterlyDiscount.value = quarterly?.discountPercent || '0';
+  form.yearlyDiscount.value = yearly?.discountPercent || '0';
   refreshPlanPrice();
   state.editingPlanId = plan?.planId || '';
   $('planSave').textContent = plan ? 'Save plan' : 'Add plan';
@@ -948,7 +975,8 @@ function renderPlans() {
     toggle.addEventListener('click', () => setPlanStatus(plan, plan.status === 'active' ? 'inactive' : 'active'));
     actions.append(up, down, edit, toggle);
     const amount = document.createElement('td');
-    amount.textContent = `₹${plan.price?.totalAmount || '0.00'}`;
+    const monthly = (plan.periods || []).find(item => item.key === 'monthly');
+    amount.textContent = monthly ? `₹${monthly.price?.baseAmount || plan.price?.baseAmount || '0.00'} / month` : `₹${plan.price?.totalAmount || '0.00'}`;
     const taxNote = document.createElement('span');
     taxNote.className = 'sub';
     taxNote.textContent = `Base ₹${plan.price?.baseAmount || '0.00'} · Tax ${plan.price?.taxPercent || '0.00'}%`;
@@ -985,8 +1013,10 @@ async function setPlanStatus(plan, status) {
 }
 
 buildPlanFields();
-$('planForm')?.querySelector('[name="baseAmount"]')?.addEventListener('input', refreshPlanPrice);
-$('planForm')?.querySelector('[name="taxPercent"]')?.addEventListener('input', refreshPlanPrice);
+['baseAmount', 'taxPercent', 'quarterlyDiscount', 'yearlyDiscount'].forEach(name => {
+  $('planForm')?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshPlanPrice);
+});
+$('planForm')?.querySelector('[name="billingPeriods"]')?.addEventListener('change', refreshPlanPrice);
 refreshPlanPrice();
 $('planReset')?.addEventListener('click', () => fillPlanForm(null));
 $('planForm')?.addEventListener('submit', async event => {
@@ -1045,6 +1075,15 @@ function renderClientPlan(data) {
     select.append(option);
   }
   active.forEach(item => {
+    if (item.periods?.length) {
+      item.periods.forEach(period => {
+        const option = document.createElement('option');
+        option.value = `${item.planId}|${period.key}`;
+        option.textContent = `${item.name} · ${period.label} · ₹${period.price?.baseAmount || '0.00'}`;
+        select.append(option);
+      });
+      return;
+    }
     const option = document.createElement('option');
     option.value = item.planId;
     option.textContent = item.validityDays ? `${item.name} · ${item.validityDays} days` : item.name;
@@ -1060,9 +1099,10 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
   const button = form.querySelector('button');
   await withBusy(button, async () => {
     try {
+      const [planId, periodKey = ''] = String(form.planId.value || '').split('|');
       await api(`/api/platform/clients/${encodeURIComponent(state.detail.item.workspaceId)}/plan`, {
         method: 'POST',
-        body: { planId: form.planId.value, effectiveFrom: form.effectiveFrom.value }
+        body: { planId, periodKey, effectiveFrom: form.effectiveFrom.value }
       });
       toast('Plan scheduled. Current access stays until that date.');
       await Promise.all([reloadDetail(), loadClients()]);
