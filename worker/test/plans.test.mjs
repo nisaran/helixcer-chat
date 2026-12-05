@@ -119,14 +119,14 @@ test('tax amount and total follow the base amount and tax percent', async () => 
   });
   const env = await database();
   const created = await createPlan(env, { name: 'Basic', baseAmount: '1000.50', taxPercent: '18' });
-  assert.equal(created.item.price.baseAmount, '1000.50');
+  assert.equal(created.item.price.baseAmount, '1001.00');
   assert.equal(created.item.price.taxPercent, '18.00');
-  assert.equal(created.item.price.taxAmount, '180.09');
-  assert.equal(created.item.price.totalAmount, '1180.59');
+  assert.equal(created.item.price.taxAmount, '180.18');
+  assert.equal(created.item.price.totalAmount, '1181.18');
   const updated = await updatePlan(env, created.item.planId, { taxPercent: '5' });
-  assert.equal(updated.item.price.baseAmount, '1000.50');
-  assert.equal(updated.item.price.taxAmount, '50.03');
-  assert.equal(updated.item.price.totalAmount, '1050.53');
+  assert.equal(updated.item.price.baseAmount, '1001.00');
+  assert.equal(updated.item.price.taxAmount, '50.05');
+  assert.equal(updated.item.price.totalAmount, '1051.05');
 });
 
 test('validity is counted from the date the plan takes effect', async () => {
@@ -199,16 +199,18 @@ test('billing periods store the discounted amount for the whole term', async () 
   const halfYearly = created.item.periods.find(item => item.key === 'halfyearly');
   const yearly = created.item.periods.find(item => item.key === 'yearly');
   assert.deepEqual(created.item.periods.map(item => item.key), ['monthly', 'quarterly', 'halfyearly', 'yearly']);
-  assert.equal(quarterly.price.baseAmount, '537.30');
-  assert.equal(quarterly.perMonthAmount, '179.10');
+  assert.equal(quarterly.price.baseAmount, '537.00');
+  assert.equal(quarterly.price.taxAmount, '96.66');
+  assert.equal(quarterly.price.totalAmount, '633.66');
+  assert.equal(quarterly.perMonthAmount, '179.00');
   assert.equal(quarterly.discountPercent, '10.00');
   assert.equal(quarterly.validityDays, 90);
-  assert.equal(halfYearly.price.baseAmount, '1014.90');
-  assert.equal(halfYearly.perMonthAmount, '169.15');
+  assert.equal(halfYearly.price.baseAmount, '1015.00');
+  assert.equal(halfYearly.perMonthAmount, '169.00');
   assert.equal(halfYearly.discountPercent, '15.00');
   assert.equal(halfYearly.validityDays, 180);
   assert.equal(halfYearly.suffix, 'half year');
-  assert.equal(yearly.price.baseAmount, '1910.40');
+  assert.equal(yearly.price.baseAmount, '1910.00');
   assert.equal(yearly.validityDays, 365);
 
   const yearlyOnly = await updatePlan(env, created.item.planId, {
@@ -219,7 +221,7 @@ test('billing periods store the discounted amount for the whole term', async () 
     yearlyDiscount: '20'
   });
   assert.deepEqual(yearlyOnly.item.periods.map(item => item.key), ['yearly']);
-  assert.equal(yearlyOnly.item.periods[0].price.baseAmount, '1910.40');
+  assert.equal(yearlyOnly.item.periods[0].price.baseAmount, '1910.00');
   const unchanged = await updatePlan(env, created.item.planId, { status: 'active' });
   assert.deepEqual(unchanged.item.periods.map(item => item.key), ['yearly']);
 
@@ -234,7 +236,7 @@ test('billing periods store the discounted amount for the whole term', async () 
     halfYearlyDiscount: '15'
   });
   assert.deepEqual(halfOnly.item.periods.map(item => item.key), ['halfyearly']);
-  assert.equal(halfOnly.item.periods[0].price.baseAmount, '1014.90');
+  assert.equal(halfOnly.item.periods[0].price.baseAmount, '1015.00');
   assert.equal(halfOnly.item.billingPeriods, true);
   const today = businessToday();
   await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {

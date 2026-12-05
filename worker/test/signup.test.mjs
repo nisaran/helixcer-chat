@@ -195,7 +195,7 @@ test('a zero-amount plan starts immediately and a paid plan goes to support', as
   assert.equal(quoted.subscription.status, 'pending_support');
   assert.equal(quoted.subscription.pendingPlanId, termed.item.planId);
   assert.equal(quoted.subscription.periodLabel, 'Quarterly');
-  assert.equal(quoted.billing.baseAmount, '537.30');
+  assert.equal(quoted.billing.baseAmount, '537.00');
 
   const half = await chooseSignupPlan(env, principal, { planId: termed.item.planId, periodKey: 'halfyearly' });
   assert.equal(half.period.label, 'Half yearly');

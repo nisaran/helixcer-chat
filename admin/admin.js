@@ -828,8 +828,12 @@ function buildPlanFields() {
   });
 }
 
+function roundRupee(paise) {
+  return Math.round((Number(paise) || 0) / 100) * 100;
+}
+
 function planMoney(baseAmount, taxPercent) {
-  const base = Math.round((Number(baseAmount) || 0) * 100);
+  const base = roundRupee(Math.round((Number(baseAmount) || 0) * 100));
   const rate = Math.round((Number(taxPercent) || 0) * 100);
   const tax = Math.round(base * rate / 10000);
   const format = (paise) => `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, '0')}`;
@@ -837,12 +841,12 @@ function planMoney(baseAmount, taxPercent) {
 }
 
 function periodAmount(monthly, months, discountPercent) {
-  const paise = Math.round((Number(monthly) || 0) * 100);
+  const paise = roundRupee(Math.round((Number(monthly) || 0) * 100));
   const discount = Math.round((Number(discountPercent) || 0) * 100);
-  const base = Math.round(paise * months * (10000 - Math.min(10000, Math.max(0, discount))) / 10000);
-  const perMonth = Math.round(base / months);
-  const format = (value) => `${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
-  return { amount: format(base), perMonth: format(perMonth) };
+  const base = roundRupee(paise * months * (10000 - Math.min(10000, Math.max(0, discount))) / 10000);
+  const perMonth = roundRupee(base / months);
+  const rupees = (value) => String(value / 100);
+  return { amount: rupees(base), perMonth: rupees(perMonth) };
 }
 
 function refreshPlanPrice() {
