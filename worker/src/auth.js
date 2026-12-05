@@ -801,11 +801,11 @@ export async function loginWithPassword(env, payload = {}) {
   if (!email || !email.includes('@') || email.length > 254) throw authError(400, 'A valid email is required.');
   if (!password) throw authError(400, 'Password is required.');
   const user = await env.DB.prepare(`SELECT user_id,email,password_hash FROM users WHERE lower(email)=?1`).bind(email).first();
-  if (!user?.password_hash) throw authError(401, 'Invalid email or password.');
+  if (!user?.password_hash) throw authError(401, await invalidPasswordMessage(env, email));
   const valid = await verifyPassword(password, user.password_hash);
   if (!valid) throw authError(401, 'Invalid email or password.');
   const principal = await activePrincipalForUser(env, user.user_id);
-  if (!principal) throw authError(403, 'Your account has not been invited to this workspace.');
+  if (!principal) throw authError(403, await signInBlockMessage(env, email));
   const session = await createSession(env, principal);
   await env.DB.prepare('UPDATE users SET last_login_at=?2,updated_at=?2 WHERE user_id=?1')
     .bind(user.user_id, new Date().toISOString()).run();
@@ -822,11 +822,11 @@ export async function createPasswordMobileSession(env, payload = {}) {
   const deviceId = cleanMobileDeviceId(payload?.deviceId);
   const deviceName = cleanDeviceName(payload?.deviceName);
   const user = await env.DB.prepare(`SELECT user_id,email,password_hash FROM users WHERE lower(email)=?1`).bind(email).first();
-  if (!user?.password_hash) throw authError(401, 'Invalid email or password.');
+  if (!user?.password_hash) throw authError(401, await invalidPasswordMessage(env, email));
   const valid = await verifyPassword(password, user.password_hash);
   if (!valid) throw authError(401, 'Invalid email or password.');
   const principal = await activePrincipalForUser(env, user.user_id);
-  if (!principal) throw authError(403, 'Your account has not been invited to this workspace.');
+  if (!principal) throw authError(403, await signInBlockMessage(env, email));
   const session = await createSession(env, principal, { sessionType: 'mobile', deviceId });
   await env.DB.prepare('UPDATE users SET last_login_at=?2,updated_at=?2 WHERE user_id=?1')
     .bind(user.user_id, new Date().toISOString()).run();
@@ -1067,6 +1067,23 @@ async function acceptPendingInvitation(env, { invitationId, invitationTokenHash,
   if (!membershipResult?.meta?.changes || !invitationResult?.meta?.changes) {
     throw authError(403, 'This invitation is invalid or expired.');
   }
+}
+
+async function invalidPasswordMessage(env, email) {
+  const pending = await signInBlockMessage(env, email);
+  return pending.startsWith('Confirm your email') ? pending : 'Invalid email or password.';
+}
+
+async function signInBlockMessage(env, email) {
+  try {
+    const pending = await env.DB.prepare(`SELECT 1 AS pending FROM signup_verifications
+      WHERE email=?1 AND consumed_at IS NULL AND expires_at>?2 LIMIT 1`)
+      .bind(email, new Date().toISOString()).first();
+    if (pending) return 'Confirm your email before signing in.';
+  } catch (error) {
+    if (!/no such table/i.test(String(error?.message || error))) throw error;
+  }
+  return 'Your account has not been invited to this workspace.';
 }
 
 async function activePrincipalForUser(env, userId, preferredWorkspaceId = '') {

@@ -286,6 +286,14 @@ html.vv-keyboard-open .composer {
   color: #7a271a;
 }
 .plan-block strong { display: block; margin: 0; }
+.plan-choice-list { display: grid; gap: 8px; }
+.plan-choice-option { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.plan-choice-option strong, .plan-choice-option span { display: block; }
+.plan-choice-option span { color: var(--muted); font-size: 12px; }
+.billing-lines { display: grid; gap: 8px; }
+.billing-lines div { display: flex; justify-content: space-between; gap: 16px; }
+.billing-lines dt { color: var(--muted); }
+.billing-lines dd { margin: 0; font-weight: 700; }
 .plan-ends {
   margin: 12px 16px 0;
   color: var(--ink-soft, #475569);

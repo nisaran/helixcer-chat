@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-subscription-height">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261205-signup">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-subscription" defer></script>
+  <script src="./assets/app.js?v=20261205-signup" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -44,6 +44,24 @@
           <label class="field-label">Password<input class="text-field" id="loginPassword" name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
           <button class="primary-button auth-submit" id="passwordLoginButton" type="submit">Sign in</button>
           <button class="auth-text-link" id="forgotPasswordLink" type="button" data-action="show-forgot-password">Forgot password</button>
+          <button class="auth-text-link" type="button" data-action="show-signup">Create an account</button>
+        </form>
+
+        <form class="auth-form" id="signupForm" hidden autocomplete="on">
+          <label class="field-label">Name<input class="text-field" id="signupName" name="name" required minlength="2" maxlength="120" autocomplete="name"></label>
+          <label class="field-label">Email<input class="text-field" id="signupEmail" name="email" type="email" required maxlength="254" autocomplete="username" inputmode="email"></label>
+          <label class="field-label">Company name<input class="text-field" id="signupCompany" name="companyName" required minlength="2" maxlength="120" autocomplete="organization"></label>
+          <label class="field-label">Password<input class="text-field" id="signupPassword" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+          <button class="primary-button auth-submit" id="signupButton" type="submit">Create account</button>
+          <button class="auth-text-link" type="button" data-action="show-password-login">Back to sign in</button>
+        </form>
+
+        <form class="auth-form" id="verifyEmailForm" hidden autocomplete="on">
+          <p class="field-help">Enter the code from your email, or confirm the link we sent.</p>
+          <label class="field-label">Email<input class="text-field" id="verifyEmail" name="email" type="email" required maxlength="254" autocomplete="username" inputmode="email"></label>
+          <label class="field-label">Confirmation code<input class="text-field" id="verifyOtp" name="otp" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}"></label>
+          <button class="primary-button auth-submit" id="verifyEmailButton" type="submit">Confirm email</button>
+          <button class="auth-text-link" type="button" data-action="show-password-login">Back to sign in</button>
         </form>
 
         <form class="auth-form" id="forgotPasswordForm" hidden autocomplete="on">
@@ -239,6 +257,8 @@
             <div class="user-menu" id="userMenu" hidden>
               <div class="user-menu-identity"><strong id="userMenuName">Account</strong><span id="userMenuEmail">—</span><em id="userMenuRole">Agent</em></div>
               <button type="button" data-action="open-profile">Profile</button>
+              <button type="button" data-action="open-subscription">Subscription</button>
+              <button type="button" data-action="open-billing">Billing details</button>
               <button class="logout-button" type="button" data-action="logout">Sign out</button>
             </div>
           </div>
@@ -1575,6 +1595,35 @@
   </div>
 
   <div class="mobile-scrim" id="mobileScrim" hidden></div>
+
+  <dialog class="modal" id="planChoiceDialog" aria-labelledby="planChoiceTitle">
+    <form class="modal-card" id="planChoiceForm">
+      <div class="modal-head">
+        <div><p class="eyebrow">First sign-in</p><h2 id="planChoiceTitle">Select a plan</h2></div>
+      </div>
+      <p class="field-help">A free plan starts immediately. A paid plan continues on the support page.</p>
+      <div class="plan-choice-list" id="planChoiceList"></div>
+      <p class="auth-alert" id="planChoiceError" hidden></p>
+      <div class="modal-actions"><button class="primary-button" id="planChoiceButton" type="submit">Continue</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="subscriptionDialog" aria-labelledby="subscriptionTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div><p class="eyebrow">Your account</p><h2 id="subscriptionTitle">Subscription</h2></div>
+        <button class="icon-button" type="button" data-action="close-subscription" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <section id="subscriptionSection">
+        <h3>Subscription</h3>
+        <p id="subscriptionSummary">Loading…</p>
+      </section>
+      <section id="billingSection">
+        <h3>Billing details</h3>
+        <div class="billing-lines" id="billingLines"></div>
+      </section>
+    </div>
+  </dialog>
 
   <dialog class="modal profile-modal" id="profileDialog" aria-labelledby="profileDialogTitle">
     <div class="modal-card profile-modal-card">
