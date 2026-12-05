@@ -14711,7 +14711,7 @@
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
   };
-  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261205-widget-label-case";
+  const WEBSITE_WIDGET_SCRIPT = "https://app.chat.helixcer.com/assets/whatsapp-widget.js?v=20261205-widget-preview-screen";
   const WEBSITE_WIDGET_ICONS = new Set(["whatsapp", "chat", "message", "headset", "phone"]);
   const WEBSITE_WIDGET_FONTS = new Set(["arial", "georgia", "verdana", "trebuchet", "courier"]);
   const WEBSITE_WIDGET_SIZES = new Set(["small", "medium", "large"]);
@@ -14811,6 +14811,11 @@
     syncWebsiteWidgetCode();
   }
 
+  function websiteWidgetPreviewMode() {
+    const active = document.querySelector("[data-widget-preview].is-active");
+    return active?.dataset.widgetPreview === "mobile" ? "mobile" : "desktop";
+  }
+
   function syncWebsiteWidgetCode() {
     const select = $("websiteWidgetChannel");
     const channel = whatsappImportChannels().find((item) => item.channelId === select?.value);
@@ -14838,12 +14843,14 @@
       frame.removeAttribute("srcdoc");
       return;
     }
+    const previewScreen = websiteWidgetPreviewMode();
     const scriptUrl = new URL("./assets/whatsapp-widget.js", location.href).href;
     const previewAttrs = [
       `data-phone="${phone}"`,
       ...websiteWidgetSharedAttrs({ title, label }),
       ...websiteWidgetScreenAttrs("", desktop),
       ...websiteWidgetScreenAttrs("mobile", mobile),
+      `data-force-screen="${previewScreen}"`,
       `data-open="true"`,
     ].join(" ");
     frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#f4f7f6;}</style></head><body><script src="${scriptUrl}" ${previewAttrs}><\/script></body></html>`;
@@ -21589,6 +21596,7 @@
         document.querySelectorAll("[data-widget-preview]").forEach((item) => {
           item.classList.toggle("is-active", item === button);
         });
+        syncWebsiteWidgetCode();
       });
     });
     $("profileForm").addEventListener("submit", (event) => {

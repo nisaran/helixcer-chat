@@ -345,6 +345,13 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(widget, /https:\/\/wa\.me\/\$\{phone\}/);
   assert.match(widget, /"position"/);
   assert.match(widget, /attachShadow/);
+  assert.match(widget, /data-force-screen/);
+  assert.match(widget, /forcedScreen === "mobile"/);
+  assert.match(widget, /forcedScreen === "desktop"/);
+  assert.match(app, /data-force-screen="\$\{previewScreen\}"/);
+  assert.match(app, /websiteWidgetPreviewMode/);
+  assert.match(app, /syncWebsiteWidgetCode\(\)/);
+  assert.doesNotMatch(widget, /text-transform:\s*uppercase/);
   const start = app.indexOf("const WEBSITE_WIDGET_SCRIPT");
   const end = app.indexOf("function websiteWidgetPhone(", start);
   const { websiteWidgetSnippet, websiteWidgetPhoneDigits } = Function(`${app.slice(start, end)}\nreturn { websiteWidgetSnippet, websiteWidgetPhoneDigits };`)();
@@ -354,6 +361,7 @@ test("Website Widget integration builds a copyable WhatsApp snippet", async () =
   assert.match(right, /data-position="right"/);
   assert.match(right, /https:\/\/app\.chat\.helixcer\.com\/assets\/whatsapp-widget\.js/);
   assert.match(right, /Paste before <\/body>/);
+  assert.doesNotMatch(right, /data-force-screen=/);
   assert.match(websiteWidgetSnippet({ phone: "9199", position: "left" }), /data-position="left"/);
   const styled = websiteWidgetSnippet({
     phone: "916282010794",
