@@ -4651,7 +4651,12 @@
       applyContactPageMeta({ nextCursor: "", total: 0, page: 1, pageSize: CONTACT_PAGE_SIZE });
       renderAll();
       setConnectionState("error");
-      showToast("Unable to load the workspace", error.message, true);
+      const planBlocked = error.status === 403 && /no plan in effect/i.test(error.message || "");
+      if (planBlocked) {
+        state.currentUser = { ...(state.currentUser || {}), plan: null, planBlocked: true };
+        applyPermissions();
+      }
+      showToast(planBlocked ? "No plan is in effect" : "Unable to load the workspace", error.message, true);
     } finally {
       state.loading = false;
     }
