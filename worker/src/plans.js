@@ -123,6 +123,26 @@ function priceFromPayload(payload, current = {}) {
   return { base, taxRate };
 }
 
+export function addCalendarDays(date, days) {
+  const [year, month, day] = String(date).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+export function planValidThrough(effectiveFrom, validityDays) {
+  const days = Number(validityDays) || 0;
+  if (days <= 0 || !effectiveFrom) return '';
+  return addCalendarDays(effectiveFrom, days - 1);
+}
+
+function cleanValidityDays(value) {
+  if (value === '' || value === null || value === undefined || Number(value) === 0) return 0;
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1 || number > 36500) {
+    throw planError(400, 'Validity must be a whole number of days, or left blank so the plan does not expire.');
+  }
+  return number;
+}
+
 function cleanDate(value) {
   const date = String(value || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw planError(400, 'Choose the date the plan should take effect.');
@@ -143,7 +163,7 @@ function parseJson(value, fallback) {
   }
 }
 
-const PLAN_COLUMNS = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,created_at,updated_at`;
+const PLAN_COLUMNS = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
 
 function planView(row) {
   return {
@@ -153,6 +173,7 @@ function planView(row) {
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {})),
     price: planPrice(row.base_amount_paise, row.tax_rate_bps),
+    validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null,
     notes: row.notes || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -180,13 +201,14 @@ export async function createPlan(env, payload) {
   const features = normalizeFeatures(payload?.features);
   const limits = normalizeLimits(payload?.limits);
   const notes = String(payload?.notes || '').trim().slice(0, 2000);
+  const validityDays = cleanValidityDays(payload?.validityDays);
   const { base, taxRate } = priceFromPayload(payload);
   const now = new Date().toISOString();
   const planId = crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO plans
-      (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,created_at,updated_at)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)`)
-    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, now).run();
+      (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)`)
+    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
   const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
   return { ok: true, item: planView(row) };
 }
@@ -203,32 +225,44 @@ export async function updatePlan(env, planId, payload) {
     ? normalizeLimits(parseJson(current.limits_json, {}))
     : normalizeLimits(payload.limits);
   const notes = payload?.notes === undefined ? (current.notes || '') : String(payload.notes || '').trim().slice(0, 2000);
+  const validityDays = payload?.validityDays === undefined
+    ? Number(current.validity_days) || 0
+    : cleanValidityDays(payload.validityDays);
   const { base, taxRate } = priceFromPayload(payload, current);
   const now = new Date().toISOString();
   await env.DB.prepare(`UPDATE plans
-    SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,base_amount_paise=?7,tax_rate_bps=?8,updated_at=?9
+    SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,base_amount_paise=?7,tax_rate_bps=?8,validity_days=?9,updated_at=?10
     WHERE plan_id=?1`)
-    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, now).run();
+    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
   const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
   return { ok: true, item: planView(row) };
 }
 
 async function assignmentsFor(env, workspaceId) {
   const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
-      p.name,p.status,p.features_json,p.limits_json
+      p.name,p.status,p.features_json,p.limits_json,p.validity_days
     FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
     WHERE a.workspace_id=?1`).bind(workspaceId).all();
   return result.results || [];
 }
 
+function assignmentCovers(row, today) {
+  if (!row || row.effective_from > today) return false;
+  const through = planValidThrough(row.effective_from, row.validity_days);
+  return !through || today <= through;
+}
+
 function splitAssignments(rows, today) {
-  const current = rows
+  const started = rows
     .filter(row => row.effective_from <= today)
-    .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0] || null;
+    .sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+  const current = started.find(row => assignmentCovers(row, today)) || null;
+  const latestStarted = started[0] || null;
+  const expired = latestStarted && !assignmentCovers(latestStarted, today) ? latestStarted : null;
   const scheduled = rows
     .filter(row => row.effective_from > today)
     .sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0] || null;
-  return { current, scheduled };
+  return { current, scheduled, expired };
 }
 
 function assignmentView(row) {
@@ -238,6 +272,8 @@ function assignmentView(row) {
     name: row.name,
     status: row.status,
     effectiveFrom: row.effective_from,
+    validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null,
+    validThrough: planValidThrough(row.effective_from, row.validity_days),
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {}))
   };
@@ -246,10 +282,14 @@ function assignmentView(row) {
 export async function workspacePlanState(env, workspaceId) {
   try {
     const rows = await assignmentsFor(env, workspaceId);
-    const { current, scheduled } = splitAssignments(rows, businessToday());
-    return { current: assignmentView(current), scheduled: assignmentView(scheduled) };
+    const { current, scheduled, expired } = splitAssignments(rows, businessToday());
+    return {
+      current: assignmentView(current),
+      scheduled: assignmentView(scheduled),
+      expired: assignmentView(expired)
+    };
   } catch (error) {
-    if (missingTable(error)) return { current: null, scheduled: null };
+    if (missingTable(error)) return { current: null, scheduled: null, expired: null };
     throw error;
   }
 }
@@ -291,8 +331,8 @@ async function planAccess(env, workspaceId) {
     if (!workspaceId) return { required: false, plan: null };
     if (await workspaceKind(env, workspaceId) !== 'client') return { required: false, plan: null };
     const rows = await assignmentsFor(env, workspaceId);
-    const { current } = splitAssignments(rows, businessToday());
-    return { required: true, plan: assignmentView(current) };
+    const { current, expired } = splitAssignments(rows, businessToday());
+    return { required: true, plan: assignmentView(current), expired: assignmentView(expired) };
   } catch (error) {
     if (missingTable(error)) return { required: false, plan: null };
     throw error;
@@ -307,7 +347,14 @@ export async function effectivePlan(env, workspaceId) {
 export async function clientPlanView(env, workspaceId) {
   const access = await planAccess(env, workspaceId);
   if (!access.required) return null;
-  if (!access.plan) return { blocked: true, required: true };
+  if (!access.plan) {
+    return {
+      blocked: true,
+      required: true,
+      name: access.expired?.name || '',
+      endedOn: access.expired?.validThrough || ''
+    };
+  }
   return access.plan;
 }
 
@@ -359,6 +406,9 @@ export async function enforceWorkspacePlan(env, workspaceId, method, pathname) {
   if (!access.required) return;
   if (!access.plan) {
     if (allowedWithoutPlan(pathname)) return;
+    if (access.expired?.validThrough) {
+      throw planError(403, `The ${access.expired.name} plan ended on ${access.expired.validThrough}. Existing records stay as they are.`);
+    }
     throw planError(403, 'This workspace has no plan in effect. Existing records stay as they are.');
   }
   const plan = access.plan;
@@ -382,7 +432,7 @@ export async function plansForWorkspaces(env, workspaceIds) {
   if (!ids.length) return {};
   try {
     const placeholders = ids.map((_, index) => `?${index + 1}`).join(',');
-    const result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,p.name
+    const result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,p.name,p.validity_days
       FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
       WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();
     const today = businessToday();
@@ -394,11 +444,14 @@ export async function plansForWorkspaces(env, workspaceIds) {
     }
     const summary = {};
     for (const id of ids) {
-      const { current, scheduled } = splitAssignments(grouped.get(id) || [], today);
+      const { current, scheduled, expired } = splitAssignments(grouped.get(id) || [], today);
       summary[id] = {
         currentName: current?.name || '',
+        currentThrough: planValidThrough(current?.effective_from, current?.validity_days),
         scheduledName: scheduled?.name || '',
-        scheduledFrom: scheduled?.effective_from || ''
+        scheduledFrom: scheduled?.effective_from || '',
+        expiredName: expired?.name || '',
+        expiredOn: planValidThrough(expired?.effective_from, expired?.validity_days)
       };
     }
     return summary;
