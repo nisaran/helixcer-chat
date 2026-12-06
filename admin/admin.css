@@ -108,6 +108,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .tabs { display: flex; gap: 6px; margin: 18px 0; border-bottom: 1px solid var(--line); }
 .tab {
+  display: inline-block;
+  font: inherit;
+  text-decoration: none;
   border: 0;
   background: transparent;
   padding: 10px 14px;
