@@ -203,7 +203,7 @@ html.vv-keyboard-open .composer {
   background: transparent;
   font: 750 17px/1 var(--font-sans);
 }
-.brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .brand-copy { white-space: nowrap; }
 
 .primary-nav { display: grid; gap: 4px; }
