@@ -41,7 +41,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   width: 58px;
   height: 58px;
   border-radius: 17px;
-  background: #000;
+  background: transparent;
   color: #fff;
   font-size: 30px;
   font-weight: 800;
