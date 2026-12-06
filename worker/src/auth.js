@@ -148,7 +148,7 @@ export async function authenticateRequest(request, env) {
   if (!row) return null;
   const expectedSource = row.session_type === 'mobile' ? 'bearer' : 'cookie';
   if (credential.source !== expectedSource) return null;
-  return principalFromRow(row, row.session_type === 'mobile' ? 'mobile_session' : 'session');
+  return attachInboxDefaultFilters(env, principalFromRow(row, row.session_type === 'mobile' ? 'mobile_session' : 'session'));
 }
 
 export async function logout(request, env) {
@@ -353,7 +353,7 @@ async function provisionVerifiedIdentity(env, identity, invitationTokenHash) {
     if (suspended) throw authError(403, 'This workspace has been suspended. Contact Helixcer support.');
     throw authError(403, 'Your account has not been invited to this workspace.');
   }
-  return principalFromRow(row);
+  return attachInboxDefaultFilters(env, principalFromRow(row));
 }
 
 async function createSession(env, principal, options = {}) {
@@ -1101,7 +1101,68 @@ async function activePrincipalForUser(env, userId, preferredWorkspaceId = '') {
     if (suspended) throw authError(403, 'This workspace has been suspended. Contact Helixcer support.');
     return null;
   }
-  return principalFromRow(row);
+  return attachInboxDefaultFilters(env, principalFromRow(row));
+}
+
+const INBOX_FILTER_OPTIONS = ['unassigned', 'open', 'unread', 'closed'];
+
+export function normalizeInboxDefaultFilters(value) {
+  if (value === 'all') return 'all';
+  if (!Array.isArray(value)) throw authError(400, 'Choose a valid inbox view.');
+  const allowed = new Set(INBOX_FILTER_OPTIONS);
+  const selected = new Set();
+  for (const item of value) {
+    const key = String(item || '').trim();
+    if (allowed.has(key)) selected.add(key);
+  }
+  const next = INBOX_FILTER_OPTIONS.filter((key) => selected.has(key));
+  return next.length === INBOX_FILTER_OPTIONS.length ? 'all' : next;
+}
+
+function inboxFiltersFromStored(raw) {
+  if (!raw) return ['open'];
+  try {
+    return normalizeInboxDefaultFilters(JSON.parse(raw));
+  } catch {
+    return ['open'];
+  }
+}
+
+async function loadInboxDefaultFilters(env, userId) {
+  if (!userId || !env?.DB) return null;
+  try {
+    const row = await env.DB.prepare('SELECT filters_json FROM user_inbox_filters WHERE user_id=?1')
+      .bind(userId).first();
+    if (!row) return null;
+    return inboxFiltersFromStored(row.filters_json);
+  } catch (error) {
+    if (/no such table/i.test(String(error?.message || error))) return null;
+    throw error;
+  }
+}
+
+async function attachInboxDefaultFilters(env, principal) {
+  if (!principal?.user) return principal;
+  principal.user.inboxDefaultFilters = await loadInboxDefaultFilters(env, principal.user.userId);
+  return principal;
+}
+
+export async function updateInboxDefaultFilters(env, principal, payload = {}) {
+  if (!principal?.user?.userId) throw authError(403, 'A signed-in account is required.');
+  if (!['session', 'mobile_session'].includes(principal.authType)) {
+    throw authError(403, 'A verified session is required.');
+  }
+  const body = payload && typeof payload === 'object' ? payload : {};
+  if (!Object.prototype.hasOwnProperty.call(body, 'filters') && !Object.prototype.hasOwnProperty.call(body, 'inboxDefaultFilters')) {
+    throw authError(400, 'Choose a valid inbox view.');
+  }
+  const filters = normalizeInboxDefaultFilters(body.filters ?? body.inboxDefaultFilters);
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO user_inbox_filters (user_id, filters_json, updated_at)
+      VALUES (?1, ?2, ?3)
+      ON CONFLICT(user_id) DO UPDATE SET filters_json=excluded.filters_json, updated_at=excluded.updated_at`)
+    .bind(principal.user.userId, JSON.stringify(filters), now).run();
+  return { ...principal, user: { ...principal.user, inboxDefaultFilters: filters } };
 }
 
 function sessionResponse(session, principal) {

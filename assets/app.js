@@ -580,6 +580,7 @@
         user: {
           userId: "demo-owner", email: "owner@helixcer.example", displayName: "Nisar", avatarUrl: "",
           phone: "", addressLine1: "", addressLine2: "", city: "", state: "", postalCode: "", country: "",
+          inboxDefaultFilters: null,
         },
         workspace: { ...workspaceProfile, name: workspaceProfile.displayName, slug: "helixcer" },
         membership: { membershipId: "demo-membership-owner", role: "owner", status: "active" },
@@ -851,6 +852,21 @@
       };
       const member = this.data.team.members.find((entry) => entry.userId === this.data.me.user.userId);
       if (member) member.displayName = displayName;
+      return { ok: true, ...clone(this.data.me) };
+    }
+
+    async updateInboxDefaultFilters(payload) {
+      await smallDelay(80);
+      const filters = payload?.filters;
+      const allowed = ["unassigned", "open", "unread", "closed"];
+      let value = null;
+      if (filters === "all") value = "all";
+      else if (Array.isArray(filters)) {
+        const next = allowed.filter((item) => filters.includes(item));
+        value = next.length === allowed.length ? "all" : next;
+      }
+      if (value == null) throw new Error("Choose a valid inbox view.");
+      this.data.me.user = { ...this.data.me.user, inboxDefaultFilters: value };
       return { ok: true, ...clone(this.data.me) };
     }
 
@@ -2284,6 +2300,12 @@
         : this.request("/api/me", { method: "PATCH", body: JSON.stringify(payload) });
     }
 
+    updateInboxDefaultFilters(payload) {
+      return this.isDemo
+        ? this.demo.updateInboxDefaultFilters(payload)
+        : this.request("/api/me/inbox-filters", { method: "PUT", body: JSON.stringify(payload) });
+    }
+
     changePassword(payload) {
       return this.isDemo
         ? Promise.resolve({ ok: true, hasPassword: true, user: { ...this.demo.data?.auth?.user, hasPassword: true } })
@@ -3058,6 +3080,7 @@
       state: String(user.state || ""),
       postalCode: String(user.postalCode || ""),
       country: String(user.country || ""),
+      inboxDefaultFilters: normalizeStoredInboxDefault(user.inboxDefaultFilters),
       hasPassword: Boolean(user.hasPassword ?? source.hasPassword),
       membershipId: String(membership.membershipId || membership.id || ""),
       role: role || "agent",
@@ -3697,7 +3720,7 @@
       state.currentUser = auth;
       state.workspace = auth.workspace || state.workspace;
       state.authStatus = "authenticated";
-      state.filters = readInboxDefaultFilters();
+      state.filters = await applyAccountInboxDefault();
       await applyLocationRoute({ openConversation: false });
       showApplication(auth);
     } catch (error) {
@@ -3785,6 +3808,7 @@
     state.currentUser = auth;
     state.workspace = auth.workspace || state.workspace;
     state.authStatus = "authenticated";
+    state.filters = await applyAccountInboxDefault();
     await applyLocationRoute({ openConversation: false });
     showApplication(auth);
     await Promise.all([
@@ -4884,25 +4908,76 @@
     return `${INBOX_DEFAULT_FILTERS_KEY}:${userId}`;
   }
 
-  function readInboxDefaultFilters() {
+  function normalizeStoredInboxDefault(value) {
+    if (value == null || value === "") return null;
+    if (value === "all") return "all";
+    if (!Array.isArray(value)) return null;
+    const allowed = new Set(conversationFilterOptions);
+    const selected = new Set();
+    for (const item of value) {
+      const key = String(item || "").trim();
+      if (allowed.has(key)) selected.add(key);
+    }
+    const next = conversationFilterOptions.filter((key) => selected.has(key));
+    return next.length === conversationFilterOptions.length ? "all" : next;
+  }
+
+  function filtersSetFromStored(value) {
+    const normalized = normalizeStoredInboxDefault(value);
+    if (normalized == null) return null;
+    if (normalized === "all") return new Set(conversationFilterOptions);
+    return new Set(normalized);
+  }
+
+  function readLocalInboxDefaultFilters() {
     try {
       const raw = localStorage.getItem(inboxDefaultFiltersKey());
       if (!raw) return new Set(["open"]);
-      const parsed = JSON.parse(raw);
-      if (parsed === "all") return new Set(conversationFilterOptions);
-      if (!Array.isArray(parsed)) return new Set(["open"]);
-      const allowed = new Set(conversationFilterOptions);
-      return new Set(parsed.filter((item) => allowed.has(item)));
+      return filtersSetFromStored(JSON.parse(raw)) || new Set(["open"]);
     } catch {
       return new Set(["open"]);
     }
   }
 
-  function writeInboxDefaultFilters(filters) {
-    const value = isAllConversationFilters(filters)
+  function readInboxDefaultFilters() {
+    return filtersSetFromStored(state.currentUser?.inboxDefaultFilters) || readLocalInboxDefaultFilters();
+  }
+
+  function serializeInboxDefaultFilters(filters) {
+    return isAllConversationFilters(filters)
       ? "all"
       : conversationFilterOptions.filter((item) => filters.has(item));
-    localStorage.setItem(inboxDefaultFiltersKey(), JSON.stringify(value));
+  }
+
+  function writeInboxDefaultFilters(filters) {
+    localStorage.setItem(inboxDefaultFiltersKey(), JSON.stringify(serializeInboxDefaultFilters(filters)));
+  }
+
+  async function persistInboxDefaultFilters(filters) {
+    const value = serializeInboxDefaultFilters(filters);
+    const response = await state.api.updateInboxDefaultFilters({ filters: value });
+    const saved = normalizeStoredInboxDefault(response?.user?.inboxDefaultFilters ?? value);
+    if (state.currentUser) state.currentUser.inboxDefaultFilters = saved;
+    writeInboxDefaultFilters(filters);
+    return saved;
+  }
+
+  async function applyAccountInboxDefault() {
+    const fromAccount = filtersSetFromStored(state.currentUser?.inboxDefaultFilters);
+    if (fromAccount) {
+      writeInboxDefaultFilters(fromAccount);
+      return fromAccount;
+    }
+    const localRaw = localStorage.getItem(inboxDefaultFiltersKey());
+    const local = readLocalInboxDefaultFilters();
+    if (localRaw) {
+      try {
+        await persistInboxDefaultFilters(local);
+      } catch {
+        // Keep the browser copy until the account can be reached.
+      }
+    }
+    return local;
   }
 
   function inboxDefaultFilterSummary(selected) {
@@ -5037,9 +5112,14 @@
     renderInboxFilterSettings();
   }
 
-  function saveInboxDefaultFilters() {
+  async function saveInboxDefaultFilters() {
     const selected = state.inboxDefaultFilterDraft || readInboxDefaultFilters();
-    writeInboxDefaultFilters(selected);
+    try {
+      await persistInboxDefaultFilters(selected);
+    } catch (error) {
+      showToast("Could not save the default view", error.message || "Please try again.", true);
+      return;
+    }
     if (state.inboxFocusConversationId) clearDeepLinkedConversationList();
     state.filters = readInboxDefaultFilters();
     closeInboxFilterSettings();

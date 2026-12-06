@@ -879,6 +879,61 @@ test('signed-in members can update their own profile without changing login emai
   database.close();
 });
 
+test('inbox default filters follow the signed-in user', async () => {
+  const { database, DB } = await testDatabase();
+  database.exec(await readFile(new URL('../migrations/0046_user_inbox_filters.sql', import.meta.url), 'utf8'));
+  const env = envFor(DB);
+  const { sessionToken, principal } = await performOwnerLogin(env);
+  const headers = {
+    Cookie: `__Host-helixcer_session=${encodeURIComponent(sessionToken)}`,
+    Origin: 'https://chat.helixcer.com',
+    'Content-Type': 'application/json'
+  };
+
+  const before = await handleRequest(new Request('https://api.chat.helixcer.com/api/me', {
+    headers: { Cookie: headers.Cookie, Origin: headers.Origin }
+  }), env);
+  assert.equal(before.status, 200);
+  assert.equal((await before.json()).user.inboxDefaultFilters, null);
+
+  const saved = await handleRequest(new Request('https://api.chat.helixcer.com/api/me/inbox-filters', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ filters: ['unread', 'open', 'nope'] })
+  }), env);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).user.inboxDefaultFilters, ['open', 'unread']);
+
+  const after = await handleRequest(new Request('https://api.chat.helixcer.com/api/me', {
+    headers: { Cookie: headers.Cookie, Origin: headers.Origin }
+  }), env);
+  assert.deepEqual((await after.json()).user.inboxDefaultFilters, ['open', 'unread']);
+  const stored = database.prepare('SELECT filters_json FROM user_inbox_filters WHERE user_id=?').get(principal.user.userId);
+  assert.equal(stored.filters_json, JSON.stringify(['open', 'unread']));
+
+  const all = await handleRequest(new Request('https://api.chat.helixcer.com/api/me/inbox-filters', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ filters: ['unassigned', 'open', 'unread', 'closed'] })
+  }), env);
+  assert.equal((await all.json()).user.inboxDefaultFilters, 'all');
+
+  const none = await handleRequest(new Request('https://api.chat.helixcer.com/api/me/inbox-filters', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ filters: [] })
+  }), env);
+  assert.deepEqual((await none.json()).user.inboxDefaultFilters, []);
+
+  const invalid = await handleRequest(new Request('https://api.chat.helixcer.com/api/me/inbox-filters', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ filters: 'open' })
+  }), env);
+  assert.equal(invalid.status, 400);
+  database.close();
+});
+
 test('single workspace profile is readable by members and writable only by admins', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
