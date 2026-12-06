@@ -44,6 +44,7 @@ import {
   startGoogleOAuth,
   updateInvitation,
   updateMembership,
+  updateInboxDefaultFilters,
   updateUserProfile,
   validateReturnTo
 } from './auth.js';
@@ -799,6 +800,10 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
       const updated = await updateUserProfile(env, principal, await readJson(request));
+      return withCors(json({ ok: true, ...principalView(updated) }), cors);
+    }
+    if (url.pathname === '/api/me/inbox-filters' && request.method === 'PUT') {
+      const updated = await updateInboxDefaultFilters(env, principal, await readJson(request));
       return withCors(json({ ok: true, ...principalView(updated) }), cors);
     }
     if (url.pathname === '/api/me/password' && request.method === 'POST') {

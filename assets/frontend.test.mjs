@@ -1588,8 +1588,11 @@ test("conversation filters are multi-selectable with responsive desktop and mobi
   assert.match(html, /data-inbox-default-option/);
   assert.match(app, /function readInboxDefaultFilters/);
   assert.match(app, /function writeInboxDefaultFilters/);
-  assert.match(app, /function saveInboxDefaultFilters/);
+  assert.match(app, /async function saveInboxDefaultFilters/);
+  assert.match(app, /updateInboxDefaultFilters/);
+  assert.match(app, /\/api\/me\/inbox-filters/);
   assert.match(app, /state\.filters = readInboxDefaultFilters\(\)/);
+  assert.match(app, /inboxDefaultFilters: normalizeStoredInboxDefault\(user\.inboxDefaultFilters\)/);
   assert.match(app, /helixcer_inbox_default_filters/);
 });
 
