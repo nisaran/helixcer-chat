@@ -19,6 +19,7 @@
   const state = {
     route: "inbox",
     filters: new Set(["open"]),
+    inboxDefaultFilterDraft: null,
     search: "",
     contactSearch: "",
     contactListFilters: {companies: new Set(), tags: new Set(), platforms: new Set(), channels: new Set()},
@@ -3696,6 +3697,7 @@
       state.currentUser = auth;
       state.workspace = auth.workspace || state.workspace;
       state.authStatus = "authenticated";
+      state.filters = readInboxDefaultFilters();
       await applyLocationRoute({ openConversation: false });
       showApplication(auth);
     } catch (error) {
@@ -4875,6 +4877,48 @@
   const conversationFilterLabels = {
     unassigned: "Unassigned", open: "Open", unread: "Unread", closed: "Closed",
   };
+  const INBOX_DEFAULT_FILTERS_KEY = "helixcer_inbox_default_filters";
+
+  function inboxDefaultFiltersKey() {
+    const userId = String(state.currentUser?.userId || state.currentUser?.email || "local").trim() || "local";
+    return `${INBOX_DEFAULT_FILTERS_KEY}:${userId}`;
+  }
+
+  function readInboxDefaultFilters() {
+    try {
+      const raw = localStorage.getItem(inboxDefaultFiltersKey());
+      if (!raw) return new Set(["open"]);
+      const parsed = JSON.parse(raw);
+      if (parsed === "all") return new Set(conversationFilterOptions);
+      if (!Array.isArray(parsed)) return new Set(["open"]);
+      const allowed = new Set(conversationFilterOptions);
+      return new Set(parsed.filter((item) => allowed.has(item)));
+    } catch {
+      return new Set(["open"]);
+    }
+  }
+
+  function writeInboxDefaultFilters(filters) {
+    const value = isAllConversationFilters(filters)
+      ? "all"
+      : conversationFilterOptions.filter((item) => filters.has(item));
+    localStorage.setItem(inboxDefaultFiltersKey(), JSON.stringify(value));
+  }
+
+  function inboxDefaultFilterSummary(selected) {
+    if (isAllConversationFilters(selected)) return "All conversations";
+    if (!selected.size) return "None";
+    return conversationFilterOptions.filter((item) => selected.has(item)).map((item) => conversationFilterLabels[item]).join(" · ");
+  }
+
+  function nextConversationFilterSelection(selected, filter) {
+    const next = new Set(selected);
+    if (filter === "all") return isAllConversationFilters(next) ? new Set() : new Set(conversationFilterOptions);
+    if (isAllConversationFilters(next)) return new Set(conversationFilterOptions.filter((item) => item !== filter));
+    if (next.has(filter)) next.delete(filter);
+    else next.add(filter);
+    return next;
+  }
 
   function isAllConversationFilters(selected = state.filters) {
     return conversationFilterOptions.every((filter) => selected.has(filter));
@@ -4956,6 +5000,52 @@
 
   function closeConversationFilterMenu(options = {}) {
     if (!$("conversationFilterMenu").hidden) toggleConversationFilterMenu(false, options);
+  }
+
+  function renderInboxFilterSettings() {
+    const selected = state.inboxDefaultFilterDraft || readInboxDefaultFilters();
+    const showingAll = isAllConversationFilters(selected);
+    document.querySelectorAll("[data-inbox-default-option]").forEach((input) => {
+      input.checked = input.value === "all" ? showingAll : selected.has(input.value);
+    });
+    const summary = $("inboxFilterDefaultSummary");
+    if (summary) summary.textContent = inboxDefaultFilterSummary(readInboxDefaultFilters());
+  }
+
+  function toggleInboxFilterSettings(force = null, { restoreFocus = false } = {}) {
+    const menu = $("inboxFilterSettings");
+    const trigger = $("inboxFilterSettingsToggle");
+    if (!menu || !trigger) return;
+    const open = force === null ? menu.hidden : Boolean(force);
+    if (open) {
+      closeConversationFilterMenu();
+      state.inboxDefaultFilterDraft = readInboxDefaultFilters();
+      renderInboxFilterSettings();
+    } else state.inboxDefaultFilterDraft = null;
+    menu.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+    if (open) menu.querySelector("[data-inbox-default-option]")?.focus();
+    else if (restoreFocus) trigger.focus();
+  }
+
+  function closeInboxFilterSettings(options = {}) {
+    if (!$("inboxFilterSettings")?.hidden) toggleInboxFilterSettings(false, options);
+  }
+
+  function toggleInboxDefaultFilter(filter) {
+    state.inboxDefaultFilterDraft = nextConversationFilterSelection(state.inboxDefaultFilterDraft || readInboxDefaultFilters(), filter);
+    renderInboxFilterSettings();
+  }
+
+  function saveInboxDefaultFilters() {
+    const selected = state.inboxDefaultFilterDraft || readInboxDefaultFilters();
+    writeInboxDefaultFilters(selected);
+    if (state.inboxFocusConversationId) clearDeepLinkedConversationList();
+    state.filters = readInboxDefaultFilters();
+    closeInboxFilterSettings();
+    renderConversationFilterControls();
+    renderConversationList();
+    showToast("Default inbox view saved", inboxDefaultFilterSummary(state.filters));
   }
 
   function filteredConversations() {
@@ -15208,7 +15298,7 @@
     } else {
       if (state.inboxFocusConversationId) {
         clearDeepLinkedConversationList();
-        state.filters = new Set(["open"]);
+        state.filters = readInboxDefaultFilters();
       }
       clearSelectedConversation({ updateUrl: false });
       replaceAppHash("#inbox");
@@ -20741,7 +20831,7 @@
     if (state.paymentConversationId === conversationId) closePaymentDialog();
     if (state.inboxFocusConversationId) {
       clearDeepLinkedConversationList();
-      state.filters = new Set(["open"]);
+      state.filters = readInboxDefaultFilters();
     }
     state.selectedConversationId = null;
     state.pendingConversationId = null;
@@ -21427,6 +21517,7 @@
           !state.messageStatusMenu.trigger.contains(event.target)) closeMessageStatusMenu();
       if (!event.target.closest(".template-filter")) closeTemplateFilterMenus();
       if (!event.target.closest(".conversation-filter-desktop")) closeConversationFilterMenu();
+      if (!event.target.closest(".inbox-filter-settings-wrap")) closeInboxFilterSettings();
       if (!event.target.closest(".conversation-menu-wrap")) closeConversationActionMenu();
       if (!event.target.closest(".composer-route-wrap")) closeComposerRouteMenu();
       if (!event.target.closest(".composer-emoji-wrap")) closeEmojiPicker();
@@ -21479,7 +21570,16 @@
           return;
         }
         if (actionButton.dataset.action === "toggle-conversation-filters") {
+          closeInboxFilterSettings();
           toggleConversationFilterMenu();
+          return;
+        }
+        if (actionButton.dataset.action === "toggle-inbox-filter-settings") {
+          toggleInboxFilterSettings();
+          return;
+        }
+        if (actionButton.dataset.action === "save-inbox-default-filters") {
+          saveInboxDefaultFilters();
           return;
         }
         if (actionButton.dataset.action === "clear-conversation-filters") {
@@ -22152,6 +22252,10 @@
     $("conversationFilterMenu").addEventListener("change", (event) => {
       const input = event.target.closest("[data-conversation-filter-option]");
       if (input) toggleConversationFilter(input.value);
+    });
+    $("inboxFilterSettings").addEventListener("change", (event) => {
+      const input = event.target.closest("[data-inbox-default-option]");
+      if (input) toggleInboxDefaultFilter(input.value);
     });
 
     let conversationSearchTimer = 0;
@@ -23086,6 +23190,7 @@
         closeComposerMoreMenu({ restoreFocus: true });
         closeTemplateFilterMenus("", { restoreFocus: true });
         closeConversationFilterMenu({ restoreFocus: true });
+        closeInboxFilterSettings({ restoreFocus: true });
         closeMobileMenu();
       }
     });

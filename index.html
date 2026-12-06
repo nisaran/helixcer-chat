@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261206-logo-clear">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261206-logo-clear">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261206-inbox-default">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261206-logo-clear" defer></script>
+  <script src="./assets/app.js?v=20261206-inbox-default" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -311,6 +311,7 @@
               </div>
             </div>
 
+            <div class="conversation-filter-bar">
             <div class="conversation-filter-desktop" id="conversationFilterPicker">
               <button class="conversation-filter-trigger" id="conversationFilterToggle" type="button" data-action="toggle-conversation-filters" aria-expanded="false" aria-controls="conversationFilterMenu">
                 <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><strong>Filters</strong><em id="conversationFilterSummary">Open</em></span>
@@ -325,13 +326,28 @@
                 <button class="conversation-filter-clear" type="button" data-action="clear-conversation-filters">None</button>
               </div>
             </div>
-
             <div class="filter-row" id="conversationFilters" aria-label="Conversation filters">
               <button class="filter-chip" type="button" data-filter="all">All <span id="allCount" data-filter-count="all">0</span></button>
               <button class="filter-chip" type="button" data-filter="unassigned">Unassigned <span id="unassignedCount" data-filter-count="unassigned">0</span></button>
               <button class="filter-chip is-active" type="button" data-filter="open">Open <span id="openCount" data-filter-count="open">0</span></button>
               <button class="filter-chip" type="button" data-filter="unread">Unread <span id="unreadCount" data-filter-count="unread">0</span></button>
               <button class="filter-chip" type="button" data-filter="closed">Closed <span id="closedCount" data-filter-count="closed">0</span></button>
+            </div>
+            <div class="inbox-filter-settings-wrap">
+              <button class="icon-button inbox-filter-settings-button" id="inboxFilterSettingsToggle" type="button" data-action="toggle-inbox-filter-settings" aria-expanded="false" aria-controls="inboxFilterSettings" aria-label="Default inbox view" title="Default inbox view">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
+              </button>
+              <div class="inbox-filter-settings" id="inboxFilterSettings" role="group" aria-label="Default inbox view" hidden>
+                <p class="inbox-filter-settings-title">Default inbox view</p>
+                <p class="inbox-filter-settings-copy">Choose which filters open when you visit the inbox. Current default: <strong id="inboxFilterDefaultSummary">Open</strong></p>
+                <label class="conversation-filter-option"><input type="checkbox" value="all" data-inbox-default-option><span>All conversations</span></label>
+                <label class="conversation-filter-option"><input type="checkbox" value="unassigned" data-inbox-default-option><span>Unassigned</span></label>
+                <label class="conversation-filter-option"><input type="checkbox" value="open" data-inbox-default-option checked><span>Open</span></label>
+                <label class="conversation-filter-option"><input type="checkbox" value="unread" data-inbox-default-option><span>Unread</span></label>
+                <label class="conversation-filter-option"><input type="checkbox" value="closed" data-inbox-default-option><span>Closed</span></label>
+                <button class="primary-button compact-button inbox-filter-settings-save" type="button" data-action="save-inbox-default-filters">Save default</button>
+              </div>
+            </div>
             </div>
 
             <div class="conversation-list" id="conversationList" role="list" aria-live="polite"></div>
