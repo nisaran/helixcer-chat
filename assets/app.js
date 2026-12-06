@@ -8900,6 +8900,9 @@
       return;
     }
     channels.forEach((channel) => grid.append(renderChannelCard(channel)));
+    if (state.route === "whatsapp-payments" && $("whatsappPaymentEditor")?.hidden !== false) {
+      renderWhatsAppPaymentChannelCards();
+    }
     if (state.route === "import-chat") renderImportChatPage();
     if (state.route === "automation" && state.automationSettingsLoaded) {
       renderAutomationChannelOptions("greeting");
@@ -12994,15 +12997,70 @@
     }
   }
 
-  function populateWhatsAppPaymentChannelSelect(selectedChannelId = "") {
-    const select = $("whatsappPaymentChannelSelect");
-    if (!select) return;
+  function whatsappChannelPhone(channel) {
+    return String(channel?.setup?.verifiedPhoneNumber || channel?.config?.verifiedPhoneNumber || "").trim();
+  }
+
+  function updateWhatsAppPaymentEditorHeading(channelId) {
+    const channel = state.channels.find((item) => item.channelId === channelId) || null;
+    const title = $("whatsappPaymentsFormTitle");
+    if (title) title.textContent = channel?.name || "Payment setup";
+    const summary = $("whatsappPaymentChannelSummary");
+    if (summary) summary.textContent = whatsappChannelPhone(channel) || "Payment configuration for this WhatsApp channel.";
+    const hidden = $("whatsappPaymentChannelSelect");
+    if (hidden) hidden.value = channelId || "";
+  }
+
+  function renderWhatsAppPaymentChannelCards() {
+    const grid = $("whatsappPaymentChannelGrid");
+    if (!grid) return;
     const channels = whatsappPaymentChannels();
-    select.replaceChildren(new Option("Select a channel…", ""));
-    channels.forEach((channel) => select.append(new Option(channel.name, channel.channelId)));
-    select.value = selectedChannelId && channels.some((channel) => channel.channelId === selectedChannelId)
-      ? selectedChannelId
-      : (channels[0]?.channelId || "");
+    grid.replaceChildren();
+    if (!channels.length) {
+      const empty = element("div", "template-library-empty");
+      empty.append(
+        element("strong", "", "No WhatsApp channels yet"),
+        element("span", "", "Connect a WhatsApp channel, then open its card to save a payment configuration.")
+      );
+      grid.append(empty);
+      return;
+    }
+    channels.forEach((channel) => {
+      const settings = normalizeWhatsAppPaymentSettings(channel.config?.paymentSettings || {}, channel.channelId);
+      const configuredName = String(settings.defaultConfigurationName || "").trim();
+      const card = element("button", "whatsapp-payment-channel-card");
+      card.type = "button";
+      card.dataset.channelId = channel.channelId;
+      card.setAttribute("aria-label", `Open payment configuration for ${channel.name}`);
+      const identity = element("div", "whatsapp-payment-channel-identity");
+      const copy = element("div");
+      copy.append(element("strong", "", channel.name || "WhatsApp"));
+      const phone = whatsappChannelPhone(channel);
+      if (phone) copy.append(element("span", "", phone));
+      identity.append(providerLogo(channel.connectorType, "channel-logo"), copy);
+      const meta = element("div", "whatsapp-payment-channel-meta");
+      const config = element("span", configuredName ? "is-set" : "", configuredName || "Not configured");
+      meta.append(config, element("small", "", settings.currency || "INR"));
+      card.append(identity, meta);
+      grid.append(card);
+    });
+  }
+
+  function showWhatsAppPaymentPicker() {
+    const picker = $("whatsappPaymentChannelPicker");
+    const editor = $("whatsappPaymentEditor");
+    if (picker) picker.hidden = false;
+    if (editor) editor.hidden = true;
+    renderWhatsAppPaymentChannelCards();
+  }
+
+  async function openWhatsAppPaymentChannel(channelId) {
+    const picker = $("whatsappPaymentChannelPicker");
+    const editor = $("whatsappPaymentEditor");
+    if (picker) picker.hidden = true;
+    if (editor) editor.hidden = false;
+    updateWhatsAppPaymentEditorHeading(channelId);
+    await loadWhatsAppPaymentSettings(channelId, { force: true });
   }
 
   function fillWhatsAppPaymentForm(settings = activeWhatsAppPaymentSettings()) {
@@ -13018,13 +13076,11 @@
       state.paymentChannelSettings = defaultWhatsAppPaymentSettings("");
       state.paymentChannelSettingsChannelId = "";
       state.paymentChannelConfigurations = [];
-      populateWhatsAppPaymentChannelSelect("");
-      fillWhatsAppPaymentForm();
-      setWhatsAppPaymentStatus("Select a WhatsApp channel to load its payment setup.");
+      showWhatsAppPaymentPicker();
       return;
     }
     if (!force && state.paymentChannelSettingsChannelId === channelId && state.paymentChannelSettings) {
-      populateWhatsAppPaymentChannelSelect(channelId);
+      updateWhatsAppPaymentEditorHeading(channelId);
       fillWhatsAppPaymentForm(activeWhatsAppPaymentSettings());
       loadWhatsAppPaymentConfigurationsForChannel(channelId).catch(() => {});
       return;
@@ -13040,13 +13096,13 @@
         channel.config ||= {};
         channel.config.paymentSettings = clone(state.paymentChannelSettings);
       }
-      populateWhatsAppPaymentChannelSelect(channelId);
+      updateWhatsAppPaymentEditorHeading(channelId);
       fillWhatsAppPaymentForm(state.paymentChannelSettings);
       await loadWhatsAppPaymentConfigurationsForChannel(channelId);
     } catch (error) {
       if (state.paymentChannelSettingsChannelId !== channelId) return;
       state.paymentChannelSettings = defaultWhatsAppPaymentSettings(channelId);
-      populateWhatsAppPaymentChannelSelect(channelId);
+      updateWhatsAppPaymentEditorHeading(channelId);
       fillWhatsAppPaymentForm(state.paymentChannelSettings);
       setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
       loadWhatsAppPaymentConfigurationsForChannel(channelId).catch(() => {});
@@ -13081,16 +13137,18 @@
     renderWhatsAppPaymentProductList();
   }
 
-  async function renderWhatsAppPaymentSettingsPage() {
+  async function renderWhatsAppPaymentSettingsPage({ keepEditor = false } = {}) {
     renderWhatsAppPaymentVariableList();
-    const channels = whatsappPaymentChannels();
-    const channelId = state.paymentChannelSettingsChannelId || channels[0]?.channelId || "";
-    populateWhatsAppPaymentChannelSelect(channelId);
-    await loadWhatsAppPaymentSettings(channelId);
+    const editorOpen = $("whatsappPaymentEditor") && !$("whatsappPaymentEditor").hidden;
+    if (keepEditor && editorOpen && state.paymentChannelSettingsChannelId) {
+      await loadWhatsAppPaymentSettings(state.paymentChannelSettingsChannelId, { force: true });
+      return;
+    }
+    showWhatsAppPaymentPicker();
   }
 
   async function saveWhatsAppPaymentSettings() {
-    const channelId = String($("whatsappPaymentChannelSelect")?.value || "").trim();
+    const channelId = String(state.paymentChannelSettingsChannelId || $("whatsappPaymentChannelSelect")?.value || "").trim();
     if (!channelId) {
       showToast("Choose a channel", "Select a WhatsApp channel before saving payment settings.", true);
       return;
@@ -22161,7 +22219,7 @@
     });
     $("refreshButton").addEventListener("click", () => state.route === "whatsapp-templates"
       ? loadWhatsAppTemplateLibrary({ refresh: true })
-      : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage()
+      : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage({ keepEditor: true })
       : state.route === "import-chat" ? renderImportChatPage()
       : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
       : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
@@ -22248,14 +22306,20 @@
       event.preventDefault();
       saveWhatsAppPaymentSettings();
     });
-    $("whatsappPaymentChannelSelect")?.addEventListener("change", (event) => {
-      loadWhatsAppPaymentSettings(event.target.value, { force: true }).catch((error) => {
+    $("whatsappPaymentChannelGrid")?.addEventListener("click", (event) => {
+      const card = event.target.closest("[data-channel-id]");
+      if (!card || !$("whatsappPaymentChannelGrid")?.contains(card)) return;
+      openWhatsAppPaymentChannel(card.dataset.channelId).catch((error) => {
         setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
       });
     });
+    $("whatsappPaymentBack")?.addEventListener("click", () => {
+      showWhatsAppPaymentPicker();
+    });
     $("whatsappPaymentAddProduct")?.addEventListener("click", addWhatsAppPaymentProduct);
     $("whatsappPaymentReset")?.addEventListener("click", () => {
-      loadWhatsAppPaymentSettings($("whatsappPaymentChannelSelect")?.value || "", { force: true }).catch((error) => {
+      const channelId = state.paymentChannelSettingsChannelId || $("whatsappPaymentChannelSelect")?.value || "";
+      loadWhatsAppPaymentSettings(channelId, { force: true }).catch((error) => {
         setWhatsAppPaymentStatus(`Payment setup could not be loaded: ${error.message}`, true);
       });
     });

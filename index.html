@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261106-role-cards">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261205-half-yearly">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261206-payment-channel-cards">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261205-compose-channel-payments" defer></script>
+  <script src="./assets/app.js?v=20261206-payment-channel-cards" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1034,28 +1034,27 @@
           <div>
             <p class="eyebrow">Channel data</p>
             <h2 id="whatsappPaymentsTitle">WhatsApp Payment</h2>
-            <p>Configure payment defaults, product or service rows, and a reusable custom message for each WhatsApp channel.</p>
+            <p>Each WhatsApp channel has its own payment configuration. Choose a channel to open it.</p>
           </div>
         </div>
-        <section class="surface whatsapp-payments-surface" aria-labelledby="whatsappPaymentsFormTitle">
+        <div class="whatsapp-payment-channel-picker" id="whatsappPaymentChannelPicker">
+          <div class="whatsapp-payment-channel-grid" id="whatsappPaymentChannelGrid" aria-label="WhatsApp channels"></div>
+        </div>
+        <section class="surface whatsapp-payments-surface" id="whatsappPaymentEditor" aria-labelledby="whatsappPaymentsFormTitle" hidden>
+          <button class="integration-back" id="whatsappPaymentBack" type="button">All channels</button>
           <div class="surface-toolbar">
             <div>
               <strong id="whatsappPaymentsFormTitle">Payment setup</strong>
-              <span class="subtle">Save a default Meta payment configuration, a product or service catalogue, and a message template with contact and payment variables.</span>
+              <span class="subtle" id="whatsappPaymentChannelSummary">Payment configuration for this WhatsApp channel.</span>
             </div>
           </div>
           <form class="whatsapp-payments-form" id="whatsappPaymentsForm" autocomplete="off">
+            <input type="hidden" id="whatsappPaymentChannelSelect" name="channelId" value="">
             <div class="whatsapp-payments-grid">
-              <label class="field-label" for="whatsappPaymentChannelSelect">
-                WhatsApp channel
-                <select class="text-field" id="whatsappPaymentChannelSelect" name="channelId" required>
-                  <option value="">Select a channel…</option>
-                </select>
-              </label>
               <label class="field-label" for="whatsappPaymentConfigSelect">
                 Default payment configuration
                 <select class="text-field" id="whatsappPaymentConfigSelect" name="defaultConfigurationName" required disabled>
-                  <option value="">Choose a channel first…</option>
+                  <option value="">Select a payment configuration…</option>
                 </select>
               </label>
               <label class="field-label" for="whatsappPaymentCurrencySelect">
@@ -1070,7 +1069,7 @@
                 <textarea class="text-field" id="whatsappPaymentMessageTemplate" name="messageTemplate" rows="4" maxlength="1024" placeholder="Please pay {{payment.total}} for {{payment.item_name}}."></textarea>
               </label>
             </div>
-            <div class="template-library-notice" id="whatsappPaymentStatus" role="status">Select a WhatsApp channel to load its payment setup.</div>
+            <div class="template-library-notice" id="whatsappPaymentStatus" role="status">Loading this channel’s payment setup.</div>
             <div class="whatsapp-payment-variables">
               <strong>Available variables</strong>
               <div class="whatsapp-payment-variable-list" id="whatsappPaymentVariableList"></div>
