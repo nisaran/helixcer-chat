@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261205-menu-urls">
-  <script src="/admin.js?v=20261206-menu-urls" defer></script>
+  <link rel="stylesheet" href="/admin.css?v=20261206-menu-order">
+  <script src="/admin.js?v=20261206-menu-order" defer></script>
   <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261105-logo" type="image/png">
 </head>
 <body>
@@ -34,11 +34,11 @@
     </header>
 
     <nav class="tabs" aria-label="Sections">
-      <a class="tab is-active" href="/clients" data-tab="clients">Clients</a>
       <a class="tab" href="/overview" data-tab="overview">Overview</a>
+      <a class="tab is-active" href="/clients" data-tab="clients">Clients</a>
       <a class="tab" href="/plans" data-tab="plans">Plans</a>
-      <a class="tab" href="/admins" data-tab="admins">Platform admins</a>
-      <a class="tab" href="/notifications" data-tab="notifications">Notifications</a>
+      <a class="tab" href="/notifications" data-tab="notifications">Notification</a>
+      <a class="tab" href="/admins" data-tab="admins">Platform admin</a>
     </nav>
 
     <main class="main">
@@ -80,7 +80,7 @@
         <section class="surface">
           <div class="surface-head">
             <div>
-              <h2>Notifications</h2>
+              <h2>Notification</h2>
               <p class="copy">Create announcements for logged-in users. They appear only under the bell icon in Helixcer Chat — not as browser or Android system notifications.</p>
             </div>
           </div>
@@ -192,7 +192,7 @@
         <section class="surface">
           <div class="surface-head">
             <div>
-              <h2>Platform admins</h2>
+              <h2>Platform admin</h2>
               <p class="copy">The bootstrap owner always has access. Additional admins sign in with Google; they also need workspace access, so an invite link is issued for new addresses.</p>
             </div>
           </div>

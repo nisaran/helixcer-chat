@@ -20,11 +20,11 @@ function showShell(me) {
 }
 
 const PAGES = {
-  clients: { path: '/clients', title: 'Clients' },
   overview: { path: '/overview', title: 'Overview' },
+  clients: { path: '/clients', title: 'Clients' },
   plans: { path: '/plans', title: 'Plans' },
-  admins: { path: '/admins', title: 'Platform admins' },
-  notifications: { path: '/notifications', title: 'Notifications' }
+  notifications: { path: '/notifications', title: 'Notification' },
+  admins: { path: '/admins', title: 'Platform admin' }
 };
 
 function currentPath() {
