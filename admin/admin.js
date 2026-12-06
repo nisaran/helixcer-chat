@@ -19,9 +19,27 @@ function showShell(me) {
   $('meEmail').textContent = me.user?.email || '';
 }
 
+const PAGES = {
+  clients: { path: '/clients', title: 'Clients' },
+  overview: { path: '/overview', title: 'Overview' },
+  plans: { path: '/plans', title: 'Plans' },
+  admins: { path: '/admins', title: 'Platform admins' },
+  notifications: { path: '/notifications', title: 'Notifications' }
+};
+
+function currentPath() {
+  return String(location.pathname || '/').replace(/\/+$/, '') || '/';
+}
+
+function pageFromPath(pathname = currentPath()) {
+  const path = String(pathname || '/').replace(/\/+$/, '') || '/';
+  return Object.keys(PAGES).find(tab => PAGES[tab].path === path) || '';
+}
+
 function loginHref() {
   const url = new URL('/auth/google/start', API_BASE || location.origin);
-  url.searchParams.set('return_to', `${location.origin}/`);
+  const tab = pageFromPath() || 'clients';
+  url.searchParams.set('return_to', `${location.origin}${PAGES[tab].path}`);
   return url.toString();
 }
 
@@ -105,18 +123,40 @@ async function withBusy(button, task) {
 }
 
 /* Navigation */
-document.querySelectorAll('[data-tab]').forEach(button => {
-  button.addEventListener('click', () => setTab(button.dataset.tab));
+document.querySelectorAll('[data-tab]').forEach(link => {
+  link.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    setTab(link.dataset.tab);
+  });
 });
 
-function setTab(tab) {
+window.addEventListener('popstate', () => {
+  if ($('shell').hidden) return;
+  setTab(pageFromPath() || 'clients', { historyMode: 'none' });
+});
+
+function setTab(tab, { historyMode = 'push' } = {}) {
+  if (!PAGES[tab]) tab = 'clients';
   state.tab = tab;
-  document.querySelectorAll('[data-tab]').forEach(button => {
-    button.classList.toggle('is-active', button.dataset.tab === tab);
+  document.title = `${PAGES[tab].title} · Helixcer Admin`;
+  document.querySelectorAll('[data-tab]').forEach(link => {
+    const active = link.dataset.tab === tab;
+    link.classList.toggle('is-active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   });
   document.querySelectorAll('[data-panel]').forEach(panel => {
     panel.hidden = panel.dataset.panel !== tab;
   });
+  const next = PAGES[tab].path;
+  if (currentPath() !== next) {
+    const url = `${next}${location.search}`;
+    if (historyMode === 'push') history.pushState({ tab }, '', url);
+    else if (historyMode === 'replace') history.replaceState({ tab }, '', url);
+  } else if (historyMode === 'replace') {
+    history.replaceState({ tab }, '', `${next}${location.search}`);
+  }
   if (tab === 'overview') loadOverview();
   if (tab === 'admins') loadAdmins();
   if (tab === 'clients') loadClients();
@@ -1185,7 +1225,7 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
     state.editingPlanId = '';
     buildPlanFields();
     showShell(me);
-    setTab('clients');
+    setTab(pageFromPath() || 'clients', { historyMode: 'replace' });
   } catch (error) {
     if (error.status === 403) showGate('This Google account is not a Helixcer platform administrator.');
     else if (error.status === 401) showGate('');

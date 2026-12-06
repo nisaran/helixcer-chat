@@ -1,0 +1,2 @@
+# Each admin menu is its own address. Unknown paths use the same page so the app can choose Clients.
+/*    /index.html   200
