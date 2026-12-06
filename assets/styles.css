@@ -78,11 +78,11 @@ html.vv-keyboard-open .auth-gate {
 .auth-backdrop i:nth-child(2) { width: 330px; height: 330px; left: -120px; bottom: -110px; background: rgba(28,116,88,.1); }
 .auth-backdrop i:nth-child(3) { width: 180px; height: 180px; left: 18%; top: 4%; border: 1px solid rgba(109,59,234,.12); }
 .session-splash { position: fixed; z-index: 1000; inset: 0; display: grid; place-content: center; justify-items: center; gap: 17px; background: #f5f6f2; }
-.session-splash img { width: 58px; height: 58px; border-radius: 16px; object-fit: cover; box-shadow: 0 9px 24px rgba(70,22,126,.16); }
+.session-splash img { width: 58px; height: 58px; object-fit: contain; }
 .auth-card { width: min(450px, 100%); flex: 0 0 auto; margin-top: auto; border: 1px solid rgba(255,255,255,.8); border-radius: 25px; background: rgba(255,255,255,.93); box-shadow: 0 28px 90px rgba(36,49,45,.15); backdrop-filter: blur(18px); padding: clamp(24px, 5vw, 42px); }
 .auth-brand { display: flex; align-items: center; gap: 13px; margin-bottom: 34px; color: var(--ink); font-size: 18px; letter-spacing: -.35px; }
 .auth-brand strong { color: var(--brand); }
-.auth-brand-logo { display: block; width: 58px; height: 58px; flex: 0 0 58px; border-radius: 16px; object-fit: cover; box-shadow: 0 9px 24px rgba(70,22,126,.2); }
+.auth-brand-logo { display: block; width: 58px; height: 58px; flex: 0 0 58px; object-fit: contain; }
 .auth-signed-out { text-align: center; }
 .auth-signed-out h1 { margin: 17px 0 8px; font: 720 clamp(31px, 7vw, 42px)/1.05 var(--font-sans); letter-spacing: -1.25px; }
 .auth-spinner { display: inline-block; width: 28px; height: 28px; border: 3px solid #e4ddd8; border-top-color: var(--brand); border-radius: 50%; animation: spin .75s linear infinite; }
@@ -200,10 +200,7 @@ html.vv-keyboard-open .composer {
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
-  border-radius: 10px 10px 10px 4px;
-  overflow: hidden;
-  background: #000;
-  box-shadow: 0 6px 18px rgba(0,0,0,.2), inset 0 1px rgba(255,255,255,.25);
+  background: transparent;
   font: 750 17px/1 var(--font-sans);
 }
 .brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
