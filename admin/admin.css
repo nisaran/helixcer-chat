@@ -41,7 +41,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   width: 58px;
   height: 58px;
   border-radius: 17px;
-  background: linear-gradient(145deg, #263cff, #aa00d6 58%, #ee006a);
+  background: #000;
   color: #fff;
   font-size: 30px;
   font-weight: 800;

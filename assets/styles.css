@@ -202,7 +202,7 @@ html.vv-keyboard-open .composer {
   flex: 0 0 34px;
   border-radius: 10px 10px 10px 4px;
   overflow: hidden;
-  background: #6413d9;
+  background: #000;
   box-shadow: 0 6px 18px rgba(0,0,0,.2), inset 0 1px rgba(255,255,255,.25);
   font: 750 17px/1 var(--font-sans);
 }

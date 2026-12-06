@@ -59,13 +59,14 @@ button, input, select {
 }
 
 .brand-mark {
+  display: block;
   width: 36px;
   height: 36px;
+  overflow: hidden;
   border-radius: 11px;
-  background:
-    linear-gradient(145deg, #1aa86a 0%, #0f6b45 100%);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.25);
+  background: #000;
 }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .brand-name {
   margin: 0;
