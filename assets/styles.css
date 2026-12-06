@@ -2577,6 +2577,67 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   padding-top: 16px;
 }
 .import-chat-actions .subtle { margin: 0; max-width: 420px; line-height: 1.5; }
+.whatsapp-payment-channel-picker,
+.whatsapp-payments-surface { max-width: 1180px; margin: 0 auto; }
+.whatsapp-payment-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+.whatsapp-payment-channel-card {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+  box-shadow: var(--shadow-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.whatsapp-payment-channel-card:hover,
+.whatsapp-payment-channel-card:focus-visible {
+  border-color: #b7e4cf;
+  box-shadow: 0 8px 22px rgba(22, 143, 102, .12);
+  outline: none;
+}
+.whatsapp-payment-channel-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.whatsapp-payment-channel-identity > div { min-width: 0; }
+.whatsapp-payment-channel-identity strong,
+.whatsapp-payment-channel-identity span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.whatsapp-payment-channel-identity strong { font-size: 15px; letter-spacing: -.2px; }
+.whatsapp-payment-channel-identity span { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.whatsapp-payment-channel-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.whatsapp-payment-channel-meta span {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+}
+.whatsapp-payment-channel-meta span.is-set { color: var(--green); }
+.whatsapp-payment-channel-meta small { flex: 0 0 auto; color: var(--muted); font-size: 11px; font-weight: 750; }
 .whatsapp-payments-surface { max-width: 1040px; }
 .whatsapp-payments-form { display: grid; gap: 18px; padding: 18px 20px 20px; }
 .whatsapp-payments-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

@@ -295,6 +295,10 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(html, /id="whatsappTemplatesRoute" data-route-panel="whatsapp-templates"/);
   assert.match(html, /id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments"/);
   assert.match(html, /id="whatsappPaymentCurrencySelect"/);
+  assert.match(html, /id="whatsappPaymentChannelGrid"/);
+  assert.match(html, /id="whatsappPaymentEditor"[^>]*hidden/);
+  assert.match(app, /function openWhatsAppPaymentChannel/);
+  assert.match(app, /function renderWhatsAppPaymentChannelCards/);
   assert.match(app, /"whatsapp-templates": "WhatsApp Templates"/);
   assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "channels"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.templates"\) && route === "whatsapp-templates"\)/);
