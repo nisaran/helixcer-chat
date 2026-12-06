@@ -1583,6 +1583,14 @@ test("conversation filters are multi-selectable with responsive desktop and mobi
   assert.match(app, /toggleConversationFilter\(button\.dataset\.filter\)/);
   assert.match(styles, /\.conversation-filter-desktop \{/);
   assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.conversation-filter-desktop \{ display: none; \}[\s\S]*?\.filter-row \{ display: flex; \}/);
+  assert.match(html, /id="inboxFilterSettingsToggle"[^>]*aria-controls="inboxFilterSettings"/);
+  assert.match(html, /data-action="save-inbox-default-filters">Save default</);
+  assert.match(html, /data-inbox-default-option/);
+  assert.match(app, /function readInboxDefaultFilters/);
+  assert.match(app, /function writeInboxDefaultFilters/);
+  assert.match(app, /function saveInboxDefaultFilters/);
+  assert.match(app, /state\.filters = readInboxDefaultFilters\(\)/);
+  assert.match(app, /helixcer_inbox_default_filters/);
 });
 
 test("inbox search clears stale rows and ignores unfiltered bootstrap while searching", () => {
