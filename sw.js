@@ -1,6 +1,6 @@
 const INBOX_URL = "/#inbox";
 const DEFAULT_TITLE = "Helixcer Chat";
-const DEFAULT_ICON = "/assets/helixcer-chat-192.png?v=20261207-logo";
+const DEFAULT_ICON = "/assets/helixcer-chat-192.png?v=20261207-appicon";
 
 function boundedText(value, fallback, maximumLength) {
   const text = typeof value === "string" ? value.trim() : "";
