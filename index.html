@@ -9,20 +9,20 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://connect.facebook.net https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://api.chat.helixcer.com wss://api.chat.helixcer.com https://www.facebook.com https://graph.facebook.com https://connect.facebook.net https://api.razorpay.com https://lumberjack.razorpay.com; frame-src 'self' blob: https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com https://m.facebook.com https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'none'; form-action 'self' https://api.razorpay.com">
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <title>Helixcer Chat</title>
-  <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261208-billing-popup" type="image/png">
-  <link rel="apple-touch-icon" href="./assets/helixcer-chat-180.png?v=20261208-billing-popup">
-  <link rel="manifest" href="./manifest.webmanifest?v=20261208-billing-popup">
+  <link rel="icon" href="./assets/helixcer-chat-32.png?v=20261208-billing-order" type="image/png">
+  <link rel="apple-touch-icon" href="./assets/helixcer-chat-180.png?v=20261208-billing-order">
+  <link rel="manifest" href="./manifest.webmanifest?v=20261208-billing-order">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261208-billing-popup">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261208-billing-order">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261208-billing-popup" defer></script>
+  <script src="./assets/app.js?v=20261208-billing-order" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
 
   <section class="session-splash" id="sessionSplash" role="status" aria-live="polite">
-    <img src="./assets/helixcer-chat-192.png?v=20261208-billing-popup" alt="">
+    <img src="./assets/helixcer-chat-192.png?v=20261208-billing-order" alt="">
     <span class="auth-spinner" aria-hidden="true"></span>
     <span class="sr-only">Opening Helixcer Chat…</span>
   </section>
@@ -31,7 +31,7 @@
     <div class="auth-backdrop" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="auth-card">
       <div class="auth-brand">
-        <img class="auth-brand-logo" src="./assets/helixcer-chat-192.png?v=20261208-billing-popup" alt="Helixcer">
+        <img class="auth-brand-logo" src="./assets/helixcer-chat-192.png?v=20261208-billing-order" alt="Helixcer">
         <span>Helixcer <strong>Chat</strong></span>
       </div>
       <div class="auth-signed-out" id="signedOutContent">
@@ -98,7 +98,7 @@
   <div class="app-shell" id="appShell" hidden>
     <aside class="sidebar" aria-label="Primary navigation">
       <a class="brand" href="#inbox" aria-label="Helixcer Chat home">
-        <span class="brand-mark" aria-hidden="true"><img src="./assets/helixcer-chat-192.png?v=20261208-billing-popup" alt=""></span>
+        <span class="brand-mark" aria-hidden="true"><img src="./assets/helixcer-chat-192.png?v=20261208-billing-order" alt=""></span>
         <span class="brand-copy">Helixcer <strong>Chat</strong></span>
       </a>
 
@@ -2063,8 +2063,8 @@
       <p class="modal-copy" id="billingDetailsMessage">These details are saved to your workspace and used for subscription invoices.</p>
       <div class="form-grid">
         <label class="field-label form-span">Billing contact name<input class="text-field" id="billingDetailsName" name="billingName" required maxlength="120" autocomplete="name" placeholder="Name on invoices"></label>
-        <label class="field-label form-span">Company name<input class="text-field" id="billingDetailsCompany" name="registeredName" required maxlength="180" autocomplete="organization" placeholder="Legal registered name"></label>
         <label class="field-label form-span">Phone<input class="text-field" id="billingDetailsPhone" name="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
+        <label class="field-label form-span">Company name<input class="text-field" id="billingDetailsCompany" name="registeredName" required maxlength="180" autocomplete="organization" placeholder="Legal registered name"></label>
         <label class="field-label form-span">Address line 1<input class="text-field" id="billingDetailsAddressLine1" name="addressLine1" required maxlength="180" autocomplete="address-line1" placeholder="Building, street or area"></label>
         <label class="field-label form-span"><span>Address line 2 <span class="field-optional">Optional</span></span><input class="text-field" id="billingDetailsAddressLine2" name="addressLine2" maxlength="180" autocomplete="address-line2" placeholder="Suite, floor or landmark"></label>
         <label class="field-label">City<input class="text-field" id="billingDetailsCity" name="city" required maxlength="100" autocomplete="address-level2"></label>
