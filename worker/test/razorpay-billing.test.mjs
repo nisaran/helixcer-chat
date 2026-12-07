@@ -1,0 +1,158 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { businessToday } from '../src/plans.js';
+import {
+  BILLING_GRACE_DAYS,
+  handleRazorpayBillingWebhook,
+  suspendExpiredBillingGrace,
+  totalCountForPeriod,
+  verifyCheckoutSignature,
+  verifyWebhookSignature
+} from '../src/razorpay-billing.js';
+
+class TestD1Statement {
+  constructor(statement, values = []) {
+    this.statement = statement;
+    this.values = values;
+  }
+  bind(...values) { return new TestD1Statement(this.statement, values); }
+  async run() {
+    const result = this.statement.run(...this.values);
+    return { success: true, meta: { changes: Number(result.changes) } };
+  }
+  async first() { return this.statement.get(...this.values) || null; }
+  async all() { return { success: true, results: this.statement.all(...this.values) }; }
+}
+
+class TestD1 {
+  constructor(sqlite) {
+    this.sqlite = sqlite;
+  }
+  prepare(sql) { return new TestD1Statement(this.sqlite.prepare(sql)); }
+  async batch(statements) {
+    for (const statement of statements) await statement.run();
+    return statements.map(() => ({ success: true }));
+  }
+}
+
+async function hmacHex(secret, message) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return [...new Uint8Array(signature)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function database() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0038_plan_price.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0039_plan_validity.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0041_plan_order.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0043_plan_history.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0047_razorpay_billing.sql', import.meta.url), 'utf8'));
+  sqlite.exec(`
+    CREATE TABLE workspaces (
+      workspace_id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      plan_choice TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE sessions (
+      session_id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  const now = new Date().toISOString();
+  sqlite.prepare(`INSERT INTO plans
+    (plan_id,name,status,features_json,limits_json,notes,created_at,updated_at,base_amount_paise,tax_rate_bps,validity_days,sort_order)
+    VALUES ('plan-basic','Basic','active','{}','{}','',?,?,19900,1800,0,1)`).run(now, now);
+  sqlite.prepare(`INSERT INTO plan_periods
+    (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id)
+    VALUES ('period-q','plan-basic','quarterly',3,1000,53700,0,'plan_U9EflVHGyB7zAT')`).run();
+  sqlite.prepare(`INSERT INTO workspaces (workspace_id,kind,name,status,plan_choice,updated_at)
+    VALUES ('ws-1','client','Acme','active','',?)`).run(now);
+  return { env: { DB: new TestD1(sqlite), RAZORPAY_API_KEY: 'rzp_test', RAZORPAY_API_SECRET: 'api_secret', RAZORPAY_WEBHOOK_SECRET: 'hook_secret' }, sqlite };
+}
+
+test('billing period total_count covers about ten years', () => {
+  assert.equal(totalCountForPeriod('monthly'), 120);
+  assert.equal(totalCountForPeriod('quarterly'), 40);
+  assert.equal(totalCountForPeriod('yearly'), 10);
+});
+
+test('checkout and webhook signatures verify with HMAC SHA256', async () => {
+  const env = {
+    RAZORPAY_API_KEY: 'rzp_test',
+    RAZORPAY_API_SECRET: 'api_secret',
+    RAZORPAY_WEBHOOK_SECRET: 'hook_secret'
+  };
+  const paymentId = 'pay_123';
+  const subscriptionId = 'sub_123';
+  const checkoutSignature = await hmacHex('api_secret', `${paymentId}|${subscriptionId}`);
+  assert.equal(await verifyCheckoutSignature(env, { paymentId, subscriptionId, signature: checkoutSignature }), true);
+  assert.equal(await verifyCheckoutSignature(env, { paymentId, subscriptionId, signature: 'bad' }), false);
+
+  const body = '{"event":"subscription.activated"}';
+  const webhookSignature = await hmacHex('hook_secret', body);
+  assert.equal(await verifyWebhookSignature(env, body, webhookSignature), true);
+  assert.equal(await verifyWebhookSignature(env, body, 'bad'), false);
+});
+
+test('activated webhook assigns the plan, and expired grace suspends the workspace', async () => {
+  const { env, sqlite } = await database();
+  const now = new Date().toISOString();
+  sqlite.prepare(`INSERT INTO workspace_subscriptions
+    (subscription_row_id,workspace_id,plan_id,period_key,razorpay_plan_id,razorpay_subscription_id,
+     status,grace_until,current_start,current_end,last_payment_id,created_at,updated_at)
+    VALUES ('row-1','ws-1','plan-basic','quarterly','plan_U9EflVHGyB7zAT','sub_live',
+            'created','','','','',?,?)`).run(now, now);
+
+  const body = JSON.stringify({
+    event: 'subscription.activated',
+    payload: {
+      subscription: {
+        entity: {
+          id: 'sub_live',
+          status: 'active',
+          current_start: 1,
+          current_end: 2,
+          notes: { workspace_id: 'ws-1', plan_id: 'plan-basic', period_key: 'quarterly' }
+        }
+      }
+    }
+  });
+  const signature = await hmacHex('hook_secret', body);
+  const request = new Request('https://api.chat.helixcer.com/webhooks/razorpay/billing', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': signature },
+    body
+  });
+  const activated = await handleRazorpayBillingWebhook(env, request);
+  assert.equal(activated.ok, true);
+  const assignment = sqlite.prepare(`SELECT plan_id, period_key, validity_days FROM workspace_plans WHERE workspace_id='ws-1'`).get();
+  assert.equal(assignment.plan_id, 'plan-basic');
+  assert.equal(assignment.period_key, 'quarterly');
+  assert.equal(assignment.validity_days, 90);
+
+  const yesterday = (() => {
+    const [y, m, d] = businessToday().split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  })();
+  sqlite.prepare(`UPDATE workspace_subscriptions SET status='pending', grace_until=? WHERE razorpay_subscription_id='sub_live'`)
+    .run(yesterday);
+  const suspended = await suspendExpiredBillingGrace(env);
+  assert.equal(suspended.suspended, 1);
+  assert.equal(sqlite.prepare(`SELECT status FROM workspaces WHERE workspace_id='ws-1'`).get().status, 'suspended');
+  assert.equal(BILLING_GRACE_DAYS, 4);
+});

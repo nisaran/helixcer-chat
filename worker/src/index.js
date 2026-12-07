@@ -207,6 +207,11 @@ import {
   workspaceSignupState
 } from './signup.js';
 import {
+  confirmWorkspaceSubscription,
+  handleRazorpayBillingWebhook,
+  suspendExpiredBillingGrace
+} from './razorpay-billing.js';
+import {
   createPlatformNotification,
   deletePlatformNotification,
   listMyNotifications,
@@ -345,7 +350,8 @@ export default {
       retryDueMessages(env, { nonCampaignOnly: true }),
       cleanupExpiredAuth(env),
       cleanupExpiredExternalRequests(env),
-      syncDueGoogleReviewsChannels(env)
+      syncDueGoogleReviewsChannels(env),
+      suspendExpiredBillingGrace(env)
     ]));
   }
 };
@@ -651,6 +657,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (url.pathname === '/webhooks/amazon-in-seller/inbound' && request.method === 'POST') {
       return await handleAmazonInSellerInboundHttp(request, env, ctx);
     }
+    if (url.pathname === '/webhooks/razorpay/billing' && request.method === 'POST') {
+      return json(await handleRazorpayBillingWebhook(env, request));
+    }
 
     if (url.pathname.startsWith('/api/v1/')) return await handleExternalApi(request, env, ctx, url);
 
@@ -797,6 +806,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     if (url.pathname === '/api/signup/plan' && request.method === 'POST') {
       return withCors(json(await chooseSignupPlan(env, principal, await readJson(request))), cors);
+    }
+    if (url.pathname === '/api/signup/razorpay/confirm' && request.method === 'POST') {
+      return withCors(json(await confirmWorkspaceSubscription(env, principal, await readJson(request))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
       const updated = await updateUserProfile(env, principal, await readJson(request));

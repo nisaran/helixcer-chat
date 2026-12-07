@@ -2,6 +2,7 @@ import {
   auditAuthAction, hashToken, normalizeEmail, parseAllowedChannelIds, resolveAllowedChannelIds
 } from './auth.js';
 import { deleteWorkspacePlans, enforceWorkspacePlan, plansForWorkspaces, workspacePlanState } from './plans.js';
+import { deleteWorkspaceSubscriptions } from './razorpay-billing.js';
 
 const RESERVED_SLUGS = new Set(['default', 'admin', 'api', 'www', 'app', 'helixcer', 'chat', 'mail', 'support', 'billing']);
 const CLIENT_KIND = 'client';
@@ -239,6 +240,7 @@ export async function deleteClientWorkspace(env, principal, workspaceId, payload
     'invitations', 'audit_log'
   ];
   await deleteWorkspacePlans(env, workspaceId);
+  await deleteWorkspaceSubscriptions(env, workspaceId);
   const statements = workspaceTables.map(table =>
     env.DB.prepare(`DELETE FROM ${table} WHERE workspace_id=?1`).bind(workspaceId));
   statements.push(env.DB.prepare(`DELETE FROM workspaces WHERE workspace_id=?1 AND kind='client'`).bind(workspaceId));
