@@ -2142,7 +2142,10 @@
         const error = new Error(message || `Request failed (${response.status})`);
         error.status = response.status;
         if (typeof payload === "object" && payload) {
-          if (payload.code) error.code = String(payload.code);
+          if (payload.code) {
+            error.code = String(payload.code);
+            error.apiCode = String(payload.code);
+          }
           if (payload.billing) error.billing = payload.billing;
         }
         if (response.status === 401 && path !== "/api/me") window.dispatchEvent(new CustomEvent("helixcer:unauthorized"));
@@ -19187,15 +19190,28 @@
     };
   }
 
+  function isBillingDetailsRequiredError(error) {
+    const code = String(error?.apiCode || error?.code || "");
+    if (code === "billing_details_required") return true;
+    return /billing details/i.test(String(error?.message || ""));
+  }
+
   function requestBillingDetails(profile = {}) {
-    if (state.billingDetailsResolve) {
-      state.billingDetailsResolve(null);
-      state.billingDetailsResolve = null;
+    const dialog = $("billingDetailsDialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      showToast("Billing details unavailable", "Reload the page to continue with billing details.", true);
+      return Promise.resolve(null);
     }
+    if (state.billingDetailsResolve) {
+      const pending = state.billingDetailsResolve;
+      state.billingDetailsResolve = null;
+      pending(null);
+    }
+    if (dialog.open) dialog.close();
     fillBillingDetailsForm(profile);
     return new Promise((resolve) => {
       state.billingDetailsResolve = resolve;
-      $("billingDetailsDialog").showModal();
+      dialog.showModal();
       $("billingDetailsName")?.focus();
     });
   }
@@ -19203,30 +19219,33 @@
   function finishBillingDetails(payload) {
     const resolve = state.billingDetailsResolve;
     state.billingDetailsResolve = null;
-    $("billingDetailsDialog")?.close();
+    const dialog = $("billingDetailsDialog");
+    if (dialog?.open) dialog.close();
     if (resolve) resolve(payload);
   }
 
-  async function ensureWorkspaceBillingDetails(seed = null) {
-    if (!state.api || state.api.isDemo) return true;
-    if (!state.workspaceProfileLoaded || seed) {
-      try {
-        if (seed) {
-          state.workspaceProfile = normalizeWorkspaceProfile({ ...state.workspaceProfile, ...seed });
-          state.workspaceProfileLoaded = true;
-        } else {
-          const response = await state.api.getWorkspace();
-          state.workspaceProfile = normalizeWorkspaceProfile(response?.item || response?.workspace || response);
-          state.workspaceProfileLoaded = true;
-        }
-        if (state.route === "workspace") renderWorkspaceProfile();
-        else updateWorkspaceIdentity(state.workspaceProfile);
-      } catch (error) {
-        showToast("Billing details unavailable", error.message || "Workspace details could not be loaded.", true);
-        return false;
-      }
+  async function loadWorkspaceBillingProfile(seed = null) {
+    if (seed && typeof seed === "object") {
+      state.workspaceProfile = normalizeWorkspaceProfile({ ...state.workspaceProfile, ...seed });
+      state.workspaceProfileLoaded = true;
     }
-    if (workspaceBillingComplete(state.workspaceProfile)) return true;
+    const response = await state.api.getWorkspace();
+    state.workspaceProfile = normalizeWorkspaceProfile(response?.item || response?.workspace || response);
+    state.workspaceProfileLoaded = true;
+    if (state.route === "workspace") renderWorkspaceProfile();
+    else updateWorkspaceIdentity(state.workspaceProfile);
+    return state.workspaceProfile;
+  }
+
+  async function ensureWorkspaceBillingDetails(seed = null, { forcePrompt = false } = {}) {
+    if (!state.api || state.api.isDemo) return true;
+    try {
+      await loadWorkspaceBillingProfile(seed);
+    } catch (error) {
+      showToast("Billing details unavailable", error.message || "Workspace details could not be loaded.", true);
+      return false;
+    }
+    if (!forcePrompt && workspaceBillingComplete(state.workspaceProfile)) return true;
     if (!hasPermission("workspace.edit")) {
       showToast("Billing details required", "Ask a workspace owner or admin to add billing details before starting a paid plan.", true);
       return false;
@@ -19240,10 +19259,9 @@
       if (state.route === "workspace") renderWorkspaceProfile();
       else updateWorkspaceIdentity(state.workspaceProfile);
       if (!workspaceBillingComplete(state.workspaceProfile)) {
-        showToast("Billing details incomplete", "Save the full billing address on the workspace before continuing.", true);
+        showToast("Billing details incomplete", "Enter name, company, phone, and full address, then save.", true);
         return false;
       }
-      showToast("Billing details saved", "These details are saved on the workspace for invoices.");
       return true;
     } catch (error) {
       showToast("Billing details not saved", error.message || "The workspace could not be updated.", true);
@@ -19268,7 +19286,7 @@
     const wasRequired = state.currentUser?.needsPlan === true;
     const paid = priceSource?.totalAmount !== "0.00";
     if (paid) {
-      const ready = await ensureWorkspaceBillingDetails();
+      const ready = await ensureWorkspaceBillingDetails(null, { forcePrompt: false });
       if (!ready) return;
     }
     const credit = state.subscriptionCredit;
@@ -19322,17 +19340,18 @@
         return;
       }
       await renderSubscriptionPage();
-      const creditNote = result.credit?.creditAmount && Number(result.credit.creditAmount) > 0
+      const appliedCreditNote = result.credit?.creditAmount && Number(result.credit.creditAmount) > 0
         ? ` Unused balance ₹${planAmountLabel(result.credit.creditAmount)} was applied.`
         : "";
-      showToast("Plan updated", `${plan.name} is active.${creditNote}`);
+      showToast("Plan updated", `${plan.name} is active.${appliedCreditNote}`);
     } catch (choiceError) {
-      if (choiceError?.code === "billing_details_required" && !billingRetried) {
-        const ready = await ensureWorkspaceBillingDetails(choiceError.billing || null);
+      if (isBillingDetailsRequiredError(choiceError) && !billingRetried) {
+        const ready = await ensureWorkspaceBillingDetails(choiceError.billing || null, { forcePrompt: true });
         if (ready) {
           await openPlanConfirm(plan, period, { billingRetried: true });
           return;
         }
+        return;
       }
       showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
     }
