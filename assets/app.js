@@ -18893,15 +18893,12 @@
       || (!knownPlanId && samePlanName(knownPlanName, plan.name))
       || (!subscription.planId && state.currentUser?.plan?.planId === plan.planId)
     );
-    const requested = subscription.pendingPlanId
-      ? subscription.pendingPlanId === plan.planId
-      : subscription.status === "pending_support" && samePlanName(subscription.planName, plan.name);
-    const changing = Boolean(subscription.planId || subscription.pendingPlanId || subscription.status === "active");
+    const changing = Boolean(subscription.planId || subscription.status === "active" || subscription.status === "grace");
     const periods = Array.isArray(plan.periods) ? plan.periods : [];
     let selected = periods.find(item => item.key === "monthly") || periods[0] || null;
     const card = document.createElement("article");
     card.className = "plan-card";
-    if (current || requested) card.classList.add("is-current");
+    if (current) card.classList.add("is-current");
     const name = document.createElement("h3");
     name.textContent = plan.name;
     const switcher = document.createElement("div");
@@ -18920,9 +18917,9 @@
     validity.className = "plan-card-meta";
     const button = document.createElement("button");
     button.type = "button";
-    button.className = current ? "secondary-button is-active-plan" : requested ? "secondary-button" : "primary-button";
-    button.textContent = current ? "Active Plan" : requested ? "Requested" : changing ? "Change" : "Subscribe";
-    button.disabled = current || requested;
+    button.className = current ? "secondary-button is-active-plan" : "primary-button";
+    button.textContent = current ? "Active Plan" : changing ? "Change" : "Subscribe";
+    button.disabled = current;
     const offer = () => {
       const priceSource = selected?.price || plan.price || {};
       const base = planAmountLabel(priceSource.baseAmount);
@@ -18988,12 +18985,6 @@
       meta.textContent = subscription.graceUntil
         ? `Access continues until ${formatCalendarDate(subscription.graceUntil)}.`
         : "Complete payment to keep this workspace active.";
-    } else if (subscription.status === "pending_payment") {
-      title.textContent = `${subscription.pendingPlanName || subscription.planName || "This plan"} checkout is waiting.`;
-      meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
-    } else if (subscription.status === "pending_support") {
-      title.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
-      meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
     } else if (state.currentUser?.needsPlan) {
       title.textContent = "No active subscription";
       meta.textContent = "Choose a plan below to start.";
@@ -19001,16 +18992,14 @@
       title.textContent = "No active subscription";
       meta.textContent = "Choose a plan below.";
     }
-    if (subscription.status === "active" && subscription.pendingPlanName) {
-      pending.hidden = false;
-      pending.textContent = `${subscription.pendingPlanName} checkout is waiting to finish.`;
-    }
   }
 
+  let subscriptionPageRender = 0;
   async function renderSubscriptionPage() {
     const grid = $("plansPageGrid");
     const error = $("plansPageError");
     if (!grid || !state.api) return;
+    const renderId = ++subscriptionPageRender;
     error.hidden = true;
     grid.replaceChildren();
     const title = $("currentSubscriptionTitle");
@@ -19020,6 +19009,7 @@
         state.api.signupBilling().catch(loadError => ({ error: loadError })),
         state.api.listPublicPlans(),
       ]);
+      if (renderId !== subscriptionPageRender) return;
       if (billing?.error) {
         state.subscription = {};
         if (title) title.textContent = "Subscription";
@@ -19028,14 +19018,22 @@
       } else {
         renderCurrentSubscription(billing);
       }
-      const plans = Array.isArray(data.items) ? data.items : [];
+      const seen = new Set();
+      const plans = (Array.isArray(data.items) ? data.items : []).filter(plan => {
+        const id = String(plan?.planId || "");
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
       if (!plans.length) {
         error.hidden = false;
         error.textContent = "No plans are available yet.";
         return;
       }
+      grid.replaceChildren();
       plans.forEach(plan => grid.append(planCard(plan)));
     } catch (loadError) {
+      if (renderId !== subscriptionPageRender) return;
       if (title) title.textContent = "Subscription";
       const meta = $("currentSubscriptionMeta");
       if (meta) meta.textContent = loadError.message || "Subscription details could not be loaded.";
@@ -19167,8 +19165,6 @@
       if (subscription.status === "active") {
         const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
         summary.textContent = `${subscription.planName || "Plan"} is active${until}.`;
-      } else if (subscription.status === "pending_support") {
-        summary.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
       } else if (state.currentUser?.needsPlan) {
         summary.textContent = "Choose a plan to start.";
       } else {
