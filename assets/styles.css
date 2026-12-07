@@ -3809,7 +3809,8 @@ html.vv-keyboard-open .viewport-fit-modal {
   opacity: 1;
   gap: 8px;
 }
-.confirmation-submit-spinner {
+.confirmation-submit-spinner,
+.action-button-spinner {
   display: inline-block;
   width: 12px;
   height: 12px;
@@ -3818,6 +3819,18 @@ html.vv-keyboard-open .viewport-fit-modal {
   border-radius: 50%;
   animation: spin .7s linear infinite;
   flex: 0 0 auto;
+}
+.primary-button.is-busy,
+.secondary-button.is-busy {
+  opacity: 1;
+  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.secondary-button.is-busy .action-button-spinner {
+  border-color: rgba(15, 23, 42, .2);
+  border-top-color: var(--ink, #172321);
 }
 .confirmation-note {
   flex: 1 1 auto;

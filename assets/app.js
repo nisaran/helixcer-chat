@@ -18976,7 +18976,13 @@
       switcher.append(choice);
     });
     offer();
-    if (!button.disabled) button.addEventListener("click", () => openPlanConfirm(plan, selected));
+    if (!button.disabled) {
+      button.addEventListener("click", () => {
+        openPlanConfirm(plan, selected, { triggerButton: button }).catch((error) => {
+          showToast("Plan not started", error?.message || "The plan could not be started.", true);
+        });
+      });
+    }
     card.append(
       name,
       switcher,
@@ -19216,12 +19222,17 @@
     });
   }
 
-  function finishBillingDetails(payload) {
+  function finishBillingDetails(payload, { close = true } = {}) {
     const resolve = state.billingDetailsResolve;
     state.billingDetailsResolve = null;
     const dialog = $("billingDetailsDialog");
-    if (dialog?.open) dialog.close();
+    if (close && dialog?.open) dialog.close();
     if (resolve) resolve(payload);
+  }
+
+  function closeBillingDetailsDialog() {
+    const dialog = $("billingDetailsDialog");
+    if (dialog?.open) dialog.close();
   }
 
   async function loadWorkspaceBillingProfile(seed = null) {
@@ -19235,6 +19246,36 @@
     if (state.route === "workspace") renderWorkspaceProfile();
     else updateWorkspaceIdentity(state.workspaceProfile);
     return state.workspaceProfile;
+  }
+
+  function setActionButtonBusy(button, busy, label = "") {
+    if (!button) return;
+    if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent || label || "Continue";
+    const idleLabel = label || button.dataset.idleLabel || "Continue";
+    button.disabled = Boolean(busy);
+    button.classList.toggle("is-busy", Boolean(busy));
+    button.setAttribute("aria-busy", busy ? "true" : "false");
+    button.replaceChildren();
+    if (busy) {
+      const spinner = document.createElement("span");
+      spinner.className = "action-button-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      button.append(spinner, document.createTextNode(idleLabel));
+    } else {
+      button.textContent = idleLabel;
+      delete button.dataset.idleLabel;
+    }
+  }
+
+  function setBillingDetailsBusy(busy, label = "Save and continue") {
+    const dialog = $("billingDetailsDialog");
+    const submit = $("billingDetailsSaveButton");
+    const cancelButtons = dialog?.querySelectorAll('[data-action="close-billing-details"]') || [];
+    cancelButtons.forEach((button) => { button.disabled = Boolean(busy); });
+    dialog?.querySelectorAll("input, textarea").forEach((field) => {
+      field.readOnly = Boolean(busy);
+    });
+    setActionButtonBusy(submit, busy, busy ? "Saving…" : label);
   }
 
   async function ensureWorkspaceBillingDetails(seed = null, { forcePrompt = false } = {}) {
@@ -19252,6 +19293,7 @@
     }
     const payload = await requestBillingDetails(state.workspaceProfile || {});
     if (!payload) return false;
+    setBillingDetailsBusy(true, "Saving…");
     try {
       const response = await state.api.updateWorkspace(payload);
       state.workspaceProfile = normalizeWorkspaceProfile(response?.item || response?.workspace || { ...state.workspaceProfile, ...payload });
@@ -19259,11 +19301,15 @@
       if (state.route === "workspace") renderWorkspaceProfile();
       else updateWorkspaceIdentity(state.workspaceProfile);
       if (!workspaceBillingComplete(state.workspaceProfile)) {
+        setBillingDetailsBusy(false, "Save and continue");
         showToast("Billing details incomplete", "Enter name, company, phone, and full address, then save.", true);
         return false;
       }
+      setBillingDetailsBusy(false, "Save and continue");
+      closeBillingDetailsDialog();
       return true;
     } catch (error) {
+      setBillingDetailsBusy(false, "Save and continue");
       showToast("Billing details not saved", error.message || "The workspace could not be updated.", true);
       return false;
     }
@@ -19271,12 +19317,57 @@
 
   function submitBillingDetailsForm(event) {
     event.preventDefault();
+    const submit = $("billingDetailsSaveButton");
+    if (submit?.classList.contains("is-busy")) return;
     const payload = readBillingDetailsForm(event.currentTarget);
     if (!payload) return;
-    finishBillingDetails(payload);
+    finishBillingDetails(payload, { close: false });
   }
 
-  async function openPlanConfirm(plan, period, { billingRetried = false } = {}) {
+  async function startChosenPlanCheckout(plan, period, { wasRequired = false } = {}) {
+    const result = await state.api.choosePlan(plan.planId, period?.key || "");
+    if (result.checkout) {
+      const payment = await openRazorpayCheckout(result.checkout);
+      const confirmedPayment = await state.api.confirmRazorpaySubscription(payment);
+      if (state.currentUser) {
+        state.currentUser.needsPlan = false;
+        if (confirmedPayment.activated) state.currentUser.planBlocked = false;
+      }
+      const refundNote = confirmedPayment.creditRefunded && Number(confirmedPayment.creditRefunded) > 0
+        ? ` ₹${planAmountLabel(confirmedPayment.creditRefunded)} unused balance was credited.`
+        : "";
+      showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
+      if (wasRequired) {
+        setRoute("inbox");
+        replaceAppHash("#inbox");
+        await loadAll({ preserveSelection: false });
+        return;
+      }
+      await renderSubscriptionPage();
+      return;
+    }
+    if (result.redirect) {
+      location.assign(result.redirect);
+      return;
+    }
+    if (state.currentUser) {
+      state.currentUser.needsPlan = false;
+      if (result.activated) state.currentUser.planBlocked = false;
+    }
+    if (wasRequired) {
+      setRoute("inbox");
+      replaceAppHash("#inbox");
+      await loadAll({ preserveSelection: false });
+      return;
+    }
+    await renderSubscriptionPage();
+    const appliedCreditNote = result.credit?.creditAmount && Number(result.credit.creditAmount) > 0
+      ? ` Unused balance ₹${planAmountLabel(result.credit.creditAmount)} was applied.`
+      : "";
+    showToast("Plan updated", `${plan.name} is active.${appliedCreditNote}`);
+  }
+
+  async function openPlanConfirm(plan, period, { triggerButton = null } = {}) {
     const priceSource = period?.price || plan.price;
     const monthly = !period?.label && priceSource?.totalAmount !== "0.00";
     const priceLabel = `${planPriceText(priceSource)}${monthly ? " / month" : ""}`;
@@ -19285,75 +19376,59 @@
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
     const paid = priceSource?.totalAmount !== "0.00";
-    if (paid) {
-      const ready = await ensureWorkspaceBillingDetails(null, { forcePrompt: false });
-      if (!ready) return;
-    }
     const credit = state.subscriptionCredit;
     const creditNote = paid && credit?.creditAmount && Number(credit.creditAmount) > 0
       ? ` Unused balance of ₹${planAmountLabel(credit.creditAmount)} from your current plan will be deducted from this subscription.`
       : "";
-    const confirmed = await requestConfirmation({
-      eyebrow: "Confirm subscription",
-      title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
-      message: !paid
-        ? `${plan.name}${periodLabel} is ${priceLabel} and starts today${days ? ` for ${days} days` : ""}.`
-        : `${plan.name}${periodLabel} is ${priceLabel}.${creditNote} Confirming opens Razorpay checkout to start this subscription.`,
-      confirmLabel: changing ? "Change plan" : "Subscribe",
-      danger: false,
-    });
-    if (!confirmed || !state.api) return;
+    const confirmLabel = changing ? "Change plan" : "Subscribe";
+    if (triggerButton?.classList.contains("is-busy")) return;
+    if (triggerButton) setActionButtonBusy(triggerButton, true, "Opening…");
     try {
-      const result = await state.api.choosePlan(plan.planId, period?.key || "");
-      if (result.checkout) {
-        const payment = await openRazorpayCheckout(result.checkout);
-        const confirmedPayment = await state.api.confirmRazorpaySubscription(payment);
-        if (state.currentUser) {
-          state.currentUser.needsPlan = false;
-          if (confirmedPayment.activated) state.currentUser.planBlocked = false;
+      const confirmed = await requestConfirmation({
+        eyebrow: "Confirm subscription",
+        title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
+        message: !paid
+          ? `${plan.name}${periodLabel} is ${priceLabel} and starts today${days ? ` for ${days} days` : ""}.`
+          : `${plan.name}${periodLabel} is ${priceLabel}.${creditNote} Next you'll confirm billing details, then Razorpay checkout.`,
+        confirmLabel,
+        danger: false,
+        keepOpenOnConfirm: true,
+      });
+      if (triggerButton) setActionButtonBusy(triggerButton, false, changing ? "Change" : "Subscribe");
+      if (!confirmed || !state.api) {
+        closeConfirmation();
+        return;
+      }
+      setConfirmationBusy(true, paid ? "Continuing…" : "Starting…");
+      try {
+        if (paid) {
+          closeConfirmation();
+          const ready = await ensureWorkspaceBillingDetails(null, { forcePrompt: true });
+          if (!ready) return;
         }
-        const refundNote = confirmedPayment.creditRefunded && Number(confirmedPayment.creditRefunded) > 0
-          ? ` ₹${planAmountLabel(confirmedPayment.creditRefunded)} unused balance was credited.`
-          : "";
-        showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
-        if (wasRequired) {
-          setRoute("inbox");
-          replaceAppHash("#inbox");
-          await loadAll({ preserveSelection: false });
-          return;
+        try {
+          if (triggerButton) setActionButtonBusy(triggerButton, true, "Opening checkout…");
+          await startChosenPlanCheckout(plan, period, { wasRequired });
+        } catch (choiceError) {
+          if (isBillingDetailsRequiredError(choiceError)) {
+            const ready = await ensureWorkspaceBillingDetails(choiceError.billing || null, { forcePrompt: true });
+            if (!ready) return;
+            if (triggerButton) setActionButtonBusy(triggerButton, true, "Opening checkout…");
+            await startChosenPlanCheckout(plan, period, { wasRequired });
+            return;
+          }
+          throw choiceError;
+        } finally {
+          if (triggerButton) setActionButtonBusy(triggerButton, false, changing ? "Change" : "Subscribe");
         }
-        await renderSubscriptionPage();
-        return;
+      } catch (choiceError) {
+        showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
+      } finally {
+        closeConfirmation();
       }
-      if (result.redirect) {
-        location.assign(result.redirect);
-        return;
-      }
-      if (state.currentUser) {
-        state.currentUser.needsPlan = false;
-        if (result.activated) state.currentUser.planBlocked = false;
-      }
-      if (wasRequired) {
-        setRoute("inbox");
-        replaceAppHash("#inbox");
-        await loadAll({ preserveSelection: false });
-        return;
-      }
-      await renderSubscriptionPage();
-      const appliedCreditNote = result.credit?.creditAmount && Number(result.credit.creditAmount) > 0
-        ? ` Unused balance ₹${planAmountLabel(result.credit.creditAmount)} was applied.`
-        : "";
-      showToast("Plan updated", `${plan.name} is active.${appliedCreditNote}`);
-    } catch (choiceError) {
-      if (isBillingDetailsRequiredError(choiceError) && !billingRetried) {
-        const ready = await ensureWorkspaceBillingDetails(choiceError.billing || null, { forcePrompt: true });
-        if (ready) {
-          await openPlanConfirm(plan, period, { billingRetried: true });
-          return;
-        }
-        return;
-      }
-      showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
+    } catch (error) {
+      if (triggerButton) setActionButtonBusy(triggerButton, false, changing ? "Change" : "Subscribe");
+      throw error;
     }
   }
 
@@ -22343,7 +22418,10 @@
             $("signupName").focus();
           },
           "close-profile": () => $("profileDialog").close(),
-          "close-billing-details": () => finishBillingDetails(null),
+          "close-billing-details": () => {
+            if ($("billingDetailsSaveButton")?.classList.contains("is-busy")) return;
+            finishBillingDetails(null);
+          },
           "show-forgot-password": () => {
             setAuthPanel("forgot");
             setAuthAlert("");
@@ -22729,10 +22807,12 @@
     $("billingDetailsForm")?.addEventListener("submit", submitBillingDetailsForm);
     $("billingDetailsDialog")?.addEventListener("cancel", (event) => {
       event.preventDefault();
+      if ($("billingDetailsSaveButton")?.classList.contains("is-busy")) return;
       finishBillingDetails(null);
     });
     $("billingDetailsDialog")?.addEventListener("close", () => {
-      if (state.billingDetailsResolve) finishBillingDetails(null);
+      if ($("billingDetailsSaveButton")?.classList.contains("is-busy")) return;
+      if (state.billingDetailsResolve) finishBillingDetails(null, { close: false });
     });
     $("passwordForm").addEventListener("submit", (event) => {
       event.preventDefault();
