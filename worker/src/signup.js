@@ -1,6 +1,6 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
 import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
-import { startWorkspaceSubscription, subscriptionBillingSummary } from './razorpay-billing.js';
+import { startWorkspaceSubscription, subscriptionBillingSummary, unusedPlanCredit } from './razorpay-billing.js';
 import { ensureWorkspaceRoles } from './roles.js';
 import { sendTransactionalEmail } from './mail.js';
 
@@ -370,7 +370,10 @@ export async function signupBilling(env, workspaceId) {
     else if (choice.startsWith('support:') || choice.startsWith('razorpay:')) status = 'pending_support';
   } else if (razorpay?.graceUntil) {
     status = 'grace';
+  } else if (active && razorpay?.cancelAtPeriodEnd) {
+    status = 'cancel_scheduled';
   }
+  const credit = active ? await unusedPlanCredit(env, workspaceId) : null;
   return {
     ok: true,
     companyName: workspace?.name || '',
@@ -386,8 +389,20 @@ export async function signupBilling(env, workspaceId) {
       validThrough: active?.validThrough || '',
       validityDays: active?.validityDays || pending?.validityDays || null,
       graceUntil: razorpay?.graceUntil || '',
-      razorpayStatus: razorpay?.status || ''
+      razorpayStatus: razorpay?.status || '',
+      cancelAtPeriodEnd: Boolean(razorpay?.cancelAtPeriodEnd),
+      canCancel: Boolean(
+        active?.planId
+        && razorpay?.razorpaySubscriptionId
+        && ['active', 'authenticated'].includes(razorpay.status)
+        && !razorpay.cancelAtPeriodEnd
+      )
     },
+    credit: credit && credit.creditPaise > 0 ? {
+      creditAmount: credit.creditAmount,
+      remainingDays: credit.remainingDays,
+      validThrough: credit.validThrough
+    } : null,
     billing: price,
     supportUrl: status === 'pending_support' ? PAID_PLAN_SUPPORT_URL : ''
   };

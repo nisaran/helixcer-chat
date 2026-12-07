@@ -2,11 +2,34 @@ import {
   BILLING_PERIODS,
   addCalendarDays,
   assignWorkspacePlan,
-  businessToday
+  businessToday,
+  effectivePlan,
+  planPrice
 } from './plans.js';
 
 export const BILLING_GRACE_DAYS = 4;
 const RAZORPAY_API = 'https://api.razorpay.com/v1';
+
+export function calendarDaysRemaining(today, validThrough) {
+  if (!today || !validThrough || String(validThrough) < String(today)) return 0;
+  const start = Date.parse(`${today}T00:00:00Z`);
+  const end = Date.parse(`${validThrough}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+export function unusedBalancePaise({ periodTotalPaise, validityDays, remainingDays }) {
+  const total = Math.max(0, Math.round(Number(periodTotalPaise) || 0));
+  const days = Math.max(0, Math.round(Number(validityDays) || 0));
+  const left = Math.max(0, Math.min(days, Math.round(Number(remainingDays) || 0)));
+  if (!total || !days || !left) return 0;
+  return Math.round(total * left / days);
+}
+
+function formatPaise(paise) {
+  const abs = Math.abs(Math.round(Number(paise) || 0));
+  return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
 
 function billingError(status, message) {
   const error = new Error(message);
@@ -129,17 +152,7 @@ async function subscriptionByRazorpayId(env, razorpaySubscriptionId) {
 }
 
 async function saveSubscriptionRow(env, row) {
-  await env.DB.prepare(`INSERT INTO workspace_subscriptions
-      (subscription_row_id,workspace_id,plan_id,period_key,razorpay_plan_id,razorpay_subscription_id,
-       status,grace_until,current_start,current_end,last_payment_id,created_at,updated_at)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
-    ON CONFLICT(razorpay_subscription_id) DO UPDATE SET
-      status=excluded.status,
-      grace_until=excluded.grace_until,
-      current_start=excluded.current_start,
-      current_end=excluded.current_end,
-      last_payment_id=excluded.last_payment_id,
-      updated_at=excluded.updated_at`).bind(
+  const values = [
     row.subscription_row_id,
     row.workspace_id,
     row.plan_id,
@@ -152,8 +165,92 @@ async function saveSubscriptionRow(env, row) {
     row.current_end || '',
     row.last_payment_id || '',
     row.created_at,
-    row.updated_at
-  ).run();
+    row.updated_at,
+    Number(row.credit_paise) || 0,
+    Number(row.cancel_at_period_end) ? 1 : 0,
+    row.replaces_subscription_id || ''
+  ];
+  try {
+    await env.DB.prepare(`INSERT INTO workspace_subscriptions
+        (subscription_row_id,workspace_id,plan_id,period_key,razorpay_plan_id,razorpay_subscription_id,
+         status,grace_until,current_start,current_end,last_payment_id,created_at,updated_at,
+         credit_paise,cancel_at_period_end,replaces_subscription_id)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+      ON CONFLICT(razorpay_subscription_id) DO UPDATE SET
+        status=excluded.status,
+        grace_until=excluded.grace_until,
+        current_start=excluded.current_start,
+        current_end=excluded.current_end,
+        last_payment_id=excluded.last_payment_id,
+        credit_paise=excluded.credit_paise,
+        cancel_at_period_end=excluded.cancel_at_period_end,
+        replaces_subscription_id=excluded.replaces_subscription_id,
+        updated_at=excluded.updated_at`).bind(...values).run();
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+    await env.DB.prepare(`INSERT INTO workspace_subscriptions
+        (subscription_row_id,workspace_id,plan_id,period_key,razorpay_plan_id,razorpay_subscription_id,
+         status,grace_until,current_start,current_end,last_payment_id,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+      ON CONFLICT(razorpay_subscription_id) DO UPDATE SET
+        status=excluded.status,
+        grace_until=excluded.grace_until,
+        current_start=excluded.current_start,
+        current_end=excluded.current_end,
+        last_payment_id=excluded.last_payment_id,
+        updated_at=excluded.updated_at`).bind(...values.slice(0, 13)).run();
+  }
+}
+
+export async function unusedPlanCredit(env, workspaceId) {
+  const empty = {
+    creditPaise: 0,
+    creditAmount: '0.00',
+    remainingDays: 0,
+    validityDays: 0,
+    periodTotalPaise: 0,
+    periodTotalAmount: '0.00',
+    planId: '',
+    planName: '',
+    periodKey: '',
+    validThrough: ''
+  };
+  const active = await effectivePlan(env, workspaceId);
+  if (!active?.planId || !active.validThrough) return empty;
+  const today = businessToday();
+  const remainingDays = calendarDaysRemaining(today, active.validThrough);
+  if (remainingDays <= 0) return empty;
+  const plan = await env.DB.prepare('SELECT name, base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
+    .bind(active.planId).first();
+  if (!plan) return empty;
+  let basePaise = Number(plan.base_amount_paise) || 0;
+  if (active.periodKey) {
+    try {
+      const period = await env.DB.prepare(`SELECT base_amount_paise FROM plan_periods
+        WHERE plan_id=?1 AND period_key=?2`).bind(active.planId, active.periodKey).first();
+      if (period) basePaise = Number(period.base_amount_paise) || 0;
+    } catch (error) {
+      if (!missingTable(error)) throw error;
+    }
+  }
+  const priced = planPrice(basePaise, plan.tax_rate_bps);
+  const periodTotalPaise = Math.round(Number(priced.baseAmount) * 100) + Math.round(Number(priced.taxAmount) * 100);
+  const validityDays = Number(active.validityDays)
+    || periodCatalog(active.periodKey)?.validityDays
+    || remainingDays;
+  const creditPaise = unusedBalancePaise({ periodTotalPaise, validityDays, remainingDays });
+  return {
+    creditPaise,
+    creditAmount: formatPaise(creditPaise),
+    remainingDays,
+    validityDays,
+    periodTotalPaise,
+    periodTotalAmount: formatPaise(periodTotalPaise),
+    planId: active.planId,
+    planName: active.name || plan.name || '',
+    periodKey: active.periodKey || '',
+    validThrough: active.validThrough || ''
+  };
 }
 
 async function cancelOpenCheckouts(env, workspaceId) {
@@ -211,6 +308,29 @@ async function clearGrace(env, razorpaySubscriptionId, status, extras = {}) {
   ).run();
 }
 
+async function activeRazorpaySubscription(env, workspaceId) {
+  const row = await latestSubscription(env, workspaceId);
+  if (!row) return null;
+  if (!['active', 'authenticated', 'cancel_scheduled'].includes(row.status)) return null;
+  return row;
+}
+
+async function cancelRazorpaySubscription(env, razorpaySubscriptionId, { atCycleEnd = true } = {}) {
+  try {
+    return await razorpayRequest(env, 'POST', `/subscriptions/${encodeURIComponent(razorpaySubscriptionId)}/cancel`, {
+      cancel_at_cycle_end: atCycleEnd ? 1 : 0
+    });
+  } catch (error) {
+    if (atCycleEnd) {
+      // Some states only allow immediate cancel.
+      return await razorpayRequest(env, 'POST', `/subscriptions/${encodeURIComponent(razorpaySubscriptionId)}/cancel`, {
+        cancel_at_cycle_end: 0
+      });
+    }
+    throw error;
+  }
+}
+
 export async function startWorkspaceSubscription(env, principal, payload = {}) {
   requireRazorpayConfig(env);
   const workspaceId = principal?.workspace?.workspaceId;
@@ -226,16 +346,121 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
   const planId = String(payload.planId || '').trim();
   const periodKey = String(payload.periodKey || '').trim();
   const { plan, period, razorpayPlanId } = await loadPayablePeriod(env, planId, periodKey);
+  const catalog = periodCatalog(periodKey);
+  const newPrice = planPrice(period.base_amount_paise, plan.tax_rate_bps);
+  const newTotalPaise = Math.round(Number(newPrice.baseAmount) * 100) + Math.round(Number(newPrice.taxAmount) * 100);
+  const credit = await unusedPlanCredit(env, workspaceId);
+  const creditPaise = Math.min(credit.creditPaise, newTotalPaise);
+  const payablePaise = Math.max(0, newTotalPaise - creditPaise);
 
-  const existing = await latestSubscription(env, workspaceId);
-  if (existing && ['active', 'authenticated'].includes(existing.status)
-    && existing.plan_id === planId && existing.period_key === periodKey) {
+  const existing = await activeRazorpaySubscription(env, workspaceId);
+  if (existing && existing.plan_id === planId && existing.period_key === periodKey && existing.status !== 'cancel_scheduled') {
     return {
       ok: true,
       activated: true,
       redirect: '',
       checkout: null,
+      credit: {
+        creditAmount: formatPaise(creditPaise),
+        payableAmount: formatPaise(payablePaise),
+        newAmount: formatPaise(newTotalPaise),
+        remainingDays: credit.remainingDays
+      },
       subscription: existing
+    };
+  }
+
+  // Prefer Razorpay's immediate plan update when an active mandate already exists.
+  if (existing && ['active', 'authenticated'].includes(existing.status) && existing.razorpay_plan_id !== razorpayPlanId) {
+    try {
+      const updated = await razorpayRequest(env, 'PATCH', `/subscriptions/${encodeURIComponent(existing.razorpay_subscription_id)}`, {
+        plan_id: razorpayPlanId,
+        schedule_change_at: 'now',
+        customer_notify: 1
+      });
+      const now = new Date().toISOString();
+      await env.DB.prepare(`UPDATE workspace_subscriptions
+        SET plan_id=?2, period_key=?3, razorpay_plan_id=?4, status=?5, credit_paise=?6,
+            cancel_at_period_end=0, grace_until='', updated_at=?7
+        WHERE razorpay_subscription_id=?1`).bind(
+        existing.razorpay_subscription_id,
+        planId,
+        periodKey,
+        razorpayPlanId,
+        updated.status || 'active',
+        creditPaise,
+        now
+      ).run().catch(async () => {
+        await env.DB.prepare(`UPDATE workspace_subscriptions
+          SET plan_id=?2, period_key=?3, razorpay_plan_id=?4, status=?5, grace_until='', updated_at=?6
+          WHERE razorpay_subscription_id=?1`).bind(
+          existing.razorpay_subscription_id,
+          planId,
+          periodKey,
+          razorpayPlanId,
+          updated.status || 'active',
+          now
+        ).run();
+      });
+      await activatePlanForSubscription(env, {
+        workspace_id: workspaceId,
+        plan_id: planId,
+        period_key: periodKey
+      }, principal);
+      return {
+        ok: true,
+        activated: true,
+        updated: true,
+        redirect: '',
+        checkout: null,
+        credit: {
+          creditAmount: formatPaise(creditPaise),
+          payableAmount: formatPaise(payablePaise),
+          newAmount: formatPaise(newTotalPaise),
+          remainingDays: credit.remainingDays
+        },
+        plan: { planId, name: plan.name, periodKey, periodLabel: catalog?.label || '' }
+      };
+    } catch {
+      // UPI/emandate mandates often cannot update in place; fall through to checkout.
+    }
+  }
+
+  // Unused balance already covers the first term: switch locally and stop renewals on the old plan.
+  if (payablePaise <= 0) {
+    if (existing?.razorpay_subscription_id) {
+      try {
+        await cancelRazorpaySubscription(env, existing.razorpay_subscription_id, { atCycleEnd: true });
+        await env.DB.prepare(`UPDATE workspace_subscriptions
+          SET status='cancel_scheduled', cancel_at_period_end=1, updated_at=?2
+          WHERE razorpay_subscription_id=?1`)
+          .bind(existing.razorpay_subscription_id, new Date().toISOString()).run().catch(async () => {
+            await env.DB.prepare(`UPDATE workspace_subscriptions
+              SET status='cancel_scheduled', updated_at=?2 WHERE razorpay_subscription_id=?1`)
+              .bind(existing.razorpay_subscription_id, new Date().toISOString()).run();
+          });
+      } catch {
+        // Keep access via the new assignment even if Razorpay cancel fails.
+      }
+    }
+    await activatePlanForSubscription(env, {
+      workspace_id: workspaceId,
+      plan_id: planId,
+      period_key: periodKey
+    }, principal);
+    return {
+      ok: true,
+      activated: true,
+      credited: true,
+      redirect: '',
+      checkout: null,
+      credit: {
+        creditAmount: formatPaise(creditPaise),
+        payableAmount: '0.00',
+        newAmount: formatPaise(newTotalPaise),
+        remainingDays: credit.remainingDays
+      },
+      plan: { planId, name: plan.name, periodKey, periodLabel: catalog?.label || '' }
     };
   }
 
@@ -250,7 +475,9 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
       workspace_id: workspaceId,
       plan_id: planId,
       period_key: periodKey,
-      plan_name: plan.name
+      plan_name: plan.name,
+      credit_paise: String(creditPaise),
+      payable_paise: String(payablePaise)
     }
   });
 
@@ -268,13 +495,18 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
     current_end: '',
     last_payment_id: '',
     created_at: now,
-    updated_at: now
+    updated_at: now,
+    credit_paise: creditPaise,
+    cancel_at_period_end: 0,
+    replaces_subscription_id: existing?.razorpay_subscription_id || ''
   };
   await saveSubscriptionRow(env, row);
   await env.DB.prepare(`UPDATE workspaces SET plan_choice=?2, updated_at=?3 WHERE workspace_id=?1`)
     .bind(workspaceId, `razorpay:${planId}:${periodKey}`, now).run();
 
-  const catalog = periodCatalog(periodKey);
+  const description = creditPaise > 0
+    ? `${plan.name} · ${catalog?.label || periodKey} · ₹${formatPaise(payablePaise)} after ₹${formatPaise(creditPaise)} credit`
+    : `${plan.name} · ${catalog?.label || periodKey}`;
   return {
     ok: true,
     activated: false,
@@ -283,7 +515,7 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
       key: apiKey(env),
       subscription_id: created.id,
       name: 'Helixcer Chat',
-      description: `${plan.name} · ${catalog?.label || periodKey}`,
+      description,
       prefill: {
         name: principal?.user?.displayName || principal?.user?.email || '',
         email: principal?.user?.email || '',
@@ -293,8 +525,16 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
       notes: {
         workspace_id: workspaceId,
         plan_id: planId,
-        period_key: periodKey
+        period_key: periodKey,
+        credit_paise: String(creditPaise),
+        payable_paise: String(payablePaise)
       }
+    },
+    credit: {
+      creditAmount: formatPaise(creditPaise),
+      payableAmount: formatPaise(payablePaise),
+      newAmount: formatPaise(newTotalPaise),
+      remainingDays: credit.remainingDays
     },
     plan: { planId, name: plan.name, periodKey, periodLabel: catalog?.label || '' }
   };
@@ -333,6 +573,44 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
     now
   ).run();
 
+  const creditPaise = Math.max(0, Number(row.credit_paise) || 0);
+  let refundedAmount = '0.00';
+  if (creditPaise > 0 && paymentId) {
+    try {
+      const payment = await razorpayRequest(env, 'GET', `/payments/${encodeURIComponent(paymentId)}`);
+      const paid = Math.max(0, Number(payment.amount) || 0);
+      const refundAmount = Math.min(creditPaise, paid);
+      if (refundAmount > 0) {
+        await razorpayRequest(env, 'POST', `/payments/${encodeURIComponent(paymentId)}/refund`, {
+          amount: refundAmount,
+          notes: {
+            reason: 'unused_balance_credit',
+            workspace_id: workspaceId
+          }
+        });
+        refundedAmount = formatPaise(refundAmount);
+      }
+    } catch {
+      // Plan still activates; credit refund can be handled manually if Razorpay rejects it.
+    }
+  }
+
+  if (row.replaces_subscription_id) {
+    try {
+      await cancelRazorpaySubscription(env, row.replaces_subscription_id, { atCycleEnd: true });
+      await env.DB.prepare(`UPDATE workspace_subscriptions
+        SET status='cancel_scheduled', cancel_at_period_end=1, updated_at=?2
+        WHERE razorpay_subscription_id=?1`)
+        .bind(row.replaces_subscription_id, now).run().catch(async () => {
+          await env.DB.prepare(`UPDATE workspace_subscriptions
+            SET status='cancel_scheduled', updated_at=?2 WHERE razorpay_subscription_id=?1`)
+            .bind(row.replaces_subscription_id, now).run();
+        });
+    } catch {
+      // New subscription is already paid; keep going.
+    }
+  }
+
   if (['active', 'authenticated'].includes(status)) {
     await activatePlanForSubscription(env, row, principal);
   }
@@ -341,7 +619,40 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
     ok: true,
     activated: ['active', 'authenticated'].includes(status),
     status,
-    subscriptionId
+    subscriptionId,
+    creditRefunded: refundedAmount
+  };
+}
+
+export async function cancelWorkspaceSubscription(env, principal) {
+  requireRazorpayConfig(env);
+  const workspaceId = principal?.workspace?.workspaceId;
+  if (!workspaceId) throw billingError(401, 'Sign in to cancel the subscription.');
+  const active = await effectivePlan(env, workspaceId);
+  if (!active?.planId) throw billingError(409, 'There is no active subscription to cancel.');
+  const row = await activeRazorpaySubscription(env, workspaceId);
+  const now = new Date().toISOString();
+  if (row?.razorpay_subscription_id) {
+    await cancelRazorpaySubscription(env, row.razorpay_subscription_id, { atCycleEnd: true });
+    try {
+      await env.DB.prepare(`UPDATE workspace_subscriptions
+        SET status='cancel_scheduled', cancel_at_period_end=1, updated_at=?2
+        WHERE razorpay_subscription_id=?1`)
+        .bind(row.razorpay_subscription_id, now).run();
+    } catch (error) {
+      if (!missingTable(error)) throw error;
+      await env.DB.prepare(`UPDATE workspace_subscriptions
+        SET status='cancel_scheduled', updated_at=?2 WHERE razorpay_subscription_id=?1`)
+        .bind(row.razorpay_subscription_id, now).run();
+    }
+  }
+  // Keep current assignment until validThrough; do not shorten access.
+  return {
+    ok: true,
+    cancelled: true,
+    cancelAtPeriodEnd: true,
+    validThrough: active.validThrough || '',
+    planName: active.name || ''
   };
 }
 
@@ -423,6 +734,13 @@ export async function handleRazorpayBillingWebhook(env, request) {
   }
 
   if (event === 'subscription.cancelled' || event === 'subscription.completed') {
+    // Intentional cancel-at-period-end keeps access until the current assignment ends.
+    if (Number(row.cancel_at_period_end) === 1 || row.status === 'cancel_scheduled') {
+      await env.DB.prepare(`UPDATE workspace_subscriptions
+        SET status='cancelled', grace_until='', updated_at=?2 WHERE razorpay_subscription_id=?1`)
+        .bind(razorpaySubscriptionId, new Date().toISOString()).run();
+      return { ok: true, event, workspaceId: row.workspace_id, cancelAtPeriodEnd: true };
+    }
     const graceUntil = await markGrace(env, row, subscription?.status || 'cancelled');
     return { ok: true, event, workspaceId: row.workspace_id, graceUntil };
   }
@@ -478,7 +796,9 @@ export async function subscriptionBillingSummary(env, workspaceId) {
     periodLabel: catalog?.label || '',
     razorpaySubscriptionId: row.razorpay_subscription_id,
     graceUntil: row.grace_until || '',
-    currentEnd: row.current_end || ''
+    currentEnd: row.current_end || '',
+    cancelAtPeriodEnd: Number(row.cancel_at_period_end) === 1 || row.status === 'cancel_scheduled',
+    creditPaise: Number(row.credit_paise) || 0
   };
 }
 
