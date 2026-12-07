@@ -1227,6 +1227,8 @@
                 <label class="field-label form-span"><span>Workspace ID <span class="field-optional">Read only</span></span><span class="workspace-id-row"><input class="text-field workspace-id-field" id="workspaceId" type="text" readonly aria-readonly="true" data-workspace-immutable autocomplete="off"><button class="secondary-button" type="button" data-action="copy-workspace-id" aria-label="Copy workspace ID">Copy</button></span></label>
                 <label class="field-label">Workspace display name<input class="text-field" id="workspaceDisplayName" name="displayName" required maxlength="120" autocomplete="organization" placeholder="Helixcer workspace"></label>
                 <label class="field-label">Registered company name<input class="text-field" id="workspaceRegisteredName" name="registeredName" maxlength="180" autocomplete="organization" placeholder="Legal registered name"></label>
+                <label class="field-label">Billing contact name<input class="text-field" id="workspaceBillingName" name="billingName" maxlength="120" autocomplete="name" placeholder="Name on invoices"></label>
+                <label class="field-label">Billing phone<input class="text-field" id="workspacePhone" name="phone" maxlength="32" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
               </div>
             </fieldset>
             <fieldset class="workspace-form-section">
@@ -2043,6 +2045,38 @@
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-action="cancel-confirmation">Cancel</button>
         <button class="danger-button" id="confirmationSubmit" type="submit">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal viewport-fit-modal" id="billingDetailsDialog" aria-labelledby="billingDetailsTitle">
+    <form class="modal-card" id="billingDetailsForm" autocomplete="on">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Billing details</p>
+          <h2 id="billingDetailsTitle">Add billing details</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-billing-details" aria-label="Close billing details">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="modal-copy" id="billingDetailsMessage">These details are saved to your workspace and used for subscription invoices.</p>
+      <div class="form-grid">
+        <label class="field-label form-span">Billing contact name<input class="text-field" id="billingDetailsName" name="billingName" required maxlength="120" autocomplete="name" placeholder="Name on invoices"></label>
+        <label class="field-label form-span">Company name<input class="text-field" id="billingDetailsCompany" name="registeredName" required maxlength="180" autocomplete="organization" placeholder="Legal registered name"></label>
+        <label class="field-label form-span">Phone<input class="text-field" id="billingDetailsPhone" name="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
+        <label class="field-label form-span">Address line 1<input class="text-field" id="billingDetailsAddressLine1" name="addressLine1" required maxlength="180" autocomplete="address-line1" placeholder="Building, street or area"></label>
+        <label class="field-label form-span"><span>Address line 2 <span class="field-optional">Optional</span></span><input class="text-field" id="billingDetailsAddressLine2" name="addressLine2" maxlength="180" autocomplete="address-line2" placeholder="Suite, floor or landmark"></label>
+        <label class="field-label">City<input class="text-field" id="billingDetailsCity" name="city" required maxlength="100" autocomplete="address-level2"></label>
+        <label class="field-label">State / region<input class="text-field" id="billingDetailsState" name="state" required maxlength="100" autocomplete="address-level1"></label>
+        <label class="field-label">Postal code<input class="text-field" id="billingDetailsPostalCode" name="postalCode" required maxlength="24" autocomplete="postal-code"></label>
+        <label class="field-label">Country<input class="text-field" id="billingDetailsCountry" name="country" required maxlength="100" autocomplete="country-name" placeholder="India"></label>
+        <label class="field-label form-span"><span>GSTIN <span class="field-optional">Optional</span></span><input class="text-field text-uppercase" id="billingDetailsGstin" name="gstin" maxlength="15" inputmode="text" autocomplete="off" placeholder="22AAAAA0000A1Z5"></label>
+      </div>
+      <div class="modal-actions">
+        <span class="profile-save-state" id="billingDetailsSaveState" role="status" aria-live="polite"></span>
+        <button class="secondary-button" type="button" data-action="close-billing-details">Cancel</button>
+        <button class="primary-button" id="billingDetailsSaveButton" type="submit">Save and continue</button>
       </div>
     </form>
   </dialog>

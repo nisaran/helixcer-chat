@@ -11,7 +11,8 @@ import {
   totalCountForPeriod,
   unusedBalancePaise,
   verifyCheckoutSignature,
-  verifyWebhookSignature
+  verifyWebhookSignature,
+  workspaceBillingComplete
 } from '../src/razorpay-billing.js';
 
 class TestD1Statement {
@@ -98,6 +99,30 @@ test('unused balance is prorated from remaining validity days', () => {
   assert.equal(unusedBalancePaise({ periodTotalPaise: 10000, validityDays: 100, remainingDays: 40 }), 4000);
   assert.equal(unusedBalancePaise({ periodTotalPaise: 19900, validityDays: 90, remainingDays: 0 }), 0);
   assert.equal(unusedBalancePaise({ periodTotalPaise: 0, validityDays: 7, remainingDays: 7 }), 0);
+});
+
+test('paid subscriptions require complete workspace billing details', () => {
+  assert.equal(workspaceBillingComplete({}), false);
+  assert.equal(workspaceBillingComplete({
+    billingName: 'Nisar',
+    registeredName: 'Helixcer',
+    phone: '+919876543210',
+    addressLine1: '12 MG Road',
+    city: 'Bengaluru',
+    state: 'KA',
+    postalCode: '560001',
+    country: 'India'
+  }), true);
+  assert.equal(workspaceBillingComplete({
+    billingName: 'Nisar',
+    registeredName: 'Helixcer',
+    phone: '',
+    addressLine1: '12 MG Road',
+    city: 'Bengaluru',
+    state: 'KA',
+    postalCode: '560001',
+    country: 'India'
+  }), false);
 });
 
 test('checkout and webhook signatures verify with HMAC SHA256', async () => {

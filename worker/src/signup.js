@@ -291,6 +291,7 @@ export async function chooseSignupPlan(env, principal, payload = {}) {
   try {
     return await startWorkspaceSubscription(env, principal, { planId, periodKey: period.key });
   } catch (error) {
+    if (error?.code === 'billing_details_required') throw error;
     // Keep the support path when Razorpay is missing, unmapped, or temporarily unavailable.
     if ([409, 502, 503].includes(Number(error?.status))) return fallbackToSupport();
     throw error;
