@@ -1585,6 +1585,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       ok: false,
       error: message,
       ...(error.code ? { code: String(error.code).slice(0, 80) } : {}),
+      ...(error.billing ? { billing: error.billing } : {}),
       ...(error.replyWindowExpiresAt ? { replyWindowExpiresAt: error.replyWindowExpiresAt } : {})
     }, status), cors);
   }
@@ -3837,9 +3838,17 @@ function partitionFacebookMessengerAppPayload(payload) {
 }
 
 async function getWorkspaceProfile(env, workspaceId) {
-  const row = await env.DB.prepare(`SELECT workspace_id,name,registered_name,address_line1,address_line2,
-      city,state,postal_code,country,gstin,tax_details
-    FROM workspaces WHERE workspace_id=?1 LIMIT 1`).bind(workspaceId).first();
+  let row;
+  try {
+    row = await env.DB.prepare(`SELECT workspace_id,name,registered_name,billing_name,phone,address_line1,address_line2,
+        city,state,postal_code,country,gstin,tax_details
+      FROM workspaces WHERE workspace_id=?1 LIMIT 1`).bind(workspaceId).first();
+  } catch (error) {
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    row = await env.DB.prepare(`SELECT workspace_id,name,registered_name,address_line1,address_line2,
+        city,state,postal_code,country,gstin,tax_details
+      FROM workspaces WHERE workspace_id=?1 LIMIT 1`).bind(workspaceId).first();
+  }
   if (!row) throw httpError(404, 'Workspace not found.');
   return workspaceProfileView(row);
 }
@@ -4060,6 +4069,8 @@ function workspaceProfileView(row) {
     workspaceId: String(row.workspace_id || ''),
     displayName: String(row.name || ''),
     registeredName: String(row.registered_name || ''),
+    billingName: String(row.billing_name || ''),
+    phone: String(row.phone || ''),
     addressLine1: String(row.address_line1 || ''),
     addressLine2: String(row.address_line2 || ''),
     city: String(row.city || ''),
@@ -4076,6 +4087,8 @@ async function updateWorkspaceProfile(env, workspaceId, payload, principal) {
   const fields = [
     ['displayName', 'Workspace display name', 120, false],
     ['registeredName', 'Registered company name', 200, true],
+    ['billingName', 'Billing contact name', 120, true],
+    ['phone', 'Billing phone', 32, true],
     ['addressLine1', 'Address line 1', 240, true],
     ['addressLine2', 'Address line 2', 240, true],
     ['city', 'City', 120, true],
@@ -4100,32 +4113,70 @@ async function updateWorkspaceProfile(env, workspaceId, payload, principal) {
       throw httpError(400, 'GSTIN must be a valid 15-character Indian GST number.');
     }
   }
+  if (values.phone) {
+    const phone = String(values.phone).replace(/[\s()-]/g, '');
+    if (!/^\+?[0-9]{8,15}$/.test(phone)) throw httpError(400, 'Enter a valid billing phone number.');
+    values.phone = phone;
+  }
   const present = key => Object.prototype.hasOwnProperty.call(values, key);
   const now = new Date().toISOString();
-  const result = await env.DB.prepare(`UPDATE workspaces SET
-      name=CASE WHEN ?2=1 THEN ?3 ELSE name END,
-      registered_name=CASE WHEN ?4=1 THEN ?5 ELSE registered_name END,
-      address_line1=CASE WHEN ?6=1 THEN ?7 ELSE address_line1 END,
-      address_line2=CASE WHEN ?8=1 THEN ?9 ELSE address_line2 END,
-      city=CASE WHEN ?10=1 THEN ?11 ELSE city END,
-      state=CASE WHEN ?12=1 THEN ?13 ELSE state END,
-      postal_code=CASE WHEN ?14=1 THEN ?15 ELSE postal_code END,
-      country=CASE WHEN ?16=1 THEN ?17 ELSE country END,
-      gstin=CASE WHEN ?18=1 THEN ?19 ELSE gstin END,
-      tax_details=CASE WHEN ?20=1 THEN ?21 ELSE tax_details END,
-      updated_at=?22
-    WHERE workspace_id=?1`)
-    .bind(workspaceId,
-      present('displayName') ? 1 : 0, values.displayName || '',
-      present('registeredName') ? 1 : 0, values.registeredName || '',
-      present('addressLine1') ? 1 : 0, values.addressLine1 || '',
-      present('addressLine2') ? 1 : 0, values.addressLine2 || '',
-      present('city') ? 1 : 0, values.city || '',
-      present('state') ? 1 : 0, values.state || '',
-      present('postalCode') ? 1 : 0, values.postalCode || '',
-      present('country') ? 1 : 0, values.country || '',
-      present('gstin') ? 1 : 0, values.gstin || '',
-      present('taxDetails') ? 1 : 0, values.taxDetails || '', now).run();
+  let result;
+  try {
+    result = await env.DB.prepare(`UPDATE workspaces SET
+        name=CASE WHEN ?2=1 THEN ?3 ELSE name END,
+        registered_name=CASE WHEN ?4=1 THEN ?5 ELSE registered_name END,
+        billing_name=CASE WHEN ?6=1 THEN ?7 ELSE billing_name END,
+        phone=CASE WHEN ?8=1 THEN ?9 ELSE phone END,
+        address_line1=CASE WHEN ?10=1 THEN ?11 ELSE address_line1 END,
+        address_line2=CASE WHEN ?12=1 THEN ?13 ELSE address_line2 END,
+        city=CASE WHEN ?14=1 THEN ?15 ELSE city END,
+        state=CASE WHEN ?16=1 THEN ?17 ELSE state END,
+        postal_code=CASE WHEN ?18=1 THEN ?19 ELSE postal_code END,
+        country=CASE WHEN ?20=1 THEN ?21 ELSE country END,
+        gstin=CASE WHEN ?22=1 THEN ?23 ELSE gstin END,
+        tax_details=CASE WHEN ?24=1 THEN ?25 ELSE tax_details END,
+        updated_at=?26
+      WHERE workspace_id=?1`)
+      .bind(workspaceId,
+        present('displayName') ? 1 : 0, values.displayName || '',
+        present('registeredName') ? 1 : 0, values.registeredName || '',
+        present('billingName') ? 1 : 0, values.billingName || '',
+        present('phone') ? 1 : 0, values.phone || '',
+        present('addressLine1') ? 1 : 0, values.addressLine1 || '',
+        present('addressLine2') ? 1 : 0, values.addressLine2 || '',
+        present('city') ? 1 : 0, values.city || '',
+        present('state') ? 1 : 0, values.state || '',
+        present('postalCode') ? 1 : 0, values.postalCode || '',
+        present('country') ? 1 : 0, values.country || '',
+        present('gstin') ? 1 : 0, values.gstin || '',
+        present('taxDetails') ? 1 : 0, values.taxDetails || '', now).run();
+  } catch (error) {
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    result = await env.DB.prepare(`UPDATE workspaces SET
+        name=CASE WHEN ?2=1 THEN ?3 ELSE name END,
+        registered_name=CASE WHEN ?4=1 THEN ?5 ELSE registered_name END,
+        address_line1=CASE WHEN ?6=1 THEN ?7 ELSE address_line1 END,
+        address_line2=CASE WHEN ?8=1 THEN ?9 ELSE address_line2 END,
+        city=CASE WHEN ?10=1 THEN ?11 ELSE city END,
+        state=CASE WHEN ?12=1 THEN ?13 ELSE state END,
+        postal_code=CASE WHEN ?14=1 THEN ?15 ELSE postal_code END,
+        country=CASE WHEN ?16=1 THEN ?17 ELSE country END,
+        gstin=CASE WHEN ?18=1 THEN ?19 ELSE gstin END,
+        tax_details=CASE WHEN ?20=1 THEN ?21 ELSE tax_details END,
+        updated_at=?22
+      WHERE workspace_id=?1`)
+      .bind(workspaceId,
+        present('displayName') ? 1 : 0, values.displayName || '',
+        present('registeredName') ? 1 : 0, values.registeredName || '',
+        present('addressLine1') ? 1 : 0, values.addressLine1 || '',
+        present('addressLine2') ? 1 : 0, values.addressLine2 || '',
+        present('city') ? 1 : 0, values.city || '',
+        present('state') ? 1 : 0, values.state || '',
+        present('postalCode') ? 1 : 0, values.postalCode || '',
+        present('country') ? 1 : 0, values.country || '',
+        present('gstin') ? 1 : 0, values.gstin || '',
+        present('taxDetails') ? 1 : 0, values.taxDetails || '', now).run();
+  }
   if (!result.meta?.changes) throw httpError(404, 'Workspace not found.');
   await audit(env, principal, 'update', 'workspace', workspaceId, { fields: Object.keys(values) });
   return getWorkspaceProfile(env, workspaceId);

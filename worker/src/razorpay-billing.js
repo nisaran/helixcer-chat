@@ -117,6 +117,41 @@ async function razorpayRequest(env, method, path, body) {
   return data;
 }
 
+export function workspaceBillingComplete(profile = {}) {
+  const required = ['billingName', 'registeredName', 'phone', 'addressLine1', 'city', 'state', 'postalCode', 'country'];
+  return required.every((key) => String(profile?.[key] || '').trim().length > 0);
+}
+
+async function loadWorkspaceBillingProfile(env, workspaceId) {
+  let row;
+  try {
+    row = await env.DB.prepare(`SELECT workspace_id,name,registered_name,billing_name,phone,address_line1,address_line2,
+        city,state,postal_code,country,gstin,tax_details
+      FROM workspaces WHERE workspace_id=?1 LIMIT 1`).bind(workspaceId).first();
+  } catch (error) {
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    row = await env.DB.prepare(`SELECT workspace_id,name,registered_name,address_line1,address_line2,
+        city,state,postal_code,country,gstin,tax_details
+      FROM workspaces WHERE workspace_id=?1 LIMIT 1`).bind(workspaceId).first();
+  }
+  if (!row) return null;
+  return {
+    workspaceId: String(row.workspace_id || ''),
+    displayName: String(row.name || ''),
+    registeredName: String(row.registered_name || ''),
+    billingName: String(row.billing_name || ''),
+    phone: String(row.phone || ''),
+    addressLine1: String(row.address_line1 || ''),
+    addressLine2: String(row.address_line2 || ''),
+    city: String(row.city || ''),
+    state: String(row.state || ''),
+    postalCode: String(row.postal_code || ''),
+    country: String(row.country || ''),
+    gstin: String(row.gstin || ''),
+    taxDetails: String(row.tax_details || '')
+  };
+}
+
 async function loadPayablePeriod(env, planId, periodKey) {
   const plan = await env.DB.prepare(`SELECT plan_id, name, status, base_amount_paise, tax_rate_bps
     FROM plans WHERE plan_id=?1`).bind(planId).first();
@@ -346,6 +381,13 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
   const planId = String(payload.planId || '').trim();
   const periodKey = String(payload.periodKey || '').trim();
   const { plan, period, razorpayPlanId } = await loadPayablePeriod(env, planId, periodKey);
+  const billingProfile = await loadWorkspaceBillingProfile(env, workspaceId);
+  if (!workspaceBillingComplete(billingProfile)) {
+    const error = billingError(409, 'Add billing details before starting a paid subscription.');
+    error.code = 'billing_details_required';
+    error.billing = billingProfile;
+    throw error;
+  }
   const catalog = periodCatalog(periodKey);
   const newPrice = planPrice(period.base_amount_paise, plan.tax_rate_bps);
   const newTotalPaise = Math.round(Number(newPrice.baseAmount) * 100) + Math.round(Number(newPrice.taxAmount) * 100);
@@ -517,9 +559,9 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
       name: 'Helixcer Chat',
       description,
       prefill: {
-        name: principal?.user?.displayName || principal?.user?.email || '',
+        name: billingProfile.billingName || principal?.user?.displayName || principal?.user?.email || '',
         email: principal?.user?.email || '',
-        contact: principal?.user?.phone || ''
+        contact: billingProfile.phone || principal?.user?.phone || ''
       },
       theme: { color: '#0f766e' },
       notes: {
@@ -527,9 +569,12 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
         plan_id: planId,
         period_key: periodKey,
         credit_paise: String(creditPaise),
-        payable_paise: String(payablePaise)
+        payable_paise: String(payablePaise),
+        company: billingProfile.registeredName || '',
+        gstin: billingProfile.gstin || ''
       }
     },
+    billing: billingProfile,
     credit: {
       creditAmount: formatPaise(creditPaise),
       payableAmount: formatPaise(payablePaise),

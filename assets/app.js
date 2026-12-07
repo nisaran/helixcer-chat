@@ -215,6 +215,7 @@
     platformNotificationsOpen: false,
     platformNotificationsLoading: false,
     confirmationResolve: null,
+    billingDetailsResolve: null,
     confirmationKeepOpen: false,
     confirmationBusy: false,
     confirmationLabel: "Delete",
@@ -570,6 +571,7 @@
     const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
     const workspaceProfile = {
       workspaceId: "e29d8006-c4de-4cbe-9b17-ec550ba9c6f9", displayName: "Helixcer workspace", registeredName: "Helixcer Technologies",
+      billingName: "Nisar", phone: "+919876543210",
       addressLine1: "", addressLine2: "", city: "", state: "", postalCode: "", country: "India",
       gstin: "", taxDetails: "",
     };
@@ -2139,6 +2141,10 @@
         }
         const error = new Error(message || `Request failed (${response.status})`);
         error.status = response.status;
+        if (typeof payload === "object" && payload) {
+          if (payload.code) error.code = String(payload.code);
+          if (payload.billing) error.billing = payload.billing;
+        }
         if (response.status === 401 && path !== "/api/me") window.dispatchEvent(new CustomEvent("helixcer:unauthorized"));
         throw error;
       }
@@ -3127,6 +3133,8 @@
       workspaceId: String(raw.workspaceId || state.workspace?.workspaceId || ""),
       displayName: String(raw.displayName || raw.name || state.workspace?.displayName || state.workspace?.name || DEFAULT_WORKSPACE),
       registeredName: String(raw.registeredName || ""),
+      billingName: String(raw.billingName || ""),
+      phone: String(raw.phone || ""),
       addressLine1: String(raw.addressLine1 || ""),
       addressLine2: String(raw.addressLine2 || ""),
       city: String(raw.city || ""),
@@ -3136,6 +3144,11 @@
       gstin: String(raw.gstin || "").toUpperCase(),
       taxDetails: String(raw.taxDetails || ""),
     };
+  }
+
+  function workspaceBillingComplete(profile = {}) {
+    const required = ["billingName", "registeredName", "phone", "addressLine1", "city", "state", "postalCode", "country"];
+    return required.every((key) => String(profile?.[key] || "").trim().length > 0);
   }
 
   function canAdmin() {
@@ -3228,6 +3241,8 @@
       workspaceId: profile.workspaceId,
       workspaceDisplayName: profile.displayName,
       workspaceRegisteredName: profile.registeredName,
+      workspaceBillingName: profile.billingName,
+      workspacePhone: profile.phone,
       workspaceAddressLine1: profile.addressLine1,
       workspaceAddressLine2: profile.addressLine2,
       workspaceCity: profile.city,
@@ -3275,6 +3290,8 @@
     const payload = {
       displayName: String(data.get("displayName") || "").trim(),
       registeredName: String(data.get("registeredName") || "").trim(),
+      billingName: String(data.get("billingName") || "").trim(),
+      phone: String(data.get("phone") || "").trim(),
       addressLine1: String(data.get("addressLine1") || "").trim(),
       addressLine2: String(data.get("addressLine2") || "").trim(),
       city: String(data.get("city") || "").trim(),
@@ -19125,7 +19142,123 @@
     });
   }
 
-  async function openPlanConfirm(plan, period) {
+  function fillBillingDetailsForm(profile = {}) {
+    const values = {
+      billingDetailsName: profile.billingName || state.currentUser?.displayName || "",
+      billingDetailsCompany: profile.registeredName || profile.displayName || "",
+      billingDetailsPhone: profile.phone || state.currentUser?.phone || "",
+      billingDetailsAddressLine1: profile.addressLine1 || "",
+      billingDetailsAddressLine2: profile.addressLine2 || "",
+      billingDetailsCity: profile.city || "",
+      billingDetailsState: profile.state || "",
+      billingDetailsPostalCode: profile.postalCode || "",
+      billingDetailsCountry: profile.country || "India",
+      billingDetailsGstin: profile.gstin || "",
+    };
+    Object.entries(values).forEach(([id, value]) => {
+      const field = $(id);
+      if (field) field.value = value || "";
+    });
+    $("billingDetailsSaveState").textContent = "";
+    $("billingDetailsSaveButton").disabled = false;
+  }
+
+  function readBillingDetailsForm(form) {
+    const data = new FormData(form);
+    const gstin = String(data.get("gstin") || "").trim().toUpperCase();
+    $("billingDetailsGstin").value = gstin;
+    $("billingDetailsGstin").setCustomValidity(gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)
+      ? "Enter a valid 15-character GSTIN." : "");
+    const phone = String(data.get("phone") || "").trim();
+    $("billingDetailsPhone").setCustomValidity(phone && !/^\+?[0-9()\s.-]{8,32}$/.test(phone)
+      ? "Enter a valid phone number with country code." : "");
+    if (!form.reportValidity()) return null;
+    return {
+      billingName: String(data.get("billingName") || "").trim(),
+      registeredName: String(data.get("registeredName") || "").trim(),
+      phone,
+      addressLine1: String(data.get("addressLine1") || "").trim(),
+      addressLine2: String(data.get("addressLine2") || "").trim(),
+      city: String(data.get("city") || "").trim(),
+      state: String(data.get("state") || "").trim(),
+      postalCode: String(data.get("postalCode") || "").trim(),
+      country: String(data.get("country") || "").trim(),
+      gstin,
+    };
+  }
+
+  function requestBillingDetails(profile = {}) {
+    if (state.billingDetailsResolve) {
+      state.billingDetailsResolve(null);
+      state.billingDetailsResolve = null;
+    }
+    fillBillingDetailsForm(profile);
+    return new Promise((resolve) => {
+      state.billingDetailsResolve = resolve;
+      $("billingDetailsDialog").showModal();
+      $("billingDetailsName")?.focus();
+    });
+  }
+
+  function finishBillingDetails(payload) {
+    const resolve = state.billingDetailsResolve;
+    state.billingDetailsResolve = null;
+    $("billingDetailsDialog")?.close();
+    if (resolve) resolve(payload);
+  }
+
+  async function ensureWorkspaceBillingDetails(seed = null) {
+    if (!state.api || state.api.isDemo) return true;
+    if (!state.workspaceProfileLoaded || seed) {
+      try {
+        if (seed) {
+          state.workspaceProfile = normalizeWorkspaceProfile({ ...state.workspaceProfile, ...seed });
+          state.workspaceProfileLoaded = true;
+        } else {
+          const response = await state.api.getWorkspace();
+          state.workspaceProfile = normalizeWorkspaceProfile(response?.item || response?.workspace || response);
+          state.workspaceProfileLoaded = true;
+        }
+        if (state.route === "workspace") renderWorkspaceProfile();
+        else updateWorkspaceIdentity(state.workspaceProfile);
+      } catch (error) {
+        showToast("Billing details unavailable", error.message || "Workspace details could not be loaded.", true);
+        return false;
+      }
+    }
+    if (workspaceBillingComplete(state.workspaceProfile)) return true;
+    if (!hasPermission("workspace.edit")) {
+      showToast("Billing details required", "Ask a workspace owner or admin to add billing details before starting a paid plan.", true);
+      return false;
+    }
+    const payload = await requestBillingDetails(state.workspaceProfile || {});
+    if (!payload) return false;
+    try {
+      const response = await state.api.updateWorkspace(payload);
+      state.workspaceProfile = normalizeWorkspaceProfile(response?.item || response?.workspace || { ...state.workspaceProfile, ...payload });
+      state.workspaceProfileLoaded = true;
+      if (state.route === "workspace") renderWorkspaceProfile();
+      else updateWorkspaceIdentity(state.workspaceProfile);
+      if (!workspaceBillingComplete(state.workspaceProfile)) {
+        showToast("Billing details incomplete", "Save the full billing address on the workspace before continuing.", true);
+        return false;
+      }
+      showToast("Billing details saved", "These details are saved on the workspace for invoices.");
+      return true;
+    } catch (error) {
+      showToast("Billing details not saved", error.message || "The workspace could not be updated.", true);
+      return false;
+    }
+  }
+
+  function submitBillingDetailsForm(event) {
+    event.preventDefault();
+    const payload = readBillingDetailsForm(event.currentTarget);
+    if (!payload) return;
+    finishBillingDetails(payload);
+  }
+
+  async function openPlanConfirm(plan, period, { billingRetried = false } = {}) {
     const priceSource = period?.price || plan.price;
     const monthly = !period?.label && priceSource?.totalAmount !== "0.00";
     const priceLabel = `${planPriceText(priceSource)}${monthly ? " / month" : ""}`;
@@ -19134,6 +19267,10 @@
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
     const paid = priceSource?.totalAmount !== "0.00";
+    if (paid) {
+      const ready = await ensureWorkspaceBillingDetails();
+      if (!ready) return;
+    }
     const credit = state.subscriptionCredit;
     const creditNote = paid && credit?.creditAmount && Number(credit.creditAmount) > 0
       ? ` Unused balance of ₹${planAmountLabel(credit.creditAmount)} from your current plan will be deducted from this subscription.`
@@ -19190,6 +19327,13 @@
         : "";
       showToast("Plan updated", `${plan.name} is active.${creditNote}`);
     } catch (choiceError) {
+      if (choiceError?.code === "billing_details_required" && !billingRetried) {
+        const ready = await ensureWorkspaceBillingDetails(choiceError.billing || null);
+        if (ready) {
+          await openPlanConfirm(plan, period, { billingRetried: true });
+          return;
+        }
+      }
       showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
     }
   }
@@ -22180,6 +22324,7 @@
             $("signupName").focus();
           },
           "close-profile": () => $("profileDialog").close(),
+          "close-billing-details": () => finishBillingDetails(null),
           "show-forgot-password": () => {
             setAuthPanel("forgot");
             setAuthAlert("");
@@ -22561,6 +22706,14 @@
     $("profileForm").addEventListener("submit", (event) => {
       event.preventDefault();
       saveProfile(event.currentTarget);
+    });
+    $("billingDetailsForm")?.addEventListener("submit", submitBillingDetailsForm);
+    $("billingDetailsDialog")?.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      finishBillingDetails(null);
+    });
+    $("billingDetailsDialog")?.addEventListener("close", () => {
+      if (state.billingDetailsResolve) finishBillingDetails(null);
     });
     $("passwordForm").addEventListener("submit", (event) => {
       event.preventDefault();
