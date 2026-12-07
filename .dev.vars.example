@@ -58,3 +58,9 @@ AMAZON_IN_SELLER_INCOMING_DOMAIN="marketplace.amazon.in"
 # Required when using the HTTP email-parse fallback; omit only if Cloudflare Email Routing
 # delivers directly to the Worker email() handler. Set as a Worker secret in production.
 # AMAZON_IN_SELLER_INBOUND_SECRET="replace-with-a-long-random-token"
+
+# Razorpay SaaS subscriptions (self-serve workspace billing).
+# Live webhook: POST /webhooks/razorpay/billing
+# RAZORPAY_API_KEY="rzp_test_xxx"
+# RAZORPAY_API_SECRET="replace-with-razorpay-api-secret"
+# RAZORPAY_WEBHOOK_SECRET="replace-with-webhook-secret-you-set"

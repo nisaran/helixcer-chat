@@ -50,6 +50,9 @@ npx wrangler secret put META_INSTAGRAM_LOGIN_CONFIG_ID
 npx wrangler secret put META_MESSENGER_LOGIN_CONFIG_ID
 npx wrangler secret put BOOTSTRAP_OWNER_EMAIL
 npx wrangler secret put CHANNEL_CREDENTIALS_KEY
+npx wrangler secret put RAZORPAY_API_KEY
+npx wrangler secret put RAZORPAY_API_SECRET
+npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
 npx wrangler secret put VAPID_PRIVATE_KEY
 npx wrangler secret put FIREBASE_PROJECT_ID
 npx wrangler secret put FIREBASE_CLIENT_EMAIL

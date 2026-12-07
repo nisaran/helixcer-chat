@@ -1,5 +1,6 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
 import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
+import { startWorkspaceSubscription, subscriptionBillingSummary } from './razorpay-billing.js';
 import { ensureWorkspaceRoles } from './roles.js';
 import { sendTransactionalEmail } from './mail.js';
 
@@ -237,9 +238,15 @@ export async function workspaceSignupState(env, workspaceId) {
     if (!row || row.kind !== 'client') return empty;
     const choice = String(row.plan_choice || '');
     if (choice === 'required') return { needsPlan: true, pendingSupport: false, pendingPlanId: '' };
-    if (choice.startsWith('support:')) {
-      const pending = parseSupportChoice(choice);
-      return { needsPlan: false, pendingSupport: true, pendingPlanId: pending.planId, pendingPeriodKey: pending.periodKey };
+    if (choice.startsWith('support:') || choice.startsWith('razorpay:')) {
+      const pending = parseSupportChoice(choice.replace(/^razorpay:/, 'support:'));
+      return {
+        needsPlan: false,
+        pendingSupport: choice.startsWith('support:'),
+        pendingPayment: choice.startsWith('razorpay:'),
+        pendingPlanId: pending.planId,
+        pendingPeriodKey: pending.periodKey
+      };
     }
     return empty;
   } catch (error) {
@@ -274,10 +281,20 @@ export async function chooseSignupPlan(env, principal, payload = {}) {
       .bind(workspaceId, new Date().toISOString()).run();
     return { ok: true, activated: true, redirect: '' };
   }
-  const choice = period ? `support:${planId}:${period.key}` : `support:${planId}`;
-  await env.DB.prepare(`UPDATE workspaces SET plan_choice=?2, updated_at=?3 WHERE workspace_id=?1`)
-    .bind(workspaceId, choice, new Date().toISOString()).run();
-  return { ok: true, activated: false, redirect: PAID_PLAN_SUPPORT_URL, plan, period: period || null };
+  const supportChoice = period ? `support:${planId}:${period.key}` : `support:${planId}`;
+  const fallbackToSupport = async () => {
+    await env.DB.prepare(`UPDATE workspaces SET plan_choice=?2, updated_at=?3 WHERE workspace_id=?1`)
+      .bind(workspaceId, supportChoice, new Date().toISOString()).run();
+    return { ok: true, activated: false, redirect: PAID_PLAN_SUPPORT_URL, plan, period: period || null };
+  };
+  if (!period?.key) return fallbackToSupport();
+  try {
+    return await startWorkspaceSubscription(env, principal, { planId, periodKey: period.key });
+  } catch (error) {
+    // Keep the support path when Razorpay is missing, unmapped, or temporarily unavailable.
+    if ([409, 502, 503].includes(Number(error?.status))) return fallbackToSupport();
+    throw error;
+  }
 }
 
 export async function signupBilling(env, workspaceId) {
@@ -293,9 +310,10 @@ export async function signupBilling(env, workspaceId) {
   }
   const choice = String(workspace?.plan_choice || '');
   const active = await effectivePlan(env, workspaceId);
+  const razorpay = await subscriptionBillingSummary(env, workspaceId);
   let pending = null;
   let price = emptyPrice;
-  const pendingChoice = parseSupportChoice(choice);
+  const pendingChoice = parseSupportChoice(choice.startsWith('razorpay:') ? choice.replace(/^razorpay:/, 'support:') : choice);
   if (pendingChoice.planId) {
     const row = await env.DB.prepare(`SELECT plan_id, name, validity_days, base_amount_paise, tax_rate_bps
       FROM plans WHERE plan_id=?1`).bind(pendingChoice.planId).first();
@@ -320,6 +338,15 @@ export async function signupBilling(env, workspaceId) {
       if (!active?.planId) price = planPrice(period?.base_amount_paise ?? row.base_amount_paise, row.tax_rate_bps);
     }
   }
+  if (!pending && razorpay && ['created', 'authenticated', 'pending', 'halted'].includes(razorpay.status)) {
+    pending = {
+      planId: razorpay.planId,
+      name: razorpay.planName,
+      periodKey: razorpay.periodKey,
+      periodLabel: razorpay.periodLabel,
+      validityDays: null
+    };
+  }
   let activePeriodLabel = '';
   if (active?.planId) {
     const row = await env.DB.prepare('SELECT base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
@@ -337,7 +364,13 @@ export async function signupBilling(env, workspaceId) {
     }
     price = planPrice(basePaise, row?.tax_rate_bps);
   }
-  const status = active ? 'active' : choice.startsWith('support:') ? 'pending_support' : 'none';
+  let status = active ? 'active' : 'none';
+  if (!active) {
+    if (razorpay?.status === 'created') status = 'pending_payment';
+    else if (choice.startsWith('support:') || choice.startsWith('razorpay:')) status = 'pending_support';
+  } else if (razorpay?.graceUntil) {
+    status = 'grace';
+  }
   return {
     ok: true,
     companyName: workspace?.name || '',
@@ -351,7 +384,9 @@ export async function signupBilling(env, workspaceId) {
       periodLabel: activePeriodLabel || pending?.periodLabel || '',
       effectiveFrom: active?.effectiveFrom || '',
       validThrough: active?.validThrough || '',
-      validityDays: active?.validityDays || pending?.validityDays || null
+      validityDays: active?.validityDays || pending?.validityDays || null,
+      graceUntil: razorpay?.graceUntil || '',
+      razorpayStatus: razorpay?.status || ''
     },
     billing: price,
     supportUrl: status === 'pending_support' ? PAID_PLAN_SUPPORT_URL : ''

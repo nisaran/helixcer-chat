@@ -2238,6 +2238,10 @@
       return this.request("/api/signup/plan", { method: "POST", body: JSON.stringify({ planId, periodKey: periodKey || "" }) });
     }
 
+    confirmRazorpaySubscription(payload) {
+      return this.request("/api/signup/razorpay/confirm", { method: "POST", body: JSON.stringify(payload || {}) });
+    }
+
     signupBilling() {
       return this.request("/api/signup/billing");
     }
@@ -18979,6 +18983,14 @@
       const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
       title.textContent = `${subscription.planName || "Plan"} is active${until}.`;
       meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
+    } else if (subscription.status === "grace") {
+      title.textContent = `${subscription.planName || "Plan"} payment needs attention.`;
+      meta.textContent = subscription.graceUntil
+        ? `Access continues until ${formatCalendarDate(subscription.graceUntil)}.`
+        : "Complete payment to keep this workspace active.";
+    } else if (subscription.status === "pending_payment") {
+      title.textContent = `${subscription.pendingPlanName || subscription.planName || "This plan"} checkout is waiting.`;
+      meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
     } else if (subscription.status === "pending_support") {
       title.textContent = `${subscription.planName || "This plan"} is waiting for support to activate it.`;
       meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
@@ -18991,7 +19003,7 @@
     }
     if (subscription.status === "active" && subscription.pendingPlanName) {
       pending.hidden = false;
-      pending.textContent = `${subscription.pendingPlanName} is waiting for support to activate it.`;
+      pending.textContent = `${subscription.pendingPlanName} checkout is waiting to finish.`;
     }
   }
 
@@ -19032,6 +19044,46 @@
     }
   }
 
+  function loadRazorpayCheckout() {
+    if (window.Razorpay) return Promise.resolve(window.Razorpay);
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-helixcer-razorpay="1"]');
+      if (existing) {
+        existing.addEventListener("load", () => resolve(window.Razorpay), { once: true });
+        existing.addEventListener("error", () => reject(new Error("Razorpay checkout could not be loaded.")), { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.dataset.helixcerRazorpay = "1";
+      script.addEventListener("load", () => resolve(window.Razorpay), { once: true });
+      script.addEventListener("error", () => reject(new Error("Razorpay checkout could not be loaded.")), { once: true });
+      document.head.append(script);
+    });
+  }
+
+  async function openRazorpayCheckout(checkout) {
+    const Razorpay = await loadRazorpayCheckout();
+    if (!Razorpay || !checkout?.subscription_id || !checkout?.key) {
+      throw new Error("Checkout could not be started.");
+    }
+    return new Promise((resolve, reject) => {
+      const payment = new Razorpay({
+        ...checkout,
+        handler(response) {
+          resolve(response);
+        },
+        modal: {
+          ondismiss() {
+            reject(new Error("Checkout was closed before payment finished."));
+          },
+        },
+      });
+      payment.open();
+    });
+  }
+
   async function openPlanConfirm(plan, period) {
     const priceSource = period?.price || plan.price;
     const monthly = !period?.label && priceSource?.totalAmount !== "0.00";
@@ -19040,18 +19092,36 @@
     const days = period?.validityDays || plan.validityDays;
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
+    const paid = priceSource?.totalAmount !== "0.00";
     const confirmed = await requestConfirmation({
       eyebrow: "Confirm subscription",
       title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
-      message: priceSource?.totalAmount === "0.00"
+      message: !paid
         ? `${plan.name}${periodLabel} is ${priceLabel} and starts today${days ? ` for ${days} days` : ""}.`
-        : `${plan.name}${periodLabel} is ${priceLabel}. Confirming opens the support page so this plan can be activated.`,
+        : `${plan.name}${periodLabel} is ${priceLabel}. Confirming opens Razorpay checkout to start this subscription.`,
       confirmLabel: changing ? "Change plan" : "Subscribe",
       danger: false,
     });
     if (!confirmed || !state.api) return;
     try {
       const result = await state.api.choosePlan(plan.planId, period?.key || "");
+      if (result.checkout) {
+        const payment = await openRazorpayCheckout(result.checkout);
+        const confirmedPayment = await state.api.confirmRazorpaySubscription(payment);
+        if (state.currentUser) {
+          state.currentUser.needsPlan = false;
+          if (confirmedPayment.activated) state.currentUser.planBlocked = false;
+        }
+        showToast("Subscription started", `${plan.name} is now active.`, false);
+        if (wasRequired) {
+          setRoute("inbox");
+          replaceAppHash("#inbox");
+          await loadAll({ preserveSelection: false });
+          return;
+        }
+        await renderSubscriptionPage();
+        return;
+      }
       if (result.redirect) {
         location.assign(result.redirect);
         return;
