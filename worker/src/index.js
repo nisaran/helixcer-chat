@@ -207,6 +207,7 @@ import {
   workspaceSignupState
 } from './signup.js';
 import {
+  cancelWorkspaceSubscription,
   confirmWorkspaceSubscription,
   handleRazorpayBillingWebhook,
   suspendExpiredBillingGrace
@@ -809,6 +810,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     if (url.pathname === '/api/signup/razorpay/confirm' && request.method === 'POST') {
       return withCors(json(await confirmWorkspaceSubscription(env, principal, await readJson(request))), cors);
+    }
+    if (url.pathname === '/api/signup/razorpay/cancel' && request.method === 'POST') {
+      return withCors(json(await cancelWorkspaceSubscription(env, principal)), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
       const updated = await updateUserProfile(env, principal, await readJson(request));

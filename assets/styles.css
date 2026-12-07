@@ -294,10 +294,12 @@ html.vv-keyboard-open .composer {
   color: #7a271a;
 }
 .plan-block strong { display: block; margin: 0; }
-.current-subscription { max-width: 1180px; margin: 0 auto 18px; border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-sm); padding: 18px 20px; }
+.current-subscription { max-width: 1180px; margin: 0 auto 18px; border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-sm); padding: 18px 20px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.current-subscription-copy { min-width: min(280px, 100%); flex: 1; }
 .current-subscription h3 { margin: 2px 0 6px; font-size: 22px; letter-spacing: -.3px; }
 .current-subscription p { margin: 0; color: var(--muted); }
 .current-subscription .eyebrow { margin-bottom: 6px; }
+.current-subscription .secondary-button { flex: 0 0 auto; }
 .plans-section-title { max-width: 1180px; margin: 4px auto 12px; font-size: 16px; }
 .plans-page-grid { display: grid; max-width: 1180px; margin: 0 auto; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; align-items: stretch; }
 .plan-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-sm); padding: 22px 20px 18px; }

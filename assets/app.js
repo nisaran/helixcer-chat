@@ -2242,6 +2242,10 @@
       return this.request("/api/signup/razorpay/confirm", { method: "POST", body: JSON.stringify(payload || {}) });
     }
 
+    cancelSubscription() {
+      return this.request("/api/signup/razorpay/cancel", { method: "POST", body: "{}" });
+    }
+
     signupBilling() {
       return this.request("/api/signup/billing");
     }
@@ -18970,16 +18974,24 @@
     const title = $("currentSubscriptionTitle");
     const meta = $("currentSubscriptionMeta");
     const pending = $("currentSubscriptionPending");
+    const cancelButton = $("cancelSubscriptionButton");
     if (!title || !meta || !pending) return;
     const subscription = data?.subscription || {};
     state.subscription = subscription;
+    state.subscriptionCredit = data?.credit || null;
     const price = planPriceText(data?.billing);
     pending.hidden = true;
     pending.textContent = "";
-    if (subscription.status === "active") {
+    if (subscription.status === "active" || subscription.status === "cancel_scheduled") {
       const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
       title.textContent = `${subscription.planName || "Plan"} is active${until}.`;
       meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
+      if (subscription.status === "cancel_scheduled" || subscription.cancelAtPeriodEnd) {
+        pending.hidden = false;
+        pending.textContent = subscription.validThrough
+          ? `Cancellation scheduled. Access continues until ${formatCalendarDate(subscription.validThrough)}.`
+          : "Cancellation scheduled. Access continues until the current period ends.";
+      }
     } else if (subscription.status === "grace") {
       title.textContent = `${subscription.planName || "Plan"} payment needs attention.`;
       meta.textContent = subscription.graceUntil
@@ -18991,6 +19003,37 @@
     } else {
       title.textContent = "No active subscription";
       meta.textContent = "Choose a plan below.";
+    }
+    if (cancelButton) {
+      const canCancel = Boolean(subscription.canCancel)
+        && (subscription.status === "active" || subscription.status === "grace")
+        && !subscription.cancelAtPeriodEnd
+        && subscription.status !== "cancel_scheduled";
+      cancelButton.hidden = !canCancel;
+      cancelButton.disabled = !canCancel;
+    }
+  }
+
+  async function cancelCurrentSubscription() {
+    if (!state.api) return;
+    const subscription = state.subscription || {};
+    const until = subscription.validThrough ? formatCalendarDate(subscription.validThrough) : "the current period ends";
+    const confirmed = await requestConfirmation({
+      eyebrow: "Cancel subscription",
+      title: `Cancel ${subscription.planName || "this plan"}?`,
+      message: `Billing stops after this period. You keep access until ${until}.`,
+      confirmLabel: "Cancel subscription",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      const result = await state.api.cancelSubscription();
+      showToast("Cancellation scheduled", result.validThrough
+        ? `Access continues until ${formatCalendarDate(result.validThrough)}.`
+        : "Access continues until the current period ends.");
+      await renderSubscriptionPage();
+    } catch (error) {
+      showToast("Could not cancel", error.message || "Subscription could not be cancelled.", true);
     }
   }
 
@@ -19091,12 +19134,16 @@
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
     const paid = priceSource?.totalAmount !== "0.00";
+    const credit = state.subscriptionCredit;
+    const creditNote = paid && credit?.creditAmount && Number(credit.creditAmount) > 0
+      ? ` Unused balance of ₹${planAmountLabel(credit.creditAmount)} from your current plan will be deducted from this subscription.`
+      : "";
     const confirmed = await requestConfirmation({
       eyebrow: "Confirm subscription",
       title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
       message: !paid
         ? `${plan.name}${periodLabel} is ${priceLabel} and starts today${days ? ` for ${days} days` : ""}.`
-        : `${plan.name}${periodLabel} is ${priceLabel}. Confirming opens Razorpay checkout to start this subscription.`,
+        : `${plan.name}${periodLabel} is ${priceLabel}.${creditNote} Confirming opens Razorpay checkout to start this subscription.`,
       confirmLabel: changing ? "Change plan" : "Subscribe",
       danger: false,
     });
@@ -19110,7 +19157,10 @@
           state.currentUser.needsPlan = false;
           if (confirmedPayment.activated) state.currentUser.planBlocked = false;
         }
-        showToast("Subscription started", `${plan.name} is now active.`, false);
+        const refundNote = confirmedPayment.creditRefunded && Number(confirmedPayment.creditRefunded) > 0
+          ? ` ₹${planAmountLabel(confirmedPayment.creditRefunded)} unused balance was credited.`
+          : "";
+        showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
         if (wasRequired) {
           setRoute("inbox");
           replaceAppHash("#inbox");
@@ -19135,7 +19185,10 @@
         return;
       }
       await renderSubscriptionPage();
-      showToast("Plan updated", `${plan.name} is active.`);
+      const creditNote = result.credit?.creditAmount && Number(result.credit.creditAmount) > 0
+        ? ` Unused balance ₹${planAmountLabel(result.credit.creditAmount)} was applied.`
+        : "";
+      showToast("Plan updated", `${plan.name} is active.${creditNote}`);
     } catch (choiceError) {
       showToast("Plan not started", choiceError.message || "The plan could not be started.", true);
     }
@@ -22119,6 +22172,7 @@
           "open-profile": openProfileDialog,
           "open-subscription": () => { toggleUserMenu(false); setRoute("subscription"); },
           "open-billing": () => { openSubscriptionDialog({ billing: true }).catch(() => {}); },
+          "cancel-subscription": () => { cancelCurrentSubscription().catch(() => {}); },
           "close-subscription": () => $("subscriptionDialog")?.close(),
           "show-signup": () => {
             setAuthPanel("signup");

@@ -5,9 +5,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { businessToday } from '../src/plans.js';
 import {
   BILLING_GRACE_DAYS,
+  calendarDaysRemaining,
   handleRazorpayBillingWebhook,
   suspendExpiredBillingGrace,
   totalCountForPeriod,
+  unusedBalancePaise,
   verifyCheckoutSignature,
   verifyWebhookSignature
 } from '../src/razorpay-billing.js';
@@ -89,6 +91,13 @@ test('billing period total_count covers about ten years', () => {
   assert.equal(totalCountForPeriod('monthly'), 120);
   assert.equal(totalCountForPeriod('quarterly'), 40);
   assert.equal(totalCountForPeriod('yearly'), 10);
+});
+
+test('unused balance is prorated from remaining validity days', () => {
+  assert.equal(calendarDaysRemaining('2026-12-01', '2026-12-10'), 10);
+  assert.equal(unusedBalancePaise({ periodTotalPaise: 10000, validityDays: 100, remainingDays: 40 }), 4000);
+  assert.equal(unusedBalancePaise({ periodTotalPaise: 19900, validityDays: 90, remainingDays: 0 }), 0);
+  assert.equal(unusedBalancePaise({ periodTotalPaise: 0, validityDays: 7, remainingDays: 7 }), 0);
 });
 
 test('checkout and webhook signatures verify with HMAC SHA256', async () => {
