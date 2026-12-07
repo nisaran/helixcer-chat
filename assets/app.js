@@ -4,7 +4,7 @@
   const RECOVERY_TOKEN_KEY = "helixcer_recovery_token";
   const NOTIFICATION_PREFERENCE_KEY = "helixcer_browser_notifications";
   const PUSH_DEVICE_KEY = "helixcer_push_device_id";
-  const SERVICE_WORKER_URL = "/sw.js?v=20261207-appicon";
+  const SERVICE_WORKER_URL = "/sw.js?v=20261207-bubble";
   const PROVIDER_SETUP_CHOOSERS = new Set(["whatsapp_cloud", "instagram", "facebook_messenger"]);
   const CAMPAIGN_CONTACT_PAGE_SIZE = 100;
   const CAMPAIGN_CATALOGUE_PAGE_SIZE = 200;
@@ -14933,8 +14933,8 @@
         state.pushSubscriptionReady = true;
         await registrationReady.showNotification("Helixcer notifications enabled", {
           body: "This device can now receive new customer message alerts in the background.",
-          icon: "/assets/helixcer-chat-192.png?v=20261207-appicon",
-          badge: "/assets/helixcer-chat-192.png?v=20261207-appicon",
+          icon: "/assets/helixcer-chat-192.png?v=20261207-bubble",
+          badge: "/assets/helixcer-chat-192.png?v=20261207-bubble",
           tag: "helixcer-notification-test",
           data: { url: "/#inbox" }
         }).catch(() => {});
@@ -14947,8 +14947,8 @@
       const registration = await subscribeBrowserPush();
       await registration.showNotification("Helixcer notifications enabled", {
         body: "This device can now receive new customer message alerts in the background.",
-        icon: "/assets/helixcer-chat-192.png?v=20261207-appicon",
-        badge: "/assets/helixcer-chat-192.png?v=20261207-appicon",
+        icon: "/assets/helixcer-chat-192.png?v=20261207-bubble",
+        badge: "/assets/helixcer-chat-192.png?v=20261207-bubble",
         tag: "helixcer-notification-test",
         data: { url: "/#inbox" }
       }).catch(() => {});
@@ -15034,8 +15034,8 @@
     const title = conversation.subject;
     const options = {
       body: channelPlainText(message.text, conversation) || "A new customer message arrived.",
-      icon: "/assets/helixcer-chat-192.png?v=20261207-appicon",
-      badge: "/assets/helixcer-chat-192.png?v=20261207-appicon",
+      icon: "/assets/helixcer-chat-192.png?v=20261207-bubble",
+      badge: "/assets/helixcer-chat-192.png?v=20261207-bubble",
       tag: `helixcer-${conversation.conversationId}`,
       data: { url: conversationUrl(conversation.conversationId), conversationId: conversation.conversationId },
     };
@@ -15062,8 +15062,8 @@
     const title = "Chat assigned to you";
     const options = {
       body: conversation.subject || "A conversation was assigned to you.",
-      icon: "/assets/helixcer-chat-192.png?v=20261207-appicon",
-      badge: "/assets/helixcer-chat-192.png?v=20261207-appicon",
+      icon: "/assets/helixcer-chat-192.png?v=20261207-bubble",
+      badge: "/assets/helixcer-chat-192.png?v=20261207-bubble",
       tag: `helixcer-assign-${conversation.conversationId}`,
       data: { url: conversationUrl(conversation.conversationId), conversationId: conversation.conversationId },
     };
