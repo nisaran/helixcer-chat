@@ -313,7 +313,22 @@ textarea.input { resize: vertical; }
 .panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .panel h3 { font-size: 14px; margin-bottom: 10px; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.panel-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.panel-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 14px; }
+.readonly-preview {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8fafc;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.billing-display-flags { margin: 8px 0 16px; }
+.table td.name .sub,
+.table td.name .chip { display: block; margin-top: 4px; }
+.table td .input { min-width: 220px; width: 100%; }
 
 .member-list { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 8px; }
 .member-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; }
