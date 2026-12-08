@@ -67,6 +67,12 @@ function cleanName(value) {
   return name;
 }
 
+function cleanDescription(value) {
+  const text = String(value || '').replace(/\r\n?/g, '\n').trim();
+  if (text.length > 500) throw planError(400, 'Plan description must be 500 characters or fewer.');
+  return text;
+}
+
 function cleanStatus(value, fallback = 'active') {
   const status = String(value || fallback);
   if (status !== 'active' && status !== 'inactive') throw planError(400, 'Plan status must be active or inactive.');
@@ -148,7 +154,8 @@ function periodView(row, taxRateBps) {
     suffix: catalog.suffix,
     discountPercent: planPrice(0, row.discount_bps).taxPercent,
     price: planPrice(base, taxRateBps),
-    perMonthAmount: planPrice(perMonth, 0).baseAmount
+    perMonthAmount: planPrice(perMonth, 0).baseAmount,
+    razorpayPlanId: String(row.razorpay_plan_id || '')
   };
 }
 
@@ -202,13 +209,15 @@ function parseJson(value, fallback) {
   }
 }
 
-const PLAN_COLUMNS = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
+const PLAN_COLUMNS = `plan_id,name,description,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
+const PLAN_COLUMNS_LEGACY = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
 
 function planView(row, periodRows = []) {
   const periods = (periodRows || []).map(period => periodView(period, row.tax_rate_bps)).filter(Boolean);
   return {
     planId: row.plan_id,
     name: row.name,
+    description: String(row.description || ''),
     status: row.status,
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {})),
@@ -222,9 +231,18 @@ function planView(row, periodRows = []) {
   };
 }
 
+async function selectPlanRow(env, planId) {
+  try {
+    return await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
+  } catch (error) {
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+    return await env.DB.prepare(`SELECT ${PLAN_COLUMNS_LEGACY} FROM plans WHERE plan_id=?1`).bind(planId).first();
+  }
+}
+
 async function periodsByPlan(env) {
   try {
-    const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order
+    const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id
       FROM plan_periods ORDER BY sort_order, period_key`).all();
     const grouped = new Map();
     for (const row of result.results || []) {
@@ -235,7 +253,16 @@ async function periodsByPlan(env) {
     return grouped;
   } catch (error) {
     if (missingTable(error)) return new Map();
-    throw error;
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+    const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order
+      FROM plan_periods ORDER BY sort_order, period_key`).all();
+    const grouped = new Map();
+    for (const row of result.results || []) {
+      const list = grouped.get(row.plan_id) || [];
+      list.push(row);
+      grouped.set(row.plan_id, list);
+    }
+    return grouped;
   }
 }
 
@@ -254,9 +281,26 @@ function selectedPeriodKeys(payload) {
   return BILLING_PERIODS.filter(period => payload[PERIOD_OFFERS[period.key]] === true).map(period => period.key);
 }
 
+async function existingRazorpayPlanIds(env, planId) {
+  try {
+    const result = await env.DB.prepare(`SELECT period_key, razorpay_plan_id FROM plan_periods WHERE plan_id=?1`)
+      .bind(planId).all();
+    const map = {};
+    for (const row of result.results || []) map[row.period_key] = String(row.razorpay_plan_id || '');
+    return map;
+  } catch (error) {
+    if (/no such table|no such column/i.test(String(error?.message || error))) return {};
+    throw error;
+  }
+}
+
 async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
   const keys = selectedPeriodKeys(payload);
   if (!keys) return;
+  const preserved = await existingRazorpayPlanIds(env, planId);
+  const overrides = payload?.razorpayPlanIds && typeof payload.razorpayPlanIds === 'object'
+    ? payload.razorpayPlanIds
+    : {};
   try {
     await env.DB.prepare('DELETE FROM plan_periods WHERE plan_id=?1').bind(planId).run();
   } catch (error) {
@@ -278,10 +322,21 @@ async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
   for (const period of BILLING_PERIODS) {
     if (!chosen.has(period.key)) continue;
     const base = periodBasePaise(monthlyPaise, period.months, discounts[period.key]);
-    await env.DB.prepare(`INSERT INTO plan_periods
-        (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order)
-      VALUES (?1,?2,?3,?4,?5,?6,?7)`)
-      .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order).run();
+    const razorpayPlanId = String(
+      overrides[period.key] !== undefined ? overrides[period.key] : (preserved[period.key] || '')
+    ).trim();
+    try {
+      await env.DB.prepare(`INSERT INTO plan_periods
+          (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+        .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order, razorpayPlanId).run();
+    } catch (error) {
+      if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+      await env.DB.prepare(`INSERT INTO plan_periods
+          (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order)
+        VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+        .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order).run();
+    }
     order += 1;
   }
 }
@@ -302,10 +357,17 @@ export async function listPlans(env) {
     return planList(env, result.results);
   } catch (error) {
     if (missingTable(error)) return { ok: true, items: [] };
-    if (!/no such column/i.test(String(error?.message || error))) throw error;
-    const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS}
-      FROM plans ORDER BY status, name COLLATE NOCASE`).all();
-    return planList(env, result.results);
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+    try {
+      const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS_LEGACY}
+        FROM plans ORDER BY sort_order, name COLLATE NOCASE, plan_id`).all();
+      return planList(env, result.results);
+    } catch (inner) {
+      if (!/no such column|has no column named/i.test(String(inner?.message || inner))) throw inner;
+      const result = await env.DB.prepare(`SELECT ${PLAN_COLUMNS_LEGACY}
+        FROM plans ORDER BY status, name COLLATE NOCASE`).all();
+      return planList(env, result.results);
+    }
   }
 }
 
@@ -314,13 +376,14 @@ async function nextSortOrder(env) {
     const row = await env.DB.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM plans').first();
     return Number(row?.next_order) || 0;
   } catch (error) {
-    if (/no such column/i.test(String(error?.message || error))) return null;
+    if (/no such column|has no column named/i.test(String(error?.message || error))) return null;
     throw error;
   }
 }
 
 export async function createPlan(env, payload) {
   const name = cleanName(payload?.name);
+  const description = cleanDescription(payload?.description);
   const status = cleanStatus(payload?.status, 'active');
   const features = normalizeFeatures(payload?.features);
   const limits = normalizeLimits(payload?.limits);
@@ -330,19 +393,34 @@ export async function createPlan(env, payload) {
   const now = new Date().toISOString();
   const planId = crypto.randomUUID();
   const sortOrder = await nextSortOrder(env);
-  if (sortOrder === null) {
-    await env.DB.prepare(`INSERT INTO plans
-        (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)`)
-      .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
-  } else {
-    await env.DB.prepare(`INSERT INTO plans
-        (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,sort_order,created_at,updated_at)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)`)
-      .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
+  try {
+    if (sortOrder === null) {
+      await env.DB.prepare(`INSERT INTO plans
+          (plan_id,name,description,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)`)
+        .bind(planId, name, description, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+    } else {
+      await env.DB.prepare(`INSERT INTO plans
+          (plan_id,name,description,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,sort_order,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)`)
+        .bind(planId, name, description, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
+    }
+  } catch (error) {
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+    if (sortOrder === null) {
+      await env.DB.prepare(`INSERT INTO plans
+          (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)`)
+        .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+    } else {
+      await env.DB.prepare(`INSERT INTO plans
+          (plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,sort_order,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)`)
+        .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
+    }
   }
   await replacePlanPeriods(env, planId, base, payload);
-  const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
+  const row = await selectPlanRow(env, planId);
   const periods = await periodsByPlan(env);
   return { ok: true, item: planView(row, periods.get(planId)) };
 }
@@ -374,9 +452,12 @@ export async function movePlan(env, planId, payload = {}) {
 }
 
 export async function updatePlan(env, planId, payload) {
-  const current = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
+  const current = await selectPlanRow(env, planId);
   if (!current) throw planError(404, 'Plan not found.');
   const name = payload?.name === undefined ? current.name : cleanName(payload.name);
+  const description = payload?.description === undefined
+    ? String(current.description || '')
+    : cleanDescription(payload.description);
   const status = payload?.status === undefined ? current.status : cleanStatus(payload.status);
   const features = payload?.features === undefined
     ? normalizeFeatures(parseJson(current.features_json, {}))
@@ -390,12 +471,20 @@ export async function updatePlan(env, planId, payload) {
     : cleanValidityDays(payload.validityDays);
   const { base, taxRate } = priceFromPayload(payload, current);
   const now = new Date().toISOString();
-  await env.DB.prepare(`UPDATE plans
-    SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,base_amount_paise=?7,tax_rate_bps=?8,validity_days=?9,updated_at=?10
-    WHERE plan_id=?1`)
-    .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+  try {
+    await env.DB.prepare(`UPDATE plans
+      SET name=?2,description=?3,status=?4,features_json=?5,limits_json=?6,notes=?7,base_amount_paise=?8,tax_rate_bps=?9,validity_days=?10,updated_at=?11
+      WHERE plan_id=?1`)
+      .bind(planId, name, description, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+  } catch (error) {
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+    await env.DB.prepare(`UPDATE plans
+      SET name=?2,status=?3,features_json=?4,limits_json=?5,notes=?6,base_amount_paise=?7,tax_rate_bps=?8,validity_days=?9,updated_at=?10
+      WHERE plan_id=?1`)
+      .bind(planId, name, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+  }
   await replacePlanPeriods(env, planId, base, payload);
-  const row = await env.DB.prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE plan_id=?1`).bind(planId).first();
+  const row = await selectPlanRow(env, planId);
   const periods = await periodsByPlan(env);
   return { ok: true, item: planView(row, periods.get(planId)) };
 }
@@ -422,7 +511,7 @@ async function assignmentsFor(env, workspaceId) {
       WHERE a.workspace_id=?1`).bind(workspaceId).all();
     return normalizeAssignmentRows(result.results);
   } catch (error) {
-    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
     const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
         p.name,p.status,p.features_json,p.limits_json,p.validity_days
       FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
@@ -539,7 +628,7 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
       .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, email, periodKey, validityDays).run();
   } catch (error) {
-    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
     await env.DB.prepare(`INSERT INTO workspace_plans
         (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email)
       VALUES (?1,?2,?3,?4,?5,?6)
@@ -557,7 +646,7 @@ async function workspaceKind(env, workspaceId) {
     const row = await env.DB.prepare('SELECT kind FROM workspaces WHERE workspace_id=?1').bind(workspaceId).first();
     return row?.kind || '';
   } catch (error) {
-    if (/no such column/i.test(String(error?.message || error))) return '';
+    if (/no such column|has no column named/i.test(String(error?.message || error))) return '';
     throw error;
   }
 }
@@ -675,7 +764,7 @@ export async function plansForWorkspaces(env, workspaceIds) {
         FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
         WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();
     } catch (error) {
-      if (!/no such column/i.test(String(error?.message || error))) throw error;
+      if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
       result = await env.DB.prepare(`SELECT a.workspace_id,a.effective_from,p.name,p.validity_days
         FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
         WHERE a.workspace_id IN (${placeholders})`).bind(...ids).all();

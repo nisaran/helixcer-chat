@@ -199,6 +199,12 @@ import {
   updatePlan
 } from './plans.js';
 import {
+  getBillingConfig,
+  listRazorpayPlanMappings,
+  updateBillingConfig,
+  updateRazorpayPlanMappings
+} from './billing-config.js';
+import {
   chooseSignupPlan,
   listPublicPlans,
   signupBilling,
@@ -782,6 +788,18 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       const clientPlanMatch = url.pathname.match(/^\/api\/platform\/clients\/([^/]+)\/plan$/);
       if (clientPlanMatch && request.method === 'POST') {
         return withCors(json(await assignWorkspacePlan(env, principal, decodeURIComponent(clientPlanMatch[1]), await readJson(request))), cors);
+      }
+      if (url.pathname === '/api/platform/billing-config') {
+        if (request.method === 'GET') return withCors(json(await getBillingConfig(env)), cors);
+        if (request.method === 'PUT') {
+          return withCors(json(await updateBillingConfig(env, await readJson(request), principal)), cors);
+        }
+      }
+      if (url.pathname === '/api/platform/razorpay-config') {
+        if (request.method === 'GET') return withCors(json(await listRazorpayPlanMappings(env)), cors);
+        if (request.method === 'PUT') {
+          return withCors(json(await updateRazorpayPlanMappings(env, await readJson(request))), cors);
+        }
       }
       return withCors(json({ ok: false, error: 'API route not found.' }, 404), cors);
     }

@@ -90,6 +90,7 @@ function publicPlan(item) {
   return {
     planId: item.planId,
     name: item.name,
+    description: item.description || '',
     validityDays: item.validityDays,
     price: item.price,
     features: PLAN_FEATURES.map(feature => ({

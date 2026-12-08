@@ -23,6 +23,8 @@ const PAGES = {
   overview: { path: '/overview', title: 'Overview' },
   clients: { path: '/clients', title: 'Clients' },
   plans: { path: '/plans', title: 'Plans' },
+  'billing-config': { path: '/billing-config', title: 'Billing Config' },
+  'razorpay-config': { path: '/razorpay-config', title: 'Razorpay Config' },
   notifications: { path: '/notifications', title: 'Notification' },
   admins: { path: '/admins', title: 'Platform admin' }
 };
@@ -162,6 +164,8 @@ function setTab(tab, { historyMode = 'push' } = {}) {
   if (tab === 'clients') loadClients();
   if (tab === 'notifications') loadNotifications();
   if (tab === 'plans') loadPlans();
+  if (tab === 'billing-config') loadBillingConfig();
+  if (tab === 'razorpay-config') loadRazorpayConfig();
 }
 
 /* Overview */
@@ -939,6 +943,7 @@ function readPlanForm() {
   refreshPlanPrice();
   return {
     name: form.name.value.trim(),
+    description: form.description.value.trim(),
     status: form.status.value,
     notes: form.notes.value.trim(),
     baseAmount: form.baseAmount.value,
@@ -959,6 +964,7 @@ function readPlanForm() {
 function fillPlanForm(plan) {
   const form = $('planForm');
   form.name.value = plan?.name || '';
+  form.description.value = plan?.description || '';
   form.status.value = plan?.status || 'active';
   form.notes.value = plan?.notes || '';
   PLAN_FEATURES.forEach(([key]) => {
@@ -1060,7 +1066,16 @@ function renderPlans() {
     amount.append(taxNote);
     const validity = document.createElement('td');
     validity.textContent = plan.validityDays ? `${plan.validityDays} days` : 'Does not expire';
-    row.append(cell(plan.name, 'name'), status, amount, validity, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
+    const planName = document.createElement('td');
+    planName.className = 'name';
+    planName.append(document.createTextNode(plan.name));
+    if (plan.description) {
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      sub.textContent = plan.description;
+      planName.append(sub);
+    }
+    row.append(planName, status, amount, validity, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
     rows.append(row);
   });
 }
@@ -1113,6 +1128,209 @@ $('planForm')?.addEventListener('submit', async event => {
       }
       fillPlanForm(null);
       await loadPlans();
+    } catch (error) {
+      handleError(error);
+    }
+  });
+});
+
+function refreshInvoiceNumberPreview() {
+  const form = $('billingConfigForm');
+  const preview = $('invoiceNumberPreview');
+  if (!form || !preview) return;
+  const prefix = String(form.invoicePrefix.value || 'HC').trim() || 'HC';
+  const next = Math.max(1, Number(form.invoiceNextNumber.value) || 1);
+  const padding = Math.min(8, Math.max(1, Number(form.invoiceNumberPadding.value) || 4));
+  preview.textContent = `${prefix}-${String(next).padStart(padding, '0')}`;
+}
+
+function syncInvoiceItemCustomField() {
+  const form = $('billingConfigForm');
+  const field = $('invoiceItemCustomField');
+  if (!form || !field) return;
+  field.hidden = form.invoiceItemSource.value !== 'custom';
+}
+
+function fillBillingConfigForm(item = {}) {
+  const form = $('billingConfigForm');
+  if (!form) return;
+  const values = {
+    companyName: item.companyName || '',
+    tradeName: item.tradeName || '',
+    gstin: item.gstin || '',
+    phone: item.phone || '',
+    email: item.email || '',
+    website: item.website || '',
+    addressLine1: item.addressLine1 || '',
+    addressLine2: item.addressLine2 || '',
+    city: item.city || '',
+    state: item.state || '',
+    postalCode: item.postalCode || '',
+    country: item.country || 'India',
+    placeOfSupplyState: item.placeOfSupplyState || '',
+    stateCode: item.stateCode || '',
+    invoiceTitle: item.invoiceTitle || 'Tax Invoice',
+    currency: item.currency || 'INR',
+    invoicePrefix: item.invoicePrefix || 'HC',
+    invoiceNextNumber: item.invoiceNextNumber || 1,
+    invoiceNumberPadding: item.invoiceNumberPadding || 4,
+    taxLabel: item.taxLabel || 'GST',
+    hsnSacLabel: item.hsnSacLabel || 'SAC',
+    hsnSac: item.hsnSac || '',
+    invoiceItemSource: item.invoiceItemSource || 'plan_name',
+    invoiceItemCustom: item.invoiceItemCustom || '',
+    footerNote: item.footerNote || '',
+    terms: item.terms || ''
+  };
+  Object.entries(values).forEach(([name, value]) => {
+    if (form[name] !== undefined) form[name].value = value;
+  });
+  form.showGstin.checked = item.showGstin !== false;
+  form.showHsn.checked = item.showHsn !== false;
+  form.showAddress.checked = item.showAddress !== false;
+  form.showBuyerGstin.checked = item.showBuyerGstin !== false;
+  const saved = $('billingConfigSaved');
+  if (saved) saved.textContent = item.updatedAt ? `Last saved ${when(item.updatedAt)}` : '';
+  syncInvoiceItemCustomField();
+  refreshInvoiceNumberPreview();
+}
+
+async function loadBillingConfig() {
+  try {
+    const data = await api('/api/platform/billing-config');
+    fillBillingConfigForm(data.item || {});
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+function readBillingConfigForm() {
+  const form = $('billingConfigForm');
+  return {
+    companyName: form.companyName.value.trim(),
+    tradeName: form.tradeName.value.trim(),
+    gstin: form.gstin.value.trim().toUpperCase(),
+    phone: form.phone.value.trim(),
+    email: form.email.value.trim(),
+    website: form.website.value.trim(),
+    addressLine1: form.addressLine1.value.trim(),
+    addressLine2: form.addressLine2.value.trim(),
+    city: form.city.value.trim(),
+    state: form.state.value.trim(),
+    postalCode: form.postalCode.value.trim(),
+    country: form.country.value.trim() || 'India',
+    placeOfSupplyState: form.placeOfSupplyState.value.trim(),
+    stateCode: form.stateCode.value.trim(),
+    invoiceTitle: form.invoiceTitle.value.trim() || 'Tax Invoice',
+    currency: form.currency.value.trim() || 'INR',
+    invoicePrefix: form.invoicePrefix.value.trim() || 'HC',
+    invoiceNextNumber: Number(form.invoiceNextNumber.value) || 1,
+    invoiceNumberPadding: Number(form.invoiceNumberPadding.value) || 4,
+    taxLabel: form.taxLabel.value.trim() || 'GST',
+    hsnSacLabel: form.hsnSacLabel.value,
+    hsnSac: form.hsnSac.value.trim(),
+    invoiceItemSource: form.invoiceItemSource.value,
+    invoiceItemCustom: form.invoiceItemCustom.value.trim(),
+    footerNote: form.footerNote.value.trim(),
+    terms: form.terms.value.trim(),
+    showGstin: form.showGstin.checked,
+    showHsn: form.showHsn.checked,
+    showAddress: form.showAddress.checked,
+    showBuyerGstin: form.showBuyerGstin.checked
+  };
+}
+
+['invoicePrefix', 'invoiceNextNumber', 'invoiceNumberPadding'].forEach(name => {
+  $('billingConfigForm')?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshInvoiceNumberPreview);
+});
+$('invoiceItemSource')?.addEventListener('change', syncInvoiceItemCustomField);
+$('billingConfigForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = $('billingConfigSave');
+  await withBusy(button, async () => {
+    try {
+      const data = await api('/api/platform/billing-config', {
+        method: 'PUT',
+        body: readBillingConfigForm()
+      });
+      fillBillingConfigForm(data.item || {});
+      toast('Billing config saved.');
+    } catch (error) {
+      handleError(error);
+    }
+  });
+});
+
+async function loadRazorpayConfig() {
+  try {
+    const data = await api('/api/platform/razorpay-config');
+    state.razorpayMappings = data.items || [];
+    renderRazorpayConfig();
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+function renderRazorpayConfig() {
+  const rows = $('razorpayMappingRows');
+  if (!rows) return;
+  rows.replaceChildren();
+  const items = state.razorpayMappings || [];
+  let count = 0;
+  items.forEach(plan => {
+    (plan.periods || []).forEach(period => {
+      count += 1;
+      const row = document.createElement('tr');
+      row.dataset.planId = plan.planId;
+      row.dataset.periodKey = period.key;
+      const planCell = document.createElement('td');
+      planCell.className = 'name';
+      planCell.append(document.createTextNode(plan.name));
+      if (plan.status === 'inactive') {
+        const chip = document.createElement('span');
+        chip.className = 'chip is-muted';
+        chip.textContent = 'inactive';
+        planCell.append(chip);
+      }
+      const periodCell = document.createElement('td');
+      periodCell.textContent = period.label || period.key;
+      const amountCell = document.createElement('td');
+      amountCell.textContent = `₹${period.price?.totalAmount || '0.00'}`;
+      const inputCell = document.createElement('td');
+      const input = document.createElement('input');
+      input.className = 'input';
+      input.name = `rzp-${plan.planId}-${period.key}`;
+      input.value = period.razorpayPlanId || '';
+      input.placeholder = 'plan_XXXXXXXX';
+      input.maxLength = 64;
+      input.autocomplete = 'off';
+      inputCell.append(input);
+      row.append(planCell, periodCell, amountCell, inputCell);
+      rows.append(row);
+    });
+  });
+  $('razorpayConfigEmpty').hidden = count > 0;
+  const saved = $('razorpayConfigSaved');
+  if (saved) saved.textContent = count ? `${count} period mapping${count === 1 ? '' : 's'}` : '';
+}
+
+$('razorpayConfigForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = $('razorpayConfigSave');
+  await withBusy(button, async () => {
+    try {
+      const mappings = [...$('razorpayMappingRows').querySelectorAll('tr')].map(row => ({
+        planId: row.dataset.planId,
+        periodKey: row.dataset.periodKey,
+        razorpayPlanId: row.querySelector('input')?.value.trim() || ''
+      }));
+      const data = await api('/api/platform/razorpay-config', {
+        method: 'PUT',
+        body: { mappings }
+      });
+      state.razorpayMappings = data.items || [];
+      renderRazorpayConfig();
+      toast('Razorpay plan mapping saved.');
     } catch (error) {
       handleError(error);
     }
