@@ -4,6 +4,7 @@ import {
   assignWorkspacePlan,
   businessToday,
   effectivePlan,
+  inclusiveDayCount,
   planPrice
 } from './plans.js';
 
@@ -323,10 +324,22 @@ async function markGrace(env, row, status) {
     WHERE workspace_id=?1 AND plan_id=?2 AND effective_from=?3
     ORDER BY created_at DESC LIMIT 1`).bind(row.workspace_id, row.plan_id, today).first();
   if (latest?.assignment_id) {
+    const graceValidityDays = inclusiveDayCount(today, graceUntil);
     await env.DB.prepare(`UPDATE workspace_plans SET validity_days=?2 WHERE assignment_id=?1`)
-      .bind(latest.assignment_id, BILLING_GRACE_DAYS).run();
+      .bind(latest.assignment_id, graceValidityDays).run();
   }
   return graceUntil;
+}
+
+/** During billing grace, product access ends on grace_until (not a full paid period). */
+export function applyBillingGraceToPlan(plan, billing) {
+  if (!plan || plan.blocked || !billing?.graceUntil) return plan;
+  const graceUntil = String(billing.graceUntil);
+  if (!graceUntil) return plan;
+  if (!plan.validThrough || graceUntil < plan.validThrough) {
+    return { ...plan, validThrough: graceUntil };
+  }
+  return plan;
 }
 
 async function clearGrace(env, razorpaySubscriptionId, status, extras = {}) {
