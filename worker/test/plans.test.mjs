@@ -253,6 +253,20 @@ test('billing periods store the discounted amount for the whole term', async () 
   assert.equal(active.validityDays, active.validThrough ? (
     Math.round((Date.parse(`${active.validThrough}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) + 1
   ) : 0);
+
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: created.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today
+  });
+  const monthly = await effectivePlan(env, 'client-1');
+  const monthlyAssignmentId = (await workspacePlanState(env, 'client-1')).current?.assignmentId;
+  assert.ok(monthlyAssignmentId);
+  await env.DB.prepare('UPDATE workspace_plans SET validity_days=?2 WHERE assignment_id=?1')
+    .bind(monthlyAssignmentId, 4).run();
+  const graceView = await effectivePlan(env, 'client-1');
+  assert.equal(graceView.validThrough, addCalendarDays(today, 3));
+  assert.notEqual(graceView.validThrough, periodValidThrough(today, 1));
 });
 
 test('applying another plan keeps the earlier plan in the client history', async () => {

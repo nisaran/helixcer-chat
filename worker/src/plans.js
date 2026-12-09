@@ -527,7 +527,18 @@ function assignmentValidity(row) {
 export function assignmentValidThrough(row) {
   if (!row?.effective_from) return '';
   const period = periodCatalog(row.period_key);
-  if (period) return periodValidThrough(row.effective_from, period.months);
+  const assignmentDays = Number(row.assignment_validity_days) || 0;
+  if (period) {
+    const calendarThrough = periodValidThrough(row.effective_from, period.months);
+    if (assignmentDays > 0) {
+      const calendarDaySpan = inclusiveDayCount(row.effective_from, calendarThrough);
+      // Billing grace shortens the assignment (fewer days than a full paid period).
+      if (assignmentDays < calendarDaySpan) {
+        return planValidThrough(row.effective_from, assignmentDays);
+      }
+    }
+    return calendarThrough;
+  }
   const days = assignmentValidity(row);
   return planValidThrough(row.effective_from, days);
 }
