@@ -174,6 +174,35 @@ export function addCalendarDays(date, days) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
+/** Add whole calendar months, clamping the day (31 Jan + 1 month → 28/29 Feb). */
+export function addCalendarMonths(date, months) {
+  const [year, month, day] = String(date).split('-').map(Number);
+  const span = Math.trunc(Number(months) || 0);
+  const anchor = new Date(Date.UTC(year, month - 1 + span, 1));
+  const lastDay = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 0)).getUTCDate();
+  anchor.setUTCDate(Math.min(day, lastDay));
+  return anchor.toISOString().slice(0, 10);
+}
+
+/** Inclusive day count from `from` through `through` (both YYYY-MM-DD). */
+export function inclusiveDayCount(from, through) {
+  if (!from || !through || String(through) < String(from)) return 0;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${through}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+/**
+ * Paid billing periods follow Razorpay anniversary cycles (date + N months),
+ * not fixed 30/90/180/365 day blocks.
+ */
+export function periodValidThrough(effectiveFrom, months) {
+  if (!effectiveFrom) return '';
+  const span = Math.max(1, Math.trunc(Number(months) || 1));
+  return addCalendarMonths(effectiveFrom, span);
+}
+
 export function planValidThrough(effectiveFrom, validityDays) {
   const days = Number(validityDays) || 0;
   if (days <= 0 || !effectiveFrom) return '';
@@ -494,6 +523,21 @@ function assignmentValidity(row) {
   return chosen > 0 ? chosen : Number(row.validity_days) || 0;
 }
 
+/** Paid periods use calendar-month anniversaries (same as Razorpay); trials use fixed day counts. */
+export function assignmentValidThrough(row) {
+  if (!row?.effective_from) return '';
+  const period = periodCatalog(row.period_key);
+  if (period) return periodValidThrough(row.effective_from, period.months);
+  const days = assignmentValidity(row);
+  return planValidThrough(row.effective_from, days);
+}
+
+function assignmentValidityDays(row) {
+  const through = assignmentValidThrough(row);
+  if (!through) return 0;
+  return inclusiveDayCount(row.effective_from, through);
+}
+
 function normalizeAssignmentRows(rows) {
   return (rows || []).map(row => ({
     ...row,
@@ -522,7 +566,7 @@ async function assignmentsFor(env, workspaceId) {
 
 function assignmentCovers(row, today) {
   if (!row || row.effective_from > today) return false;
-  const through = planValidThrough(row.effective_from, row.validity_days);
+  const through = assignmentValidThrough(row);
   return !through || today <= through;
 }
 
@@ -577,8 +621,11 @@ function assignmentView(row) {
       effectiveFrom: row.effective_from,
       createdAt: row.created_at || '',
       createdBy: row.created_by_email || '',
-    validityDays: Number(row.validity_days) > 0 ? Number(row.validity_days) : null,
-    validThrough: planValidThrough(row.effective_from, row.validity_days),
+    validityDays: (() => {
+      const days = assignmentValidityDays(row);
+      return days > 0 ? days : null;
+    })(),
+    validThrough: assignmentValidThrough(row),
     periodKey: row.period_key || '',
     periodLabel: periodCatalog(row.period_key)?.label || '',
     features: normalizeFeatures(parseJson(row.features_json, {})),
@@ -618,7 +665,9 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
   const periodKey = String(payload?.periodKey || '').trim();
   const period = periodKey ? periodCatalog(periodKey) : null;
   if (periodKey && !period) throw planError(400, 'Choose a monthly, quarterly, half yearly, or yearly period.');
-  const validityDays = period ? period.validityDays : 0;
+  const validityDays = period
+    ? inclusiveDayCount(effectiveFrom, periodValidThrough(effectiveFrom, period.months))
+    : 0;
   const now = new Date().toISOString();
   const assignmentId = crypto.randomUUID();
   const email = principal?.user?.email || '';
@@ -782,11 +831,11 @@ export async function plansForWorkspaces(env, workspaceIds) {
       const { current, scheduled, expired } = splitAssignments(grouped.get(id) || [], today);
       summary[id] = {
         currentName: current?.name || '',
-        currentThrough: planValidThrough(current?.effective_from, current?.validity_days),
+        currentThrough: current ? assignmentValidThrough(current) : '',
         scheduledName: scheduled?.name || '',
         scheduledFrom: scheduled?.effective_from || '',
         expiredName: expired?.name || '',
-        expiredOn: planValidThrough(expired?.effective_from, expired?.validity_days)
+        expiredOn: expired ? assignmentValidThrough(expired) : ''
       };
     }
     return summary;

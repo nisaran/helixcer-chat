@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { businessToday } from '../src/plans.js';
+import { businessToday, inclusiveDayCount, periodValidThrough } from '../src/plans.js';
 import {
   BILLING_GRACE_DAYS,
   calendarDaysRemaining,
@@ -177,7 +177,11 @@ test('activated webhook assigns the plan, and expired grace suspends the workspa
   const assignment = sqlite.prepare(`SELECT plan_id, period_key, validity_days FROM workspace_plans WHERE workspace_id='ws-1'`).get();
   assert.equal(assignment.plan_id, 'plan-basic');
   assert.equal(assignment.period_key, 'quarterly');
-  assert.equal(assignment.validity_days, 90);
+  const today = businessToday();
+  assert.equal(
+    assignment.validity_days,
+    inclusiveDayCount(today, periodValidThrough(today, 3))
+  );
 
   const yesterday = (() => {
     const [y, m, d] = businessToday().split('-').map(Number);
