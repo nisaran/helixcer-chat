@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, listPlans, movePlan, planPrice, planValidThrough, updatePlan, workspacePlanState
+  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, updatePlan, workspacePlanState
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -134,6 +134,8 @@ test('validity is counted from the date the plan takes effect', async () => {
   const today = businessToday();
   assert.equal(planValidThrough('2026-12-05', 14), '2026-12-18');
   assert.equal(planValidThrough('2026-12-05', null), '');
+  assert.equal(periodValidThrough('2026-12-08', 1), '2027-01-08');
+  assert.equal(addCalendarMonths('2026-01-31', 1), '2026-02-28');
   const env = await database();
   const trial = await createPlan(env, { name: 'Free trial', validityDays: 14, baseAmount: '0', taxPercent: '0' });
   assert.equal(trial.item.validityDays, 14);
@@ -247,8 +249,10 @@ test('billing periods store the discounted amount for the whole term', async () 
   });
   const active = await effectivePlan(env, 'client-1');
   assert.equal(active.periodKey, 'quarterly');
-  assert.equal(active.validityDays, 90);
-  assert.equal(active.validThrough, addCalendarDays(today, 89));
+  assert.equal(active.validThrough, periodValidThrough(today, 3));
+  assert.equal(active.validityDays, active.validThrough ? (
+    Math.round((Date.parse(`${active.validThrough}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) + 1
+  ) : 0);
 });
 
 test('applying another plan keeps the earlier plan in the client history', async () => {
