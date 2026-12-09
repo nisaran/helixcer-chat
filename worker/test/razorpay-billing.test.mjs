@@ -9,6 +9,7 @@ import {
   handleRazorpayBillingWebhook,
   razorpaySubscriptionCycleDates,
   razorpayUnixToBusinessDate,
+  subscriptionRowPriority,
   suspendExpiredBillingGrace,
   totalCountForPeriod,
   unusedBalancePaise,
@@ -125,6 +126,20 @@ test('paid subscriptions require complete workspace billing details', () => {
     postalCode: '560001',
     country: 'India'
   }), false);
+});
+
+test('an active paid subscription row wins over a newer created checkout', () => {
+  const active = subscriptionRowPriority({
+    status: 'active',
+    current_start: '1',
+    current_end: '2',
+    updated_at: '2026-12-08T00:00:00.000Z'
+  });
+  const created = subscriptionRowPriority({
+    status: 'created',
+    updated_at: '2026-12-09T00:00:00.000Z'
+  });
+  assert.ok(active > created);
 });
 
 test('Razorpay billing-cycle start lines up with the monthly renewal anniversary', () => {

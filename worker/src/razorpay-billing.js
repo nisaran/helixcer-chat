@@ -186,10 +186,43 @@ async function loadPayablePeriod(env, planId, periodKey) {
   return { plan, period, razorpayPlanId };
 }
 
+export function subscriptionRowPriority(row) {
+  const status = String(row?.status || '');
+  const rank = {
+    active: 50,
+    authenticated: 45,
+    cancel_scheduled: 40,
+    pending: 20,
+    halted: 20,
+    created: 10,
+    cancelled: 0,
+    completed: 0
+  };
+  let score = rank[status] ?? 0;
+  if (row?.current_start) score += 15;
+  if (row?.current_end) score += 5;
+  if (row?.grace_until) score += 3;
+  return score;
+}
+
 async function latestSubscription(env, workspaceId) {
   try {
-    return await env.DB.prepare(`SELECT * FROM workspace_subscriptions
-      WHERE workspace_id=?1 ORDER BY updated_at DESC LIMIT 1`).bind(workspaceId).first();
+    const result = await env.DB.prepare(`SELECT * FROM workspace_subscriptions
+      WHERE workspace_id=?1 ORDER BY updated_at DESC`).bind(workspaceId).all();
+    const rows = result.results || [];
+    if (!rows.length) return null;
+    let best = rows[0];
+    let bestScore = subscriptionRowPriority(best);
+    for (const row of rows) {
+      const score = subscriptionRowPriority(row);
+      const rowUpdated = String(row.updated_at || '');
+      const bestUpdated = String(best.updated_at || '');
+      if (score > bestScore || (score === bestScore && rowUpdated > bestUpdated)) {
+        best = row;
+        bestScore = score;
+      }
+    }
+    return best;
   } catch (error) {
     if (missingTable(error)) return null;
     throw error;
