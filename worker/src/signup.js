@@ -1,7 +1,7 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
 import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
 import {
-  refreshWorkspaceSubscriptionFromRazorpay,
+  syncWorkspaceSubscriptionWithRazorpay,
   startWorkspaceSubscription,
   subscriptionBillingSummary,
   unusedPlanCredit
@@ -316,7 +316,7 @@ export async function signupBilling(env, workspaceId) {
       .bind(workspaceId).first();
   }
   const choice = String(workspace?.plan_choice || '');
-  await refreshWorkspaceSubscriptionFromRazorpay(env, workspaceId);
+  await syncWorkspaceSubscriptionWithRazorpay(env, workspaceId);
   const active = await effectivePlan(env, workspaceId);
   const razorpay = await subscriptionBillingSummary(env, workspaceId);
   let pending = null;

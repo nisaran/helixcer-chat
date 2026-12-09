@@ -5,11 +5,25 @@ import {
   businessToday,
   effectivePlan,
   inclusiveDayCount,
+  periodValidThrough,
   planPrice
 } from './plans.js';
 
 export const BILLING_GRACE_DAYS = 4;
 const RAZORPAY_API = 'https://api.razorpay.com/v1';
+
+/** Razorpay subscription timestamps are Unix seconds; plan dates use Asia/Kolkata calendar days. */
+export function razorpayUnixToBusinessDate(value) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  return businessToday(new Date(seconds * 1000));
+}
+
+export function razorpaySubscriptionCycleDates(source) {
+  const cycleStart = razorpayUnixToBusinessDate(source?.current_start);
+  const cycleEnd = razorpayUnixToBusinessDate(source?.current_end);
+  return { cycleStart, cycleEnd };
+}
 
 export function calendarDaysRemaining(today, validThrough) {
   if (!today || !validThrough || String(validThrough) < String(today)) return 0;
@@ -297,12 +311,54 @@ async function cancelOpenCheckouts(env, workspaceId) {
     .bind(workspaceId, now).run();
 }
 
-async function activatePlanForSubscription(env, row, principal) {
-  await assignWorkspacePlan(env, principal || { user: { email: 'razorpay@helixcer.com' } }, row.workspace_id, {
+async function syncWorkspacePlanFromRazorpaySubscription(env, row, remote, principal) {
+  const actor = principal || { user: { email: 'razorpay@helixcer.com' } };
+  const source = remote || row;
+  const { cycleStart, cycleEnd } = razorpaySubscriptionCycleDates(source);
+  const period = periodCatalog(row.period_key);
+  const effectiveFrom = cycleStart || businessToday();
+  const validThrough = period
+    ? periodValidThrough(effectiveFrom, period.months)
+    : (cycleEnd || '');
+  const validityDays = validThrough ? inclusiveDayCount(effectiveFrom, validThrough) : 0;
+
+  const assignment = await env.DB.prepare(`SELECT assignment_id, effective_from
+    FROM workspace_plans
+    WHERE workspace_id=?1 AND plan_id=?2
+    ORDER BY effective_from DESC, created_at DESC LIMIT 1`).bind(row.workspace_id, row.plan_id).first();
+  if (assignment?.assignment_id && cycleStart) {
+    await env.DB.prepare(`UPDATE workspace_plans
+      SET effective_from=?2, period_key=?3, validity_days=?4
+      WHERE assignment_id=?1`)
+      .bind(
+        assignment.assignment_id,
+        effectiveFrom,
+        row.period_key || '',
+        validityDays
+      ).run();
+    return;
+  }
+
+  await assignWorkspacePlan(env, actor, row.workspace_id, {
     planId: row.plan_id,
     periodKey: row.period_key,
-    effectiveFrom: businessToday()
+    effectiveFrom,
+    razorpaySourced: Boolean(cycleStart)
   });
+  if (cycleStart && validityDays > 0) {
+    const latest = await env.DB.prepare(`SELECT assignment_id FROM workspace_plans
+      WHERE workspace_id=?1 AND plan_id=?2 AND effective_from=?3
+      ORDER BY created_at DESC LIMIT 1`)
+      .bind(row.workspace_id, row.plan_id, effectiveFrom).first();
+    if (latest?.assignment_id) {
+      await env.DB.prepare(`UPDATE workspace_plans SET validity_days=?2 WHERE assignment_id=?1`)
+        .bind(latest.assignment_id, validityDays).run();
+    }
+  }
+}
+
+async function activatePlanForSubscription(env, row, principal, remote = null) {
+  await syncWorkspacePlanFromRazorpaySubscription(env, row, remote, principal);
   await env.DB.prepare(`UPDATE workspaces SET plan_choice='', updated_at=?2 WHERE workspace_id=?1`)
     .bind(row.workspace_id, new Date().toISOString()).run();
 }
@@ -670,7 +726,7 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
   }
 
   if (['active', 'authenticated'].includes(status)) {
-    await activatePlanForSubscription(env, row, principal);
+    await activatePlanForSubscription(env, row, principal, remote);
   }
 
   return {
@@ -777,7 +833,7 @@ export async function handleRazorpayBillingWebhook(env, request) {
       current_end: subscription?.current_end ? String(subscription.current_end) : '',
       last_payment_id: payment?.id || row.last_payment_id || ''
     });
-    await activatePlanForSubscription(env, row, { user: { email: 'razorpay@helixcer.com' } });
+    await activatePlanForSubscription(env, row, { user: { email: 'razorpay@helixcer.com' } }, subscription);
     // Reactivate workspace if it was suspended for billing and payment recovered.
     await env.DB.prepare(`UPDATE workspaces SET status='active', updated_at=?2
       WHERE workspace_id=?1 AND status='suspended' AND kind='client'`)
@@ -841,14 +897,14 @@ export async function suspendExpiredBillingGrace(env) {
   return { ok: true, suspended };
 }
 
-/** If Razorpay shows an active subscription but local row is still in grace/pending, heal state. */
-export async function refreshWorkspaceSubscriptionFromRazorpay(env, workspaceId) {
+/** Pull Razorpay billing-cycle dates and align the workspace plan (renewal via auto-charge). */
+export async function syncWorkspaceSubscriptionWithRazorpay(env, workspaceId) {
   const row = await latestSubscription(env, workspaceId);
   if (!row?.razorpay_subscription_id) return false;
   const localStatus = String(row.status || '');
-  const needsRefresh = Boolean(row.grace_until)
-    || ['pending', 'halted', 'created'].includes(localStatus);
-  if (!needsRefresh) return false;
+  const shouldSync = Boolean(row.grace_until)
+    || ['pending', 'halted', 'created', 'active', 'authenticated', 'cancel_scheduled'].includes(localStatus);
+  if (!shouldSync) return false;
   try {
     requireRazorpayConfig(env);
   } catch {
@@ -861,18 +917,31 @@ export async function refreshWorkspaceSubscriptionFromRazorpay(env, workspaceId)
     return false;
   }
   const remoteStatus = String(remote?.status || '');
-  if (!['active', 'authenticated'].includes(remoteStatus)) return false;
+  if (!['active', 'authenticated', 'cancel_scheduled'].includes(remoteStatus)) return false;
   await clearGrace(env, row.razorpay_subscription_id, remoteStatus, {
     current_start: remote.current_start ? String(remote.current_start) : '',
     current_end: remote.current_end ? String(remote.current_end) : '',
     last_payment_id: row.last_payment_id || ''
   });
-  await activatePlanForSubscription(env, row, { user: { email: 'razorpay@helixcer.com' } });
+  row.current_start = remote.current_start ? String(remote.current_start) : row.current_start;
+  row.current_end = remote.current_end ? String(remote.current_end) : row.current_end;
+  row.period_key = row.period_key || '';
+  await syncWorkspacePlanFromRazorpaySubscription(
+    env,
+    row,
+    remote,
+    { user: { email: 'razorpay@helixcer.com' } }
+  );
   const now = new Date().toISOString();
   await env.DB.prepare(`UPDATE workspaces SET status='active', updated_at=?2
     WHERE workspace_id=?1 AND status='suspended' AND kind='client'`)
     .bind(workspaceId, now).run();
   return true;
+}
+
+/** @deprecated alias — use syncWorkspaceSubscriptionWithRazorpay */
+export async function refreshWorkspaceSubscriptionFromRazorpay(env, workspaceId) {
+  return syncWorkspaceSubscriptionWithRazorpay(env, workspaceId);
 }
 
 export async function subscriptionBillingSummary(env, workspaceId) {
