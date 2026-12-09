@@ -213,9 +213,12 @@ import {
   workspaceSignupState
 } from './signup.js';
 import {
+  applyBillingGraceToPlan,
   cancelWorkspaceSubscription,
   confirmWorkspaceSubscription,
   handleRazorpayBillingWebhook,
+  syncWorkspaceSubscriptionWithRazorpay,
+  subscriptionBillingSummary,
   suspendExpiredBillingGrace
 } from './razorpay-billing.js';
 import {
@@ -814,9 +817,11 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(await markMyNotificationRead(env, principal, decodeURIComponent(myNotificationMatch[1]))), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'GET') {
+      await syncWorkspaceSubscriptionWithRazorpay(env, workspaceId);
+      const billing = await subscriptionBillingSummary(env, workspaceId);
       return withCors(json({
         ...principalView(principal),
-        plan: await clientPlanView(env, workspaceId),
+        plan: applyBillingGraceToPlan(await clientPlanView(env, workspaceId), billing),
         signup: await workspaceSignupState(env, workspaceId)
       }), cors);
     }

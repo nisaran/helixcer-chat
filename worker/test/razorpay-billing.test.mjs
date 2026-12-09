@@ -7,6 +7,9 @@ import {
   BILLING_GRACE_DAYS,
   calendarDaysRemaining,
   handleRazorpayBillingWebhook,
+  razorpaySubscriptionCycleDates,
+  razorpayUnixToBusinessDate,
+  subscriptionRowPriority,
   suspendExpiredBillingGrace,
   totalCountForPeriod,
   unusedBalancePaise,
@@ -123,6 +126,27 @@ test('paid subscriptions require complete workspace billing details', () => {
     postalCode: '560001',
     country: 'India'
   }), false);
+});
+
+test('an active paid subscription row wins over a newer created checkout', () => {
+  const active = subscriptionRowPriority({
+    status: 'active',
+    current_start: '1',
+    current_end: '2',
+    updated_at: '2026-12-08T00:00:00.000Z'
+  });
+  const created = subscriptionRowPriority({
+    status: 'created',
+    updated_at: '2026-12-09T00:00:00.000Z'
+  });
+  assert.ok(active > created);
+});
+
+test('Razorpay billing-cycle start lines up with the monthly renewal anniversary', () => {
+  const cycleStartUnix = Math.floor(Date.parse('2026-12-08T19:07:46+05:30') / 1000);
+  assert.equal(razorpayUnixToBusinessDate(cycleStartUnix), '2026-12-08');
+  const { cycleStart } = razorpaySubscriptionCycleDates({ current_start: cycleStartUnix });
+  assert.equal(periodValidThrough(cycleStart, 1), '2027-01-08');
 });
 
 test('checkout and webhook signatures verify with HMAC SHA256', async () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, updatePlan, workspacePlanState
+  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, updatePlan, workspacePlanState
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -262,10 +262,11 @@ test('billing periods store the discounted amount for the whole term', async () 
   const monthly = await effectivePlan(env, 'client-1');
   const monthlyAssignmentId = (await workspacePlanState(env, 'client-1')).current?.assignmentId;
   assert.ok(monthlyAssignmentId);
+  const graceUntil = addCalendarDays(today, 4);
   await env.DB.prepare('UPDATE workspace_plans SET validity_days=?2 WHERE assignment_id=?1')
-    .bind(monthlyAssignmentId, 4).run();
+    .bind(monthlyAssignmentId, inclusiveDayCount(today, graceUntil)).run();
   const graceView = await effectivePlan(env, 'client-1');
-  assert.equal(graceView.validThrough, addCalendarDays(today, 3));
+  assert.equal(graceView.validThrough, graceUntil);
   assert.notEqual(graceView.validThrough, periodValidThrough(today, 1));
 });
 
