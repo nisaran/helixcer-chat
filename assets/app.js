@@ -3688,9 +3688,8 @@
     if (planBlock) planBlock.hidden = !state.currentUser?.planBlocked;
     const planEnds = $("planEnds");
     if (planEnds) {
-      const through = formatCalendarDate(state.currentUser?.plan?.validThrough || "");
-      planEnds.hidden = !through || state.currentUser?.planBlocked;
-      planEnds.textContent = through ? `This plan is valid through ${through}.` : "";
+      planEnds.hidden = true;
+      planEnds.textContent = "";
     }
     document.querySelectorAll("[data-route]").forEach((node) => {
       const route = String(node.dataset.route || "");
@@ -18996,22 +18995,40 @@
     return card;
   }
 
+  function subscriptionStatusLabel(status, subscription = {}) {
+    if (status === "grace") return "Payment due";
+    if (status === "cancel_scheduled" || subscription.cancelAtPeriodEnd) return "Cancelling";
+    if (status === "active") return "Active";
+    if (status === "pending_payment") return "Pending payment";
+    if (status === "pending_support") return "Pending setup";
+    if (status === "none" || !status) return "Inactive";
+    return String(status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  function subscriptionRenewalLabel(subscription = {}) {
+    const through = subscription.validThrough || subscription.graceUntil || "";
+    return through ? formatCalendarDate(through) : "—";
+  }
+
   function renderCurrentSubscription(data) {
-    const title = $("currentSubscriptionTitle");
-    const meta = $("currentSubscriptionMeta");
+    const statusEl = $("currentSubscriptionStatus");
+    const planEl = $("currentSubscriptionPlan");
+    const renewalEl = $("currentSubscriptionRenewal");
     const pending = $("currentSubscriptionPending");
     const cancelButton = $("cancelSubscriptionButton");
-    if (!title || !meta || !pending) return;
+    if (!statusEl || !planEl || !renewalEl || !pending) return;
     const subscription = data?.subscription || {};
     state.subscription = subscription;
     state.subscriptionCredit = data?.credit || null;
-    const price = planPriceText(data?.billing);
     pending.hidden = true;
     pending.textContent = "";
+    const planName = subscription.planName
+      || state.currentUser?.plan?.name
+      || "—";
     if (subscription.status === "active" || subscription.status === "cancel_scheduled") {
-      const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
-      title.textContent = `${subscription.planName || "Plan"} is active${until}.`;
-      meta.textContent = subscription.periodLabel ? `${price} · ${subscription.periodLabel}` : price;
+      statusEl.textContent = subscriptionStatusLabel(subscription.status, subscription);
+      planEl.textContent = planName;
+      renewalEl.textContent = subscriptionRenewalLabel(subscription);
       if (subscription.status === "cancel_scheduled" || subscription.cancelAtPeriodEnd) {
         pending.hidden = false;
         pending.textContent = subscription.validThrough
@@ -19019,16 +19036,19 @@
           : "Cancellation scheduled. Access continues until the current period ends.";
       }
     } else if (subscription.status === "grace") {
-      title.textContent = `${subscription.planName || "Plan"} payment needs attention.`;
-      meta.textContent = subscription.graceUntil
-        ? `Complete payment in Razorpay. Access continues until ${formatCalendarDate(subscription.graceUntil)}.`
-        : "Complete payment in Razorpay to keep this workspace active.";
+      statusEl.textContent = subscriptionStatusLabel("grace", subscription);
+      planEl.textContent = planName;
+      renewalEl.textContent = subscriptionRenewalLabel(subscription);
+      pending.hidden = false;
+      pending.textContent = "Complete payment in Razorpay to keep this workspace active.";
     } else if (state.currentUser?.needsPlan) {
-      title.textContent = "No active subscription";
-      meta.textContent = "Choose a plan below to start.";
+      statusEl.textContent = "Inactive";
+      planEl.textContent = "—";
+      renewalEl.textContent = "—";
     } else {
-      title.textContent = "No active subscription";
-      meta.textContent = "Choose a plan below.";
+      statusEl.textContent = subscriptionStatusLabel(subscription.status, subscription);
+      planEl.textContent = planName !== "—" ? planName : "—";
+      renewalEl.textContent = subscriptionRenewalLabel(subscription);
     }
     if (cancelButton) {
       const canCancel = Boolean(subscription.canCancel)
@@ -19071,8 +19091,12 @@
     const renderId = ++subscriptionPageRender;
     error.hidden = true;
     grid.replaceChildren();
-    const title = $("currentSubscriptionTitle");
-    if (title) title.textContent = "Loading…";
+    const statusEl = $("currentSubscriptionStatus");
+    const planEl = $("currentSubscriptionPlan");
+    const renewalEl = $("currentSubscriptionRenewal");
+    if (statusEl) statusEl.textContent = "Loading…";
+    if (planEl) planEl.textContent = "—";
+    if (renewalEl) renewalEl.textContent = "—";
     try {
       const [billing, data] = await Promise.all([
         state.api.signupBilling().catch(loadError => ({ error: loadError })),
@@ -19081,9 +19105,14 @@
       if (renderId !== subscriptionPageRender) return;
       if (billing?.error) {
         state.subscription = {};
-        if (title) title.textContent = "Subscription";
-        const meta = $("currentSubscriptionMeta");
-        if (meta) meta.textContent = billing.error.message || "Subscription details could not be loaded.";
+        if (statusEl) statusEl.textContent = "Unavailable";
+        if (planEl) planEl.textContent = "—";
+        if (renewalEl) renewalEl.textContent = "—";
+        const pending = $("currentSubscriptionPending");
+        if (pending) {
+          pending.hidden = false;
+          pending.textContent = billing.error.message || "Subscription details could not be loaded.";
+        }
       } else {
         renderCurrentSubscription(billing);
       }
@@ -19103,9 +19132,9 @@
       plans.forEach(plan => grid.append(planCard(plan)));
     } catch (loadError) {
       if (renderId !== subscriptionPageRender) return;
-      if (title) title.textContent = "Subscription";
-      const meta = $("currentSubscriptionMeta");
-      if (meta) meta.textContent = loadError.message || "Subscription details could not be loaded.";
+      if (statusEl) statusEl.textContent = "Unavailable";
+      if (planEl) planEl.textContent = "—";
+      if (renewalEl) renewalEl.textContent = "—";
       error.hidden = false;
       error.textContent = loadError.message || "Plans could not be loaded.";
     }
