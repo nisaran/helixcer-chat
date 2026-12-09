@@ -19021,8 +19021,8 @@
     } else if (subscription.status === "grace") {
       title.textContent = `${subscription.planName || "Plan"} payment needs attention.`;
       meta.textContent = subscription.graceUntil
-        ? `Access continues until ${formatCalendarDate(subscription.graceUntil)}.`
-        : "Complete payment to keep this workspace active.";
+        ? `Complete payment in Razorpay. Access continues until ${formatCalendarDate(subscription.graceUntil)}.`
+        : "Complete payment in Razorpay to keep this workspace active.";
     } else if (state.currentUser?.needsPlan) {
       title.textContent = "No active subscription";
       meta.textContent = "Choose a plan below to start.";

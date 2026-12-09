@@ -828,6 +828,40 @@ export async function suspendExpiredBillingGrace(env) {
   return { ok: true, suspended };
 }
 
+/** If Razorpay shows an active subscription but local row is still in grace/pending, heal state. */
+export async function refreshWorkspaceSubscriptionFromRazorpay(env, workspaceId) {
+  const row = await latestSubscription(env, workspaceId);
+  if (!row?.razorpay_subscription_id) return false;
+  const localStatus = String(row.status || '');
+  const needsRefresh = Boolean(row.grace_until)
+    || ['pending', 'halted', 'created'].includes(localStatus);
+  if (!needsRefresh) return false;
+  try {
+    requireRazorpayConfig(env);
+  } catch {
+    return false;
+  }
+  let remote;
+  try {
+    remote = await razorpayRequest(env, 'GET', `/subscriptions/${encodeURIComponent(row.razorpay_subscription_id)}`);
+  } catch {
+    return false;
+  }
+  const remoteStatus = String(remote?.status || '');
+  if (!['active', 'authenticated'].includes(remoteStatus)) return false;
+  await clearGrace(env, row.razorpay_subscription_id, remoteStatus, {
+    current_start: remote.current_start ? String(remote.current_start) : '',
+    current_end: remote.current_end ? String(remote.current_end) : '',
+    last_payment_id: row.last_payment_id || ''
+  });
+  await activatePlanForSubscription(env, row, { user: { email: 'razorpay@helixcer.com' } });
+  const now = new Date().toISOString();
+  await env.DB.prepare(`UPDATE workspaces SET status='active', updated_at=?2
+    WHERE workspace_id=?1 AND status='suspended' AND kind='client'`)
+    .bind(workspaceId, now).run();
+  return true;
+}
+
 export async function subscriptionBillingSummary(env, workspaceId) {
   const row = await latestSubscription(env, workspaceId);
   if (!row) return null;
