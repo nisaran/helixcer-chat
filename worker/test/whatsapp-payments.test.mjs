@@ -6,6 +6,8 @@ import {
   buildWhatsAppPaymentInteractive,
   findActivePaymentConfiguration,
   formatInrPreview,
+  isGatewayPaymentProvider,
+  lookupWhatsAppPaymentStatus,
   normalizePaymentConfigurations,
   parsePaymentAmountRupees,
   validatePaymentRequestInput
@@ -117,6 +119,37 @@ test('order_status interactive uses payment.captured for the Paid tag', () => {
   assert.equal(interactive.action.parameters.payment.status, 'captured');
   assert.equal(interactive.action.parameters.payment.timestamp, Math.floor(Date.parse('2026-12-10T05:00:00.000Z') / 1000));
   assert.throws(() => buildWhatsAppOrderStatusInteractive({ referenceId: '' }), /reference_id/);
+});
+
+test('gateway providers support Meta payment lookup; UPI intent does not', () => {
+  assert.equal(isGatewayPaymentProvider('razorpay'), true);
+  assert.equal(isGatewayPaymentProvider('payu'), true);
+  assert.equal(isGatewayPaymentProvider('upi_vpa'), false);
+});
+
+test('lookupWhatsAppPaymentStatus calls Meta payments endpoint', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url: String(url), auth: init?.headers?.Authorization || '' });
+    return {
+      ok: true,
+      json: async () => ({ reference_id: 'pay-mxhpw4hq1fd76432', status: 'captured' })
+    };
+  };
+  const result = await lookupWhatsAppPaymentStatus(
+    { META_GRAPH_API_VERSION: 'v26.0' },
+    { config: { phoneNumberId: 'pn-1', apiVersion: 'v26.0' } },
+    { accessToken: 'token-1' },
+    { configurationName: 'Razorpay_Helixcer', referenceId: 'pay-mxhpw4hq1fd76432' },
+    fetchImpl
+  );
+  assert.deepEqual(result, { referenceId: 'pay-mxhpw4hq1fd76432', status: 'captured' });
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].url,
+    'https://graph.facebook.com/v26.0/pn-1/payments/Razorpay_Helixcer/pay-mxhpw4hq1fd76432'
+  );
+  assert.equal(calls[0].auth, 'Bearer token-1');
 });
 
 test('UPI VPA configs use payment_type and payment_configuration', () => {
