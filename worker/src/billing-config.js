@@ -1,3 +1,9 @@
+import {
+  cleanDayMonth,
+  cleanInvoiceTemplate,
+  formatInvoiceNumber as buildInvoiceNumber
+} from './invoice-number.js';
+
 const CONFIG_ID = 'default';
 const ITEM_SOURCES = new Set(['plan_name', 'plan_description', 'custom']);
 
@@ -63,9 +69,17 @@ function defaultBillingConfig() {
     placeOfSupplyState: '',
     stateCode: '',
     invoiceTitle: 'Tax Invoice',
-    invoicePrefix: 'HC',
+    invoicePrefix: 'HC{{NO}}',
+    invoiceSuffix: '',
     invoiceNextNumber: 1,
     invoiceNumberPadding: 4,
+    financialYearStartDay: 1,
+    financialYearStartMonth: 4,
+    financialYearEndDay: 31,
+    financialYearEndMonth: 3,
+    invoiceResetDay: 0,
+    invoiceResetMonth: 0,
+    invoiceSequenceKey: '',
     invoiceItemSource: 'plan_name',
     invoiceItemCustom: '',
     hsnSacLabel: 'SAC',
@@ -101,9 +115,17 @@ function billingConfigView(row) {
     placeOfSupplyState: String(row.place_of_supply_state || ''),
     stateCode: String(row.state_code || ''),
     invoiceTitle: String(row.invoice_title || 'Tax Invoice'),
-    invoicePrefix: String(row.invoice_prefix || 'HC'),
+    invoicePrefix: String(row.invoice_prefix || 'HC{{NO}}'),
+    invoiceSuffix: String(row.invoice_suffix || ''),
     invoiceNextNumber: Math.max(1, Number(row.invoice_next_number) || 1),
     invoiceNumberPadding: Math.min(8, Math.max(1, Number(row.invoice_number_padding) || 4)),
+    financialYearStartDay: Math.min(31, Math.max(1, Number(row.financial_year_start_day) || 1)),
+    financialYearStartMonth: Math.min(12, Math.max(1, Number(row.financial_year_start_month) || 4)),
+    financialYearEndDay: Math.min(31, Math.max(1, Number(row.financial_year_end_day) || 31)),
+    financialYearEndMonth: Math.min(12, Math.max(1, Number(row.financial_year_end_month) || 3)),
+    invoiceResetDay: Math.min(31, Math.max(0, Number(row.invoice_reset_day) || 0)),
+    invoiceResetMonth: Math.min(12, Math.max(0, Number(row.invoice_reset_month) || 0)),
+    invoiceSequenceKey: String(row.invoice_sequence_key || ''),
     invoiceItemSource: ITEM_SOURCES.has(row.invoice_item_source) ? row.invoice_item_source : 'plan_name',
     invoiceItemCustom: String(row.invoice_item_custom || ''),
     hsnSacLabel: String(row.hsn_sac_label || 'SAC'),
@@ -120,11 +142,8 @@ function billingConfigView(row) {
   };
 }
 
-export function formatInvoiceNumber(config, number = config.invoiceNextNumber) {
-  const prefix = String(config.invoicePrefix || 'HC').trim() || 'HC';
-  const padding = Math.min(8, Math.max(1, Number(config.invoiceNumberPadding) || 4));
-  const value = Math.max(1, Number(number) || 1);
-  return `${prefix}-${String(value).padStart(padding, '0')}`;
+export function formatInvoiceNumber(config, number = config.invoiceNextNumber, dateText) {
+  return buildInvoiceNumber(config, number, dateText);
 }
 
 /** SAC / HSN code comes from the plan row (see plans.hsn_sac). */
@@ -192,7 +211,28 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
       : cleanText(payload.invoiceTitle, 'Invoice title', 80) || 'Tax Invoice',
     invoicePrefix: payload.invoicePrefix === undefined
       ? current.invoicePrefix
-      : cleanText(payload.invoicePrefix, 'Invoice prefix', 20) || 'HC',
+      : cleanInvoiceTemplate(payload.invoicePrefix, 'Invoice prefix') || 'HC{{NO}}',
+    invoiceSuffix: payload.invoiceSuffix === undefined
+      ? current.invoiceSuffix
+      : cleanInvoiceTemplate(payload.invoiceSuffix, 'Invoice suffix'),
+    financialYearStartDay: payload.financialYearStartDay === undefined
+      ? current.financialYearStartDay
+      : cleanDayMonth(payload.financialYearStartDay, 'Financial year start day'),
+    financialYearStartMonth: payload.financialYearStartMonth === undefined
+      ? current.financialYearStartMonth
+      : cleanDayMonth(payload.financialYearStartMonth, 'Financial year start month'),
+    financialYearEndDay: payload.financialYearEndDay === undefined
+      ? current.financialYearEndDay
+      : cleanDayMonth(payload.financialYearEndDay, 'Financial year end day'),
+    financialYearEndMonth: payload.financialYearEndMonth === undefined
+      ? current.financialYearEndMonth
+      : cleanDayMonth(payload.financialYearEndMonth, 'Financial year end month'),
+    invoiceResetDay: payload.invoiceResetDay === undefined
+      ? current.invoiceResetDay
+      : cleanDayMonth(payload.invoiceResetDay, 'Invoice reset day', { allowZero: true }),
+    invoiceResetMonth: payload.invoiceResetMonth === undefined
+      ? current.invoiceResetMonth
+      : cleanDayMonth(payload.invoiceResetMonth, 'Invoice reset month', { allowZero: true }),
     invoiceNextNumber: payload.invoiceNextNumber === undefined
       ? current.invoiceNextNumber
       : cleanInt(payload.invoiceNextNumber, 'Next invoice number', { min: 1, max: 1000000000, fallback: 1 }),
@@ -225,12 +265,14 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
   try {
     await env.DB.prepare(`INSERT INTO billing_config (
         config_id,company_name,trade_name,address_line1,address_line2,city,state,postal_code,country,
-        phone,email,website,gstin,place_of_supply_state,state_code,invoice_title,invoice_prefix,
-        invoice_next_number,invoice_number_padding,invoice_item_source,invoice_item_custom,hsn_sac,
+        phone,email,website,gstin,place_of_supply_state,state_code,invoice_title,invoice_prefix,invoice_suffix,
+        invoice_next_number,invoice_number_padding,financial_year_start_day,financial_year_start_month,
+        financial_year_end_day,financial_year_end_month,invoice_reset_day,invoice_reset_month,invoice_sequence_key,
+        invoice_item_source,invoice_item_custom,hsn_sac,
         hsn_sac_label,tax_label,currency,footer_note,terms,show_gstin,show_hsn,show_address,
         show_buyer_gstin,updated_at,updated_by
       ) VALUES (
-        ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33
+        ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41
       ) ON CONFLICT(config_id) DO UPDATE SET
         company_name=excluded.company_name,
         trade_name=excluded.trade_name,
@@ -248,8 +290,16 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
         state_code=excluded.state_code,
         invoice_title=excluded.invoice_title,
         invoice_prefix=excluded.invoice_prefix,
+        invoice_suffix=excluded.invoice_suffix,
         invoice_next_number=excluded.invoice_next_number,
         invoice_number_padding=excluded.invoice_number_padding,
+        financial_year_start_day=excluded.financial_year_start_day,
+        financial_year_start_month=excluded.financial_year_start_month,
+        financial_year_end_day=excluded.financial_year_end_day,
+        financial_year_end_month=excluded.financial_year_end_month,
+        invoice_reset_day=excluded.invoice_reset_day,
+        invoice_reset_month=excluded.invoice_reset_month,
+        invoice_sequence_key=excluded.invoice_sequence_key,
         invoice_item_source=excluded.invoice_item_source,
         invoice_item_custom=excluded.invoice_item_custom,
         hsn_sac=excluded.hsn_sac,
@@ -282,8 +332,16 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
         next.stateCode,
         next.invoiceTitle,
         next.invoicePrefix,
+        next.invoiceSuffix,
         next.invoiceNextNumber,
         next.invoiceNumberPadding,
+        next.financialYearStartDay,
+        next.financialYearStartMonth,
+        next.financialYearEndDay,
+        next.financialYearEndMonth,
+        next.invoiceResetDay,
+        next.invoiceResetMonth,
+        current.invoiceSequenceKey,
         next.invoiceItemSource,
         next.invoiceItemCustom,
         '',

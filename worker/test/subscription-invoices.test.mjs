@@ -28,7 +28,8 @@ async function database() {
     '../migrations/0042_plan_periods.sql',
     '../migrations/0050_billing_config_and_plan_description.sql',
     '../migrations/0051_plans_hsn_sac.sql',
-    '../migrations/0052_workspace_invoices.sql'
+    '../migrations/0052_workspace_invoices.sql',
+    '../migrations/0053_invoice_number_format.sql'
   ]) {
     sqlite.exec(await readFile(new URL(file, import.meta.url), 'utf8'));
   }

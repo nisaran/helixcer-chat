@@ -1,9 +1,9 @@
 import {
-  formatInvoiceNumber,
   getBillingConfig,
   invoiceHsnSac,
   invoiceItemLabel
 } from './billing-config.js';
+import { allocateInvoiceNumber } from './invoice-sequence.js';
 import { businessToday, planPrice } from './plans.js';
 
 function razorpayUnixToBusinessDate(value) {
@@ -124,29 +124,6 @@ async function loadPlanForInvoice(env, planId, periodKey) {
   };
 }
 
-async function allocateInvoiceNumber(env) {
-  const configResult = await getBillingConfig(env);
-  const config = configResult.item;
-  let row;
-  try {
-    row = await env.DB.prepare(`SELECT invoice_next_number,invoice_prefix,invoice_number_padding
-      FROM billing_config WHERE config_id='default' LIMIT 1`).first();
-  } catch (error) {
-    if (missingTable(error)) {
-      return formatInvoiceNumber(config, config.invoiceNextNumber || 1);
-    }
-    throw error;
-  }
-  const assigned = Math.max(1, Number(row?.invoice_next_number) || 1);
-  const now = new Date().toISOString();
-  await env.DB.prepare(`UPDATE billing_config SET invoice_next_number=?1, updated_at=?2 WHERE config_id='default'`)
-    .bind(assigned + 1, now).run();
-  return formatInvoiceNumber({
-    invoicePrefix: row?.invoice_prefix || config.invoicePrefix,
-    invoiceNumberPadding: row?.invoice_number_padding || config.invoiceNumberPadding
-  }, assigned);
-}
-
 function invoiceView(row = {}) {
   return {
     invoiceId: String(row.invoice_id || ''),
@@ -212,7 +189,7 @@ export async function issueWorkspaceInvoice(env, {
   });
   const issuedOn = invoiceDate || businessToday();
   const invoiceId = crypto.randomUUID();
-  const invoiceNumber = await allocateInvoiceNumber(env);
+  const invoiceNumber = await allocateInvoiceNumber(env, { invoiceDate: issuedOn });
   const now = new Date().toISOString();
   const row = {
     invoice_id: invoiceId,
