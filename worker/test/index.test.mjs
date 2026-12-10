@@ -323,7 +323,10 @@ test('WhatsApp payment success becomes a paid tag without changing delivery stat
   // Meta PG deep-integration docs: outer payment webhook status is captured|pending.
   const capturedWebhook = normalizeWhatsApp({ entry: [{ changes: [{ value: {
     statuses: [{
-      id: 'gBGGFlB5YjhvAgnhuF1qIUvCo7A', status: 'captured', type: 'payment',
+      id: 'gBGGFlB5YjhvAgnhuF1qIUvCo7A',
+      recipient_id: '919995761029',
+      status: 'captured',
+      type: 'payment',
       payment: {
         reference_id: 'pay-mxhpw4hq1fd76432',
         transaction: {
@@ -336,6 +339,7 @@ test('WhatsApp payment success becomes a paid tag without changing delivery stat
       }
     }]
   } }] }] });
+  assert.equal(capturedWebhook.statuses[0].channelProfileId, '919995761029');
   assert.deepEqual(capturedWebhook.statuses[0].payment, {
     status: 'paid',
     referenceId: 'pay-mxhpw4hq1fd76432',
@@ -344,6 +348,24 @@ test('WhatsApp payment success becomes a paid tag without changing delivery stat
     paymentMethod: 'upi',
     gatewayType: 'razorpay'
   });
+});
+
+test('payment Paid matching scopes by Meta recipient_id', async () => {
+  const index = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+  const finder = index.slice(
+    index.indexOf('async function findMessagesForProviderStatus'),
+    index.indexOf('async function applyProviderStatus')
+  );
+  assert.match(finder, /channelProfileId/);
+  assert.match(finder, /matched_profile_id/);
+  assert.match(finder, /whatsappProfileIdsEquivalent/);
+  assert.match(finder, /recipient_id|channelProfileId/);
+  const apply = index.slice(
+    index.indexOf('async function applyProviderStatus'),
+    index.indexOf('async function applyProviderWatermarkStatus')
+  );
+  assert.match(apply, /channelProfileId/);
+  assert.match(apply, /:pay:paid:.*channelProfileId|paymentKey.*channelProfileId|any/);
 });
 
 test('normalizes Click to WhatsApp ad referrals onto inbound messages', () => {

@@ -13682,7 +13682,8 @@ async function enrichOutboundAttachmentFromProviderEcho(env, row, attachment) {
 async function findMessagesForProviderStatus(env, workspaceId, channelId, {
   providerMessageId = '',
   internalMessageId = '',
-  paymentReferenceId = ''
+  paymentReferenceId = '',
+  channelProfileId = ''
 } = {}) {
   if (providerMessageId || internalMessageId) {
     const byId = await env.DB.prepare(`SELECT message_id,conversation_id,status,error,provider_message_id,payload_json,message_type
@@ -13695,13 +13696,34 @@ async function findMessagesForProviderStatus(env, workspaceId, channelId, {
   // Meta payment statuses carry payment.reference_id from the order_details message.
   const referenceId = String(paymentReferenceId || '').trim().slice(0, 35);
   if (!referenceId) return [];
-  const byReference = await env.DB.prepare(`SELECT message_id,conversation_id,status,error,provider_message_id,payload_json,message_type
-    FROM messages
-    WHERE workspace_id=?1 AND channel_id=?2 AND message_type='payment_request'
-      AND json_extract(payload_json, '$.paymentRequest.referenceId')=?3
-    ORDER BY timestamp DESC, message_id DESC LIMIT 5`)
+  const byReference = await env.DB.prepare(`SELECT m.message_id,m.conversation_id,m.status,m.error,m.provider_message_id,m.payload_json,m.message_type,
+      COALESCE(NULLIF(m.route_channel_profile_id,''),b.scoped_profile_id,ci.profile_id,'') AS matched_profile_id
+    FROM messages m
+    LEFT JOIN conversations cv ON cv.workspace_id=m.workspace_id AND cv.conversation_id=m.conversation_id
+    LEFT JOIN contact_identities ci ON ci.workspace_id=m.workspace_id
+      AND ci.identity_id=COALESCE(NULLIF(m.identity_id,''),NULLIF(cv.identity_id,''),'')
+    LEFT JOIN channel_identity_bindings b ON b.workspace_id=m.workspace_id
+      AND b.identity_id=COALESCE(NULLIF(m.identity_id,''),NULLIF(cv.identity_id,''),'')
+      AND b.channel_id=m.channel_id AND b.active=1
+    WHERE m.workspace_id=?1 AND m.channel_id=?2 AND m.message_type='payment_request'
+      AND json_extract(m.payload_json, '$.paymentRequest.referenceId')=?3
+    ORDER BY m.timestamp DESC, m.message_id DESC LIMIT 20`)
     .bind(workspaceId, channelId, referenceId).all();
-  return byReference.results || [];
+  let rows = byReference.results || [];
+  // Scope Paid updates to the webhook customer (Meta statuses[].recipient_id).
+  const recipient = whatsappPhoneDigits(channelProfileId);
+  if (recipient) {
+    rows = rows.filter((row) => whatsappProfileIdsEquivalent(row.matched_profile_id, recipient));
+  }
+  return rows.slice(0, 5).map((row) => ({
+    message_id: row.message_id,
+    conversation_id: row.conversation_id,
+    status: row.status,
+    error: row.error,
+    provider_message_id: row.provider_message_id,
+    payload_json: row.payload_json,
+    message_type: row.message_type
+  }));
 }
 
 async function applyProviderStatus(env, workspaceId, channelId, event, rawPayload) {
@@ -13714,8 +13736,11 @@ async function applyProviderStatus(env, workspaceId, channelId, event, rawPayloa
   // and must not replace sent/delivered/read.
   const payment = event.payment?.status === 'paid' ? event.payment : null;
   const paymentReferenceId = String(payment?.referenceId || '').trim();
+  const channelProfileId = whatsappPhoneDigits(event.channelProfileId || '');
   if ((!providerMessageId && !internalMessageId && !paymentReferenceId) || (!status && !payment)) return [];
-  const paymentKey = payment ? `:pay:paid:${paymentReferenceId || providerMessageId || internalMessageId}` : '';
+  const paymentKey = payment
+    ? `:pay:paid:${paymentReferenceId || providerMessageId || internalMessageId}:${channelProfileId || 'any'}`
+    : '';
   const key = `${workspaceId}:${channelId}:status:${providerMessageId || internalMessageId || paymentReferenceId}:${status}:${event.timestamp || ''}${paymentKey}`;
   const dedupe = await env.DB.prepare(`INSERT OR IGNORE INTO webhook_events (event_key,channel_id,event_type,received_at,workspace_id)
     VALUES (?1,?2,'status',?3,?4)`).bind(key, channelId, new Date().toISOString(), workspaceId).run();
@@ -13751,7 +13776,11 @@ async function applyProviderStatus(env, workspaceId, channelId, event, rawPayloa
     }
     const at = normalizeTimestamp(event.timestamp, new Date().toISOString());
     const changed = await findMessagesForProviderStatus(env, workspaceId, channelId, {
-      providerMessageId, internalMessageId, paymentReferenceId
+      providerMessageId,
+      internalMessageId,
+      paymentReferenceId,
+      // Payment statuses also carry Meta recipient_id as channelProfileId.
+      ...(payment ? { channelProfileId } : {})
     });
     if (!changed.length) {
       await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(key).run();
@@ -15319,11 +15348,13 @@ export function normalizeWhatsApp(payload) {
       }
       for (const status of value.statuses || []) {
         const payment = whatsappPaymentCapture(status);
+        const recipient = whatsappPhoneDigits(status.recipient_id || '');
         statuses.push({
           providerMessageId: String(status.id || ''), status: String(status.status || ''),
           timestamp: status.timestamp ? new Date(Number(status.timestamp) * 1000).toISOString() : '',
           error: status.errors?.[0]?.title || status.errors?.[0]?.message || '',
           internalMessageId: String(status.biz_opaque_callback_data || ''),
+          ...(recipient ? { channelProfileId: recipient } : {}),
           ...(payment ? { payment } : {})
         });
       }
