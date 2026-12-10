@@ -73,6 +73,12 @@ function cleanDescription(value) {
   return text;
 }
 
+function cleanHsnSac(value) {
+  const text = String(value ?? '').replace(/\s+/g, '').trim();
+  if (text.length > 16) throw planError(400, 'SAC / HSN code must be 16 characters or fewer.');
+  return text;
+}
+
 function cleanStatus(value, fallback = 'active') {
   const status = String(value || fallback);
   if (status !== 'active' && status !== 'inactive') throw planError(400, 'Plan status must be active or inactive.');
@@ -238,7 +244,7 @@ function parseJson(value, fallback) {
   }
 }
 
-const PLAN_COLUMNS = `plan_id,name,description,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
+const PLAN_COLUMNS = `plan_id,name,description,hsn_sac,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
 const PLAN_COLUMNS_LEGACY = `plan_id,name,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at`;
 
 function planView(row, periodRows = []) {
@@ -247,6 +253,7 @@ function planView(row, periodRows = []) {
     planId: row.plan_id,
     name: row.name,
     description: String(row.description || ''),
+    hsnSac: String(row.hsn_sac || ''),
     status: row.status,
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {})),
@@ -413,6 +420,7 @@ async function nextSortOrder(env) {
 export async function createPlan(env, payload) {
   const name = cleanName(payload?.name);
   const description = cleanDescription(payload?.description);
+  const hsnSac = cleanHsnSac(payload?.hsnSac);
   const status = cleanStatus(payload?.status, 'active');
   const features = normalizeFeatures(payload?.features);
   const limits = normalizeLimits(payload?.limits);
@@ -425,14 +433,14 @@ export async function createPlan(env, payload) {
   try {
     if (sortOrder === null) {
       await env.DB.prepare(`INSERT INTO plans
-          (plan_id,name,description,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)`)
-        .bind(planId, name, description, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+          (plan_id,name,description,hsn_sac,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)`)
+        .bind(planId, name, description, hsnSac, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
     } else {
       await env.DB.prepare(`INSERT INTO plans
-          (plan_id,name,description,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,sort_order,created_at,updated_at)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)`)
-        .bind(planId, name, description, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
+          (plan_id,name,description,hsn_sac,status,features_json,limits_json,notes,base_amount_paise,tax_rate_bps,validity_days,sort_order,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)`)
+        .bind(planId, name, description, hsnSac, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, sortOrder, now).run();
     }
   } catch (error) {
     if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
@@ -487,6 +495,9 @@ export async function updatePlan(env, planId, payload) {
   const description = payload?.description === undefined
     ? String(current.description || '')
     : cleanDescription(payload.description);
+  const hsnSac = payload?.hsnSac === undefined
+    ? String(current.hsn_sac || '')
+    : cleanHsnSac(payload.hsnSac);
   const status = payload?.status === undefined ? current.status : cleanStatus(payload.status);
   const features = payload?.features === undefined
     ? normalizeFeatures(parseJson(current.features_json, {}))
@@ -502,9 +513,9 @@ export async function updatePlan(env, planId, payload) {
   const now = new Date().toISOString();
   try {
     await env.DB.prepare(`UPDATE plans
-      SET name=?2,description=?3,status=?4,features_json=?5,limits_json=?6,notes=?7,base_amount_paise=?8,tax_rate_bps=?9,validity_days=?10,updated_at=?11
+      SET name=?2,description=?3,hsn_sac=?4,status=?5,features_json=?6,limits_json=?7,notes=?8,base_amount_paise=?9,tax_rate_bps=?10,validity_days=?11,updated_at=?12
       WHERE plan_id=?1`)
-      .bind(planId, name, description, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
+      .bind(planId, name, description, hsnSac, status, JSON.stringify(features), JSON.stringify(limits), notes, base, taxRate, validityDays, now).run();
   } catch (error) {
     if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
     await env.DB.prepare(`UPDATE plans

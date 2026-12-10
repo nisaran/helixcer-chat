@@ -68,7 +68,6 @@ function defaultBillingConfig() {
     invoiceNumberPadding: 4,
     invoiceItemSource: 'plan_name',
     invoiceItemCustom: '',
-    hsnSac: '',
     hsnSacLabel: 'SAC',
     taxLabel: 'GST',
     currency: 'INR',
@@ -107,7 +106,6 @@ function billingConfigView(row) {
     invoiceNumberPadding: Math.min(8, Math.max(1, Number(row.invoice_number_padding) || 4)),
     invoiceItemSource: ITEM_SOURCES.has(row.invoice_item_source) ? row.invoice_item_source : 'plan_name',
     invoiceItemCustom: String(row.invoice_item_custom || ''),
-    hsnSac: String(row.hsn_sac || ''),
     hsnSacLabel: String(row.hsn_sac_label || 'SAC'),
     taxLabel: String(row.tax_label || 'GST'),
     currency: String(row.currency || 'INR'),
@@ -127,6 +125,11 @@ export function formatInvoiceNumber(config, number = config.invoiceNextNumber) {
   const padding = Math.min(8, Math.max(1, Number(config.invoiceNumberPadding) || 4));
   const value = Math.max(1, Number(number) || 1);
   return `${prefix}-${String(value).padStart(padding, '0')}`;
+}
+
+/** SAC / HSN code comes from the plan row (see plans.hsn_sac). */
+export function invoiceHsnSac(_config, plan = {}) {
+  return String(plan.hsnSac || plan.hsn_sac || '').trim();
 }
 
 export function invoiceItemLabel(config, plan = {}) {
@@ -191,7 +194,6 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
     invoiceItemCustom: payload.invoiceItemCustom === undefined
       ? current.invoiceItemCustom
       : cleanText(payload.invoiceItemCustom, 'Custom invoice item', 200),
-    hsnSac: payload.hsnSac === undefined ? current.hsnSac : cleanText(payload.hsnSac, 'HSN / SAC', 16),
     hsnSacLabel: payload.hsnSacLabel === undefined
       ? current.hsnSacLabel
       : cleanText(payload.hsnSacLabel, 'HSN / SAC label', 12) || 'SAC',
@@ -273,7 +275,7 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
         next.invoiceNumberPadding,
         next.invoiceItemSource,
         next.invoiceItemCustom,
-        next.hsnSac,
+        '',
         next.hsnSacLabel,
         next.taxLabel,
         next.currency,

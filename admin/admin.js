@@ -944,6 +944,7 @@ function readPlanForm() {
   return {
     name: form.name.value.trim(),
     description: form.description.value.trim(),
+    hsnSac: form.hsnSac.value.trim(),
     status: form.status.value,
     notes: form.notes.value.trim(),
     baseAmount: form.baseAmount.value,
@@ -965,6 +966,7 @@ function fillPlanForm(plan) {
   const form = $('planForm');
   form.name.value = plan?.name || '';
   form.description.value = plan?.description || '';
+  form.hsnSac.value = plan?.hsnSac || '';
   form.status.value = plan?.status || 'active';
   form.notes.value = plan?.notes || '';
   PLAN_FEATURES.forEach(([key]) => {
@@ -1075,6 +1077,12 @@ function renderPlans() {
       sub.textContent = plan.description;
       planName.append(sub);
     }
+    if (plan.hsnSac) {
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      sub.textContent = `SAC ${plan.hsnSac}`;
+      planName.append(sub);
+    }
     row.append(planName, status, amount, validity, cell(enabledFeatureLabels(plan.features)), cell(limitLabels(plan.limits)), actions);
     rows.append(row);
   });
@@ -1176,7 +1184,6 @@ function fillBillingConfigForm(item = {}) {
     invoiceNumberPadding: item.invoiceNumberPadding || 4,
     taxLabel: item.taxLabel || 'GST',
     hsnSacLabel: item.hsnSacLabel || 'SAC',
-    hsnSac: item.hsnSac || '',
     invoiceItemSource: item.invoiceItemSource || 'plan_name',
     invoiceItemCustom: item.invoiceItemCustom || '',
     footerNote: item.footerNote || '',
@@ -1228,7 +1235,6 @@ function readBillingConfigForm() {
     invoiceNumberPadding: Number(form.invoiceNumberPadding.value) || 4,
     taxLabel: form.taxLabel.value.trim() || 'GST',
     hsnSacLabel: form.hsnSacLabel.value,
-    hsnSac: form.hsnSac.value.trim(),
     invoiceItemSource: form.invoiceItemSource.value,
     invoiceItemCustom: form.invoiceItemCustom.value.trim(),
     footerNote: form.footerNote.value.trim(),
