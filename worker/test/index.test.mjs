@@ -143,7 +143,7 @@ test('send and delivery status updates never replace message payload_json', asyn
   assert.match(applyProviderStatus, /persistMessageStatusHistory/);
   assert.match(applyProviderStatus, /persistMessagePayment/);
   assert.match(applyProviderStatus, /must not replace sent\/delivered\/read/);
-  assert.match(applyProviderStatus, /relayWhatsAppOrderStatusPaid/);
+  assert.doesNotMatch(applyProviderStatus, /relayWhatsAppOrderStatusPaid|order_status/);
   assert.match(applyProviderStatus, /findMessagesForProviderStatus|payment\.reference_id|paymentRequest\.referenceId/);
   const watermark = index.slice(index.indexOf('async function applyProviderWatermarkStatus'),
     index.indexOf('function realtimeMessageStatus'));

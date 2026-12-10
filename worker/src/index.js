@@ -121,7 +121,6 @@ import {
 } from './messenger-login.js';
 import {
   activePaymentConfigurations,
-  buildWhatsAppOrderStatusInteractive,
   buildWhatsAppPaymentInteractive,
   buildWhatsAppPaymentMessagePayload,
   fetchWhatsAppPaymentConfigurations,
@@ -13757,10 +13756,9 @@ async function applyProviderStatus(env, workspaceId, channelId, event, rawPayloa
         ? await persistMessageStatusHistory(env, row, status, at)
         : messageStatusHistoryView(safeJsonParse(row.payload_json, {}));
       if (payment) {
+        // Mark Helixcer Paid only. Do not POST a WhatsApp order-status update;
+        // that surfaces as a customer-visible "Status: Order processing…" bubble.
         await persistMessagePayment(env, row, payment, at);
-        // Meta: after payment success, send order_status with payment.captured
-        // so the WhatsApp order bubble shows the Paid tag.
-        await relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, row, at).catch(() => {});
       }
       let attachmentView = null;
       if (event.attachment?.externalUrl) {
@@ -13905,63 +13903,6 @@ async function persistMessagePayment(env, row, payment, at) {
   return paymentRequestMessageView(nextPayload);
 }
 
-async function relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, row, at) {
-  const payload = safeJsonParse(row.payload_json, {});
-  const request = isPlainObject(payload.paymentRequest) ? payload.paymentRequest : null;
-  const referenceId = String(request?.referenceId || '').trim();
-  if (!referenceId || String(request?.orderStatusSentAt || '').trim()) return false;
-  // getChannel already filters enabled=1; it does not expose an enabled flag.
-  const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId);
-  if (!channel) return false;
-  const route = await env.DB.prepare(`SELECT COALESCE(b.scoped_profile_id, '') AS channel_profile_id
-    FROM messages m
-    LEFT JOIN channel_identity_bindings b ON b.workspace_id=m.workspace_id
-      AND b.identity_id=COALESCE(NULLIF(m.identity_id,''),(
-        SELECT NULLIF(c.identity_id,'') FROM conversations c
-        WHERE c.workspace_id=m.workspace_id AND c.conversation_id=m.conversation_id
-      ))
-      AND b.channel_id=m.channel_id AND b.active=1
-    WHERE m.workspace_id=?1 AND m.message_id=?2`)
-    .bind(workspaceId, row.message_id).first();
-  const recipient = String(route?.channel_profile_id || '').trim();
-  if (!recipient) return false;
-  const credentials = await readChannelCredentials(env, channel);
-  const token = credentials.accessToken;
-  const phoneNumberId = channel.config?.phoneNumberId;
-  if (!token || !phoneNumberId) return false;
-  const interactive = buildWhatsAppOrderStatusInteractive({
-    referenceId,
-    bodyText: `Payment received for ${request.itemName || 'your order'}.`,
-    paidAt: at
-  });
-  const version = metaApiVersion(channel.config?.apiVersion);
-  const body = buildWhatsAppPaymentMessagePayload(
-    normalizeWhatsAppRecipient(recipient),
-    interactive,
-    row.message_id
-  );
-  const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) return false;
-  const nextPayload = {
-    ...payload,
-    paymentRequest: {
-      ...request,
-      paymentStatus: 'paid',
-      paidAt: String(request.paidAt || at || '').slice(0, 64),
-      orderStatusSentAt: String(at || new Date().toISOString()).slice(0, 64)
-    }
-  };
-  const json = JSON.stringify(nextPayload);
-  await env.DB.prepare('UPDATE messages SET payload_json=?2 WHERE message_id=?1')
-    .bind(row.message_id, json).run();
-  row.payload_json = json;
-  return true;
-}
-
 async function persistMessageStatusHistory(env, row, status, at) {
   if (!row?.message_id) return null;
   const existingPayload = safeJsonParse(row.payload_json, {});
@@ -14047,7 +13988,6 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
         status: 'paid',
         referenceId: lookup.referenceId || candidate.referenceId
       }, lookedUpAt);
-      await relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, candidate.row, lookedUpAt).catch(() => {});
       continue;
     }
 
