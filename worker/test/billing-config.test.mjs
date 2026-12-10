@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   formatInvoiceNumber,
   getBillingConfig,
+  invoiceHsnSac,
   invoiceItemLabel,
   listRazorpayPlanMappings,
   updateBillingConfig,
@@ -35,6 +36,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0047_razorpay_billing.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0050_billing_config_and_plan_description.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0051_plans_hsn_sac.sql', import.meta.url), 'utf8'));
   return { DB: { prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); } } };
 }
 
@@ -51,9 +53,18 @@ test('billing config saves seller and invoice display settings', async () => {
     invoiceNextNumber: 12,
     invoiceNumberPadding: 3,
     invoiceItemSource: 'plan_description',
-    hsnSac: '998314',
     showBuyerGstin: false
   }, { user: { email: 'owner@helixcer.com' } });
+
+  const plan = await createPlan(env, {
+    name: 'Basic',
+    description: 'Basic SaaS seat',
+    hsnSac: '998314',
+    baseAmount: '199',
+    taxPercent: '18'
+  });
+  assert.equal(plan.item.hsnSac, '998314');
+  assert.equal(invoiceHsnSac(saved.item, plan.item), '998314');
 
   assert.equal(saved.item.companyName, 'Helixcer Technologies');
   assert.equal(saved.item.gstin, '32AAAAA0000A1Z5');
