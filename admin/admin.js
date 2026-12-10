@@ -1419,8 +1419,6 @@ function samplePlanForInvoicePreview() {
 function sellerAddressLines(config) {
   if (!config.showAddress) return [];
   const lines = [];
-  const name = config.tradeName || config.companyName;
-  if (name) lines.push(name);
   if (config.addressLine1) lines.push(config.addressLine1);
   if (config.addressLine2) lines.push(config.addressLine2);
   const cityLine = [config.city, config.state, config.postalCode].filter(Boolean).join(', ');
@@ -1428,6 +1426,21 @@ function sellerAddressLines(config) {
   if (config.country) lines.push(config.country);
   if (config.showGstin && config.gstin) lines.push(`GSTIN ${config.gstin}`);
   return lines;
+}
+
+function invoiceGstComponentsPreview(config, buyerState, buyerCountry, taxAmount) {
+  const tax = Number(taxAmount);
+  if (!Number.isFinite(tax) || tax <= 0) return { sgst: '0.00', cgst: '0.00', igst: '0.00' };
+  const india = (value) => /^(india|in)$/i.test(String(value || '').trim());
+  if (india(config.country) && india(buyerCountry)) {
+    const normalize = (value) => String(value || '').trim().toLowerCase();
+    const intrastate = normalize(config.state) === normalize(buyerState);
+    if (intrastate) {
+      const half = (tax / 2).toFixed(2);
+      return { sgst: half, cgst: half, igst: '0.00' };
+    }
+  }
+  return { sgst: '0.00', cgst: '0.00', igst: tax.toFixed(2) };
 }
 
 function renderBillingInvoicePreview() {
@@ -1455,6 +1468,8 @@ function renderBillingInvoicePreview() {
   const invoiceDate = today.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const sellerLines = sellerAddressLines(config);
   const buyerGstin = config.showBuyerGstin ? '29AABCU9603R1ZM' : '';
+  const previewBuyerState = 'Karnataka';
+  const gst = invoiceGstComponentsPreview(config, previewBuyerState, 'India', amounts.taxAmount);
   mount.innerHTML = `
     <header class="invoice-doc-header">
       <div class="invoice-doc-brand">
@@ -1464,7 +1479,6 @@ function renderBillingInvoicePreview() {
       <div class="invoice-doc-title-wrap">
         <h3 class="invoice-doc-title">${escapeHtml(title)}</h3>
         <p class="invoice-doc-meta">Invoice# <strong>${escapeHtml(invoiceNo)}</strong></p>
-        <div class="invoice-doc-balance-due">Balance Due<strong>${currency} ${escapeHtml(amounts.totalAmount)}</strong></div>
       </div>
     </header>
     <div class="invoice-doc-columns">
@@ -1476,7 +1490,6 @@ function renderBillingInvoicePreview() {
       <div class="invoice-doc-dates">
         <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
         <div>Terms : Due On Receipt</div>
-        <div>Due Date : ${escapeHtml(invoiceDate)}</div>
       </div>
     </div>
     <table class="invoice-doc-table">
@@ -1504,10 +1517,11 @@ function renderBillingInvoicePreview() {
     </table>
     <div class="invoice-doc-totals">
       <div><span>Sub Total</span><span>${currency} ${escapeHtml(amounts.baseAmount)}</span></div>
-      <div><span>Total ${escapeHtml(taxLabel)}</span><span>${currency} ${escapeHtml(amounts.taxAmount)}</span></div>
+      <div><span>SGST</span><span>${currency} ${escapeHtml(gst.sgst)}</span></div>
+      <div><span>CGST</span><span>${currency} ${escapeHtml(gst.cgst)}</span></div>
+      <div><span>IGST</span><span>${currency} ${escapeHtml(gst.igst)}</span></div>
       <div class="invoice-doc-grand"><span>Total</span><span>${currency} ${escapeHtml(amounts.totalAmount)}</span></div>
     </div>
-    <div class="invoice-doc-balance-bar"><span>Balance Due</span><span>${currency} ${escapeHtml(amounts.totalAmount)}</span></div>
     ${config.footerNote || config.terms ? `
       <div class="invoice-doc-notes">
         ${config.footerNote ? `<h4>Notes</h4><p>${escapeHtml(config.footerNote)}</p>` : ''}

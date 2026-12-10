@@ -4,7 +4,7 @@ import {
   invoiceItemLabel
 } from './billing-config.js';
 import { allocateInvoiceNumber } from './invoice-sequence.js';
-import { invoicePlaceOfSupply } from './india-gst-states.js';
+import { findIndianGstState, invoicePlaceOfSupply, isIndiaCountry } from './india-gst-states.js';
 import { businessToday, planPrice } from './plans.js';
 
 function razorpayUnixToBusinessDate(value) {
@@ -90,8 +90,6 @@ function buyerAddressLines(profile = {}) {
 function sellerAddressLines(config = {}) {
   if (!config.showAddress) return [];
   const lines = [];
-  const name = config.tradeName || config.companyName;
-  if (name) lines.push(name);
   if (config.addressLine1) lines.push(config.addressLine1);
   if (config.addressLine2) lines.push(config.addressLine2);
   const cityLine = [config.city, config.state, config.postalCode].filter(Boolean).join(', ');
@@ -99,6 +97,32 @@ function sellerAddressLines(config = {}) {
   if (config.country) lines.push(config.country);
   if (config.showGstin && config.gstin) lines.push(`GSTIN ${config.gstin}`);
   return lines;
+}
+
+function formatInvoiceMoney(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount.toFixed(2) : '0.00';
+}
+
+/** SGST / CGST for intra-state India supply; IGST when states differ or for integrated tax. */
+export function invoiceGstComponents(config = {}, buyer = {}, taxAmount) {
+  const tax = Number(taxAmount);
+  if (!Number.isFinite(tax) || tax <= 0) {
+    return { sgst: '0.00', cgst: '0.00', igst: '0.00' };
+  }
+  if (isIndiaCountry(config.country) && isIndiaCountry(buyer?.country)) {
+    const sellerState = findIndianGstState(config.state);
+    const buyerState = findIndianGstState(buyer?.state);
+    const intrastate = sellerState && buyerState
+      ? sellerState.code === buyerState.code
+      : String(config.state || '').trim().toLowerCase() === String(buyer?.state || '').trim().toLowerCase();
+    if (intrastate) {
+      const half = formatInvoiceMoney(tax / 2);
+      return { sgst: half, cgst: half, igst: '0.00' };
+    }
+  }
+  const integrated = formatInvoiceMoney(tax);
+  return { sgst: '0.00', cgst: '0.00', igst: integrated };
 }
 
 async function loadPlanForInvoice(env, planId, periodKey) {
@@ -328,8 +352,8 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
   const hsnValue = config.showHsn ? (invoiceHsnSac(config, plan || {}) || '—') : '—';
   const title = config.invoiceTitle || 'Tax Invoice';
   const invoiceDate = formatBusinessDate(invoiceRow.invoice_date);
-  const dueDate = invoiceDate;
   const buyerGstin = config.showBuyerGstin && buyer?.gstin ? buyer.gstin : '';
+  const gst = invoiceGstComponents(config, buyer, invoiceRow.tax_amount);
   const periodNote = invoiceRow.period_start && invoiceRow.period_end
     ? `Service period: ${formatBusinessDate(invoiceRow.period_start)} – ${formatBusinessDate(invoiceRow.period_end)}`
     : '';
@@ -341,8 +365,6 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     .brand p,.block p{white-space:pre-line;color:#475467;margin:8px 0 0;font-size:13px;line-height:1.5}
   h1{margin:0;font-size:28px}
   .meta{font-size:13px;color:#475467;margin-top:8px}
-  .balance{margin-top:12px;font-size:13px;color:#475467}
-  .balance strong{display:block;font-size:20px;color:#101828;margin-top:4px}
   .columns{display:grid;grid-template-columns:1fr 220px;gap:24px;margin-bottom:20px}
   .block h4,.notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#667085}
   .dates{font-size:13px;color:#344054;line-height:1.7;text-align:right}
@@ -355,7 +377,6 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
   .totals{margin-top:16px;margin-left:auto;width:min(280px,100%);font-size:13px}
   .totals div{display:flex;justify-content:space-between;gap:16px;padding:6px 0}
   .grand{font-weight:700;font-size:15px;border-top:1px solid #d0d5dd;margin-top:4px;padding-top:10px}
-  .balance-bar{margin-top:16px;background:#f2f4f7;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;font-weight:700}
   .notes{margin-top:20px;font-size:13px;color:#475467}
   @media print{body{padding:0}}
   `;
@@ -367,8 +388,7 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     <div class="brand"><strong>${escapeHtml(config.companyName || config.tradeName || 'Helixcer')}</strong>
       <p>${escapeHtml(sellerLines.join('\n') || ' ')}</p></div>
     <div><h1>${escapeHtml(title)}</h1>
-      <div class="meta">Invoice# <strong>${escapeHtml(invoiceRow.invoice_number)}</strong></div>
-      <div class="balance">Balance Due<strong>${escapeHtml(currency)} ${escapeHtml(invoiceRow.total_amount)}</strong></div></div>
+      <div class="meta">Invoice# <strong>${escapeHtml(invoiceRow.invoice_number)}</strong></div></div>
   </header>
   <div class="columns">
     <div class="block"><h4>Bill To</h4><p>${escapeHtml(buyerLines.join('\n') || 'Customer')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
@@ -377,7 +397,6 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     <div class="dates">
       <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
       <div>Terms : Due On Receipt</div>
-      <div>Due Date : ${escapeHtml(dueDate)}</div>
     </div>
   </div>
   <table><thead><tr>
@@ -389,10 +408,11 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     <td class="num">${escapeHtml(currency)} ${escapeHtml(invoiceRow.total_amount)}</td></tr></tbody></table>
   <div class="totals">
     <div><span>Sub Total</span><span>${escapeHtml(currency)} ${escapeHtml(invoiceRow.base_amount)}</span></div>
-    <div><span>Total ${escapeHtml(taxLabel)}</span><span>${escapeHtml(currency)} ${escapeHtml(invoiceRow.tax_amount)}</span></div>
+    <div><span>SGST</span><span>${escapeHtml(currency)} ${escapeHtml(gst.sgst)}</span></div>
+    <div><span>CGST</span><span>${escapeHtml(currency)} ${escapeHtml(gst.cgst)}</span></div>
+    <div><span>IGST</span><span>${escapeHtml(currency)} ${escapeHtml(gst.igst)}</span></div>
     <div class="grand"><span>Total</span><span>${escapeHtml(currency)} ${escapeHtml(invoiceRow.total_amount)}</span></div>
   </div>
-  <div class="balance-bar"><span>Balance Due</span><span>${escapeHtml(currency)} ${escapeHtml(invoiceRow.total_amount)}</span></div>
   ${config.footerNote || config.terms ? `<div class="notes">${config.footerNote ? `<h4>Notes</h4><p>${escapeHtml(config.footerNote)}</p>` : ''}${config.terms ? `<h4>Terms &amp; Conditions</h4><p>${escapeHtml(config.terms)}</p>` : ''}</div>` : ''}
 </article></body></html>`;
 }

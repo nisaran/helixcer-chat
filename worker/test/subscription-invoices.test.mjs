@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { issueWorkspaceInvoice, listWorkspaceInvoices, workspaceInvoiceDocument } from '../src/subscription-invoices.js';
+import {
+  invoiceGstComponents,
+  issueWorkspaceInvoice,
+  listWorkspaceInvoices,
+  workspaceInvoiceDocument
+} from '../src/subscription-invoices.js';
 import { createPlan } from '../src/plans.js';
 
 class TestD1Statement {
@@ -54,6 +59,7 @@ async function database() {
   )`);
   sqlite.exec(`INSERT INTO workspaces (workspace_id,slug,name,registered_name,billing_name,phone,address_line1,city,state,postal_code,country,status,kind,created_at,updated_at)
     VALUES ('ws-1','acme','Acme','Acme Pvt Ltd','Nisar','+919999999999','12 MG Road','Bengaluru','Karnataka','560001','India','active','client','2026-01-01','2026-01-01')`);
+  sqlite.exec(`UPDATE billing_config SET company_name='Helixcer Enterprises',state='Kerala',country='India',show_address=1 WHERE config_id='default'`);
   const env = {
     DB: {
       prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); }
@@ -97,4 +103,28 @@ test('subscription invoices are issued once per payment and can be listed', asyn
   assert.match(html, new RegExp(first.invoiceNumber));
   assert.match(html, /Acme Pvt Ltd/);
   assert.match(html, /998314/);
+  assert.doesNotMatch(html, /Balance Due/);
+  assert.doesNotMatch(html, /Due Date/);
+  assert.match(html, /IGST/);
+  assert.match(html, new RegExp(plan.item.price.taxAmount.replace('.', '\\.')));
+});
+
+test('invoice GST splits intra-state into SGST and CGST', () => {
+  const tax = '18.00';
+  const intrastate = invoiceGstComponents(
+    { country: 'India', state: 'Kerala' },
+    { country: 'India', state: 'Kerala' },
+    tax
+  );
+  assert.equal(intrastate.sgst, '9.00');
+  assert.equal(intrastate.cgst, '9.00');
+  assert.equal(intrastate.igst, '0.00');
+  const interstate = invoiceGstComponents(
+    { country: 'India', state: 'Kerala' },
+    { country: 'India', state: 'Karnataka' },
+    tax
+  );
+  assert.equal(interstate.igst, tax);
+  assert.equal(interstate.sgst, '0.00');
+  assert.equal(interstate.cgst, '0.00');
 });
