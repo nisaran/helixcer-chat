@@ -2259,6 +2259,19 @@
       return this.request("/api/signup/billing");
     }
 
+    listSubscriptionInvoices() {
+      return this.isDemo
+        ? Promise.resolve({ ok: true, items: [] })
+        : this.request("/api/signup/invoices");
+    }
+
+    subscriptionInvoiceUrl(invoiceId, { download = false } = {}) {
+      if (!invoiceId || this.isDemo) return "";
+      const url = new URL(`/api/signup/invoices/${encodeURIComponent(invoiceId)}`, this.base);
+      if (download) url.searchParams.set("download", "1");
+      return url.toString();
+    }
+
     loginWithPassword(payload) {
       return this.isDemo
         ? Promise.reject(Object.assign(new Error("Password sign-in is unavailable in demo mode."), { status: 400 }))
@@ -15249,7 +15262,7 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
 
-  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription"];
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "bills"];
   const INTEGRATION_DETAILS = {
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
@@ -15519,7 +15532,7 @@
       if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
       if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
       if (chatPermissionScope("view") === "none" && route === "inbox") route = permissionFallbackRoute();
-      if (workspaceNeedsPlan() && route !== "subscription" && route !== "support") route = "subscription";
+      if (workspaceNeedsPlan() && route !== "subscription" && route !== "support" && route !== "bills") route = "subscription";
     }
     if (!preserveLocation) {
       state.pendingConversationId = null;
@@ -15565,13 +15578,14 @@
       "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
       integrations: "Integration",
       developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
-      settings: "Settings", support: "Support", subscription: "Subscription",
+      settings: "Settings", support: "Support", subscription: "Subscription", bills: "Bills and Payment",
     };
     const pageLabel = labels[route] || INTEGRATION_DETAILS[integrationSlug]?.label || "Helixcer Chat";
     $("pageTitle").textContent = pageLabel;
     updateBrowserTitle(pageLabel);
     if (route === "settings") renderNotificationSetting();
     if (route === "subscription") renderSubscriptionPage().catch(() => {});
+    if (route === "bills") renderBillsPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
@@ -19545,51 +19559,67 @@
     }
   }
 
-  function billingRow(label, value) {
-    const row = document.createElement("div");
-    const name = document.createElement("dt");
-    name.textContent = label;
-    const amount = document.createElement("dd");
-    amount.textContent = value;
-    row.append(name, amount);
-    return row;
+  let billsPageRender = 0;
+  async function renderBillsPage() {
+    const tbody = $("billsTableBody");
+    const wrap = $("billsTableWrap");
+    const empty = $("billsEmpty");
+    const error = $("billsPageError");
+    if (!tbody || !state.api) return;
+    const renderId = ++billsPageRender;
+    error.hidden = true;
+    empty.hidden = true;
+    if (wrap) wrap.hidden = true;
+    tbody.replaceChildren();
+    try {
+      const data = await state.api.listSubscriptionInvoices();
+      if (renderId !== billsPageRender) return;
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (!items.length) {
+        empty.hidden = false;
+        return;
+      }
+      if (wrap) wrap.hidden = false;
+      items.forEach((invoice) => {
+        const row = document.createElement("tr");
+        const numberCell = document.createElement("td");
+        numberCell.textContent = invoice.invoiceNumber || "Invoice";
+        const dateCell = document.createElement("td");
+        dateCell.className = "hide-sm";
+        dateCell.textContent = invoice.invoiceDate ? formatCalendarDate(invoice.invoiceDate) : "—";
+        const amountCell = document.createElement("td");
+        amountCell.textContent = `₹${invoice.totalAmount || "0.00"}`;
+        const actionsCell = document.createElement("td");
+        actionsCell.className = "bills-actions-col";
+        const actions = document.createElement("div");
+        actions.className = "bills-row-actions";
+        const viewButton = document.createElement("button");
+        viewButton.type = "button";
+        viewButton.className = "secondary-button compact-button";
+        viewButton.textContent = "View";
+        viewButton.dataset.action = "view-invoice";
+        viewButton.dataset.invoiceId = invoice.invoiceId;
+        const downloadButton = document.createElement("a");
+        downloadButton.className = "secondary-button compact-button";
+        downloadButton.textContent = "Download";
+        downloadButton.href = state.api.subscriptionInvoiceUrl(invoice.invoiceId, { download: true });
+        downloadButton.setAttribute("download", "");
+        actions.append(viewButton, downloadButton);
+        actionsCell.append(actions);
+        row.append(numberCell, dateCell, amountCell, actionsCell);
+        tbody.append(row);
+      });
+    } catch (loadError) {
+      if (renderId !== billsPageRender) return;
+      error.hidden = false;
+      error.textContent = loadError.message || "Invoices could not be loaded.";
+    }
   }
 
-  async function openSubscriptionDialog({ billing = false } = {}) {
-    if (!state.api || state.api.isDemo) return;
-    toggleUserMenu(false);
-    const summary = $("subscriptionSummary");
-    const lines = $("billingLines");
-    summary.textContent = "Loading…";
-    lines.replaceChildren();
-    $("subscriptionDialog").showModal();
-    try {
-      const data = await state.api.signupBilling();
-      const subscription = data.subscription || {};
-      if (subscription.status === "active") {
-        const until = subscription.validThrough ? ` through ${formatCalendarDate(subscription.validThrough)}` : "";
-        summary.textContent = `${subscription.planName || "Plan"} is active${until}.`;
-      } else if (state.currentUser?.needsPlan) {
-        summary.textContent = "Choose a plan to start.";
-      } else {
-        summary.textContent = "No active subscription";
-      }
-      const price = data.billing || {};
-      lines.append(
-        billingRow("Plan amount", `₹${price.baseAmount || "0.00"}`),
-        billingRow("Tax", `${price.taxPercent || "0.00"}% · ₹${price.taxAmount || "0.00"}`),
-        billingRow("Total", `₹${price.totalAmount || "0.00"}`),
-      );
-      if (data.supportUrl) {
-        const link = document.createElement("a");
-        link.href = data.supportUrl;
-        link.textContent = "Open support";
-        lines.append(link);
-      }
-      if (billing) $("billingSection")?.scrollIntoView({ block: "nearest" });
-    } catch (error) {
-      summary.textContent = error.message || "Subscription details could not be loaded.";
-    }
+  function openSubscriptionInvoice(invoiceId) {
+    const url = state.api?.subscriptionInvoiceUrl?.(invoiceId);
+    if (!url) return;
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   function openProfileDialog() {
@@ -22550,9 +22580,9 @@
           },
           "open-profile": openProfileDialog,
           "open-subscription": () => { toggleUserMenu(false); setRoute("subscription"); },
-          "open-billing": () => { openSubscriptionDialog({ billing: true }).catch(() => {}); },
+          "open-bills": () => { toggleUserMenu(false); setRoute("bills"); },
+          "view-invoice": () => openSubscriptionInvoice(actionButton.dataset.invoiceId),
           "cancel-subscription": () => { cancelCurrentSubscription().catch(() => {}); },
-          "close-subscription": () => $("subscriptionDialog")?.close(),
           "show-signup": () => {
             setAuthPanel("signup");
             setAuthAlert("");

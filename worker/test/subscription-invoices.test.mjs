@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { issueWorkspaceInvoice, listWorkspaceInvoices, workspaceInvoiceDocument } from '../src/subscription-invoices.js';
+import { createPlan } from '../src/plans.js';
+
+class TestD1Statement {
+  constructor(statement, values = []) {
+    this.statement = statement;
+    this.values = values;
+  }
+  bind(...values) { return new TestD1Statement(this.statement, values); }
+  async run() {
+    const result = this.statement.run(...this.values);
+    return { success: true, meta: { changes: Number(result.changes) } };
+  }
+  async first() { return this.statement.get(...this.values) || null; }
+  async all() { return { success: true, results: this.statement.all(...this.values) }; }
+}
+
+async function database() {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const file of [
+    '../migrations/0037_plans.sql',
+    '../migrations/0038_plan_price.sql',
+    '../migrations/0039_plan_validity.sql',
+    '../migrations/0042_plan_periods.sql',
+    '../migrations/0050_billing_config_and_plan_description.sql',
+    '../migrations/0051_plans_hsn_sac.sql',
+    '../migrations/0052_workspace_invoices.sql'
+  ]) {
+    sqlite.exec(await readFile(new URL(file, import.meta.url), 'utf8'));
+  }
+  sqlite.exec(`CREATE TABLE workspaces (
+    workspace_id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    registered_name TEXT NOT NULL DEFAULT '',
+    billing_name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    address_line1 TEXT NOT NULL DEFAULT '',
+    address_line2 TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT '',
+    postal_code TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    gstin TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    kind TEXT NOT NULL DEFAULT 'client',
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+  )`);
+  sqlite.exec(`INSERT INTO workspaces (workspace_id,slug,name,registered_name,billing_name,phone,address_line1,city,state,postal_code,country,status,kind,created_at,updated_at)
+    VALUES ('ws-1','acme','Acme','Acme Pvt Ltd','Nisar','+919999999999','12 MG Road','Bengaluru','Karnataka','560001','India','active','client','2026-01-01','2026-01-01')`);
+  const env = {
+    DB: {
+      prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); }
+    }
+  };
+  return { env, sqlite };
+}
+
+test('subscription invoices are issued once per payment and can be listed', async () => {
+  const { env } = await database();
+  const plan = await createPlan(env, {
+    name: 'Basic',
+    baseAmountPaise: 19900,
+    taxRateBps: 1800,
+    hsnSac: '998314'
+  });
+  const subscriptionRow = {
+    plan_id: plan.item.planId,
+    period_key: 'monthly',
+    razorpay_subscription_id: 'sub_test_1',
+    current_start: '1733616000',
+    current_end: '1736294400'
+  };
+  const first = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_test_1',
+    subscriptionRow
+  });
+  const duplicate = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_test_1',
+    subscriptionRow
+  });
+  assert.equal(first.invoiceNumber, duplicate.invoiceNumber);
+  const listed = await listWorkspaceInvoices(env, 'ws-1', { sync: false });
+  assert.equal(listed.items.length, 1);
+  assert.equal(listed.items[0].totalAmount, plan.item.price.totalAmount);
+
+  const response = await workspaceInvoiceDocument(env, 'ws-1', first.invoiceId);
+  const html = await response.text();
+  assert.match(html, new RegExp(first.invoiceNumber));
+  assert.match(html, /Acme Pvt Ltd/);
+  assert.match(html, /998314/);
+});

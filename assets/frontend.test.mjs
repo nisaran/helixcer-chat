@@ -91,6 +91,9 @@ test("role-aware single-workspace UI includes team management and no billing sur
   assert.match(app, /hasChatReplyAccess/);
   assert.doesNotMatch(html, /id="inviteRole"[^>]*>[\s\S]*?<option value="owner"/);
   assert.doesNotMatch(html, /data-route="billing"/i);
+  assert.match(html, /data-action="open-bills"/);
+  assert.match(html, /data-route-panel="bills"/);
+  assert.doesNotMatch(html, /id="subscriptionDialog"/);
 });
 
 test("single workspace profile stores organisation, address, and GST details", () => {
