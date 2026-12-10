@@ -621,6 +621,12 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /function openPaymentRequestReview/);
   assert.match(app, /bubble\.classList\.add\("is-payment-request"\)/);
   assert.match(app, /ORDER #\$\{payment\.referenceId\}/);
+  assert.match(app, /payment\.status === "paid"/);
+  assert.match(app, /classList\.add\("is-paid"\)/);
+  assert.match(app, /message-paid-tag/);
+  assert.match(app, /message-paid-check/);
+  assert.match(app, /function mergePaymentRequestStatus/);
+  assert.match(app, /paymentBecamePaid/);
   assert.match(app, /Quantity \$\{payment\.quantity\}/);
   assert.match(app, /label: "Review and pay"/);
   assert.match(app, /label: "Pay now"/);
@@ -638,6 +644,9 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(styles, /\.message-bubble\.is-payment-request\s*\{/);
   assert.match(styles, /\.message-payment-card\s*\{/);
   assert.match(styles, /\.message-payment-order\s*\{/);
+  assert.match(styles, /\.message-paid-tag\s*\{/);
+  assert.match(styles, /\.message-paid-check\s*\{/);
+  assert.match(styles, /\.message-paid-tag\s*\{[^}]*text-transform:\s*none/);
   assert.match(styles, /\.message-payment-summary\s*\{/);
   assert.match(styles, /\.message-payment-total\s*\{/);
   assert.match(styles, /\.message-payment-action\s*\{/);
