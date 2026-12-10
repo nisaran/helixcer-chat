@@ -8,6 +8,7 @@ import {
   periodValidThrough,
   planPrice
 } from './plans.js';
+import { issueWorkspaceInvoice } from './subscription-invoices.js';
 
 export const BILLING_GRACE_DAYS = 4;
 const RAZORPAY_API = 'https://api.razorpay.com/v1';
@@ -110,7 +111,7 @@ export async function verifyWebhookSignature(env, rawBody, signature) {
   return expected === String(signature || '');
 }
 
-async function razorpayRequest(env, method, path, body) {
+export async function razorpayRequest(env, method, path, body) {
   requireRazorpayConfig(env);
   const auth = btoa(`${apiKey(env)}:${apiSecret(env)}`);
   const response = await fetch(`${RAZORPAY_API}${path}`, {
@@ -762,6 +763,21 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
     await activatePlanForSubscription(env, row, principal, remote);
   }
 
+  let paidAmountPaise = 0;
+  try {
+    const payment = await razorpayRequest(env, 'GET', `/payments/${encodeURIComponent(paymentId)}`);
+    paidAmountPaise = Number(payment.amount) || 0;
+  } catch {
+    paidAmountPaise = 0;
+  }
+  await issueWorkspaceInvoice(env, {
+    workspaceId,
+    paymentId,
+    subscriptionRow: { ...row, current_start: remote.current_start, current_end: remote.current_end },
+    remoteSubscription: remote,
+    paidAmountPaise
+  });
+
   return {
     ok: true,
     activated: ['active', 'authenticated'].includes(status),
@@ -867,6 +883,16 @@ export async function handleRazorpayBillingWebhook(env, request) {
       last_payment_id: payment?.id || row.last_payment_id || ''
     });
     await activatePlanForSubscription(env, row, { user: { email: 'razorpay@helixcer.com' } }, subscription);
+    const paymentId = String(payment?.id || row.last_payment_id || '').trim();
+    if (paymentId && event === 'subscription.charged') {
+      await issueWorkspaceInvoice(env, {
+        workspaceId: row.workspace_id,
+        paymentId,
+        subscriptionRow: row,
+        remoteSubscription: subscription,
+        paidAmountPaise: Number(payment?.amount) || 0
+      });
+    }
     // Reactivate workspace if it was suspended for billing and payment recovered.
     await env.DB.prepare(`UPDATE workspaces SET status='active', updated_at=?2
       WHERE workspace_id=?1 AND status='suspended' AND kind='client'`)
@@ -994,6 +1020,14 @@ export async function subscriptionBillingSummary(env, workspaceId) {
     cancelAtPeriodEnd: Number(row.cancel_at_period_end) === 1 || row.status === 'cancel_scheduled',
     creditPaise: Number(row.credit_paise) || 0
   };
+}
+
+export async function listSubscriptionPayments(env, subscriptionId) {
+  const id = String(subscriptionId || '').trim();
+  if (!id) return { items: [] };
+  requireRazorpayConfig(env);
+  const data = await razorpayRequest(env, 'GET', `/payments?subscription_id=${encodeURIComponent(id)}&count=100`);
+  return { items: Array.isArray(data?.items) ? data.items : [] };
 }
 
 export async function deleteWorkspaceSubscriptions(env, workspaceId) {

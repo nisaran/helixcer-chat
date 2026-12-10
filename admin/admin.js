@@ -1150,11 +1150,68 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-function formatInvoiceNumberClient(config) {
-  const prefix = String(config.invoicePrefix || 'HC').trim() || 'HC';
-  const next = Math.max(1, Number(config.invoiceNextNumber) || 1);
+const INVOICE_TEMPLATE_VAR = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
+
+function pad2Invoice(value) {
+  return String(Math.max(0, Number(value) || 0)).padStart(2, '0');
+}
+
+function financialYearStartYearClient(config, date) {
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const startMonth = Math.min(12, Math.max(1, Number(config.financialYearStartMonth) || 4));
+  const startDay = Math.min(31, Math.max(1, Number(config.financialYearStartDay) || 1));
+  const onOrAfter = month > startMonth || (month === startMonth && day >= startDay);
+  return onOrAfter ? year : year - 1;
+}
+
+function financialYearLabelClient(config, date) {
+  const startYear = financialYearStartYearClient(config, date);
+  return `${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
+}
+
+function financialYearLabelLongClient(config, date) {
+  const startYear = financialYearStartYearClient(config, date);
+  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+}
+
+function invoiceNumberVariablesClient(config, date = new Date()) {
   const padding = Math.min(8, Math.max(1, Number(config.invoiceNumberPadding) || 4));
-  return `${prefix}-${String(next).padStart(padding, '0')}`;
+  const next = Math.max(1, Number(config.invoiceNextNumber) || 1);
+  const seq = String(next).padStart(padding, '0');
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  return {
+    NO: seq,
+    SEQ: seq,
+    FY: financialYearLabelClient(config, date),
+    FY_LONG: financialYearLabelLongClient(config, date),
+    YYYY: String(year),
+    YY: String(year).slice(-2),
+    MM: pad2Invoice(month),
+    DD: pad2Invoice(day)
+  };
+}
+
+function renderInvoiceTemplateClient(template, variables) {
+  return String(template ?? '').replace(INVOICE_TEMPLATE_VAR, (_match, key) => {
+    const normalized = String(key || '').toUpperCase();
+    return Object.prototype.hasOwnProperty.call(variables, normalized) ? String(variables[normalized]) : '';
+  });
+}
+
+function formatInvoiceNumberClient(config, date = new Date()) {
+  const variables = invoiceNumberVariablesClient(config, date);
+  const prefix = String(config.invoicePrefix ?? '');
+  const suffix = String(config.invoiceSuffix ?? '');
+  const combined = `${prefix}${suffix}`;
+  let result = renderInvoiceTemplateClient(prefix, variables) + renderInvoiceTemplateClient(suffix, variables);
+  if (!/\{\{\s*(NO|SEQ)\s*\}\}/i.test(combined)) {
+    result += variables.NO;
+  }
+  return result;
 }
 
 function invoiceItemLabelClient(config, plan = {}) {
@@ -1314,9 +1371,16 @@ function fillBillingConfigForm(item = {}) {
     stateCode: item.stateCode || '',
     invoiceTitle: item.invoiceTitle || 'Tax Invoice',
     currency: item.currency || 'INR',
-    invoicePrefix: item.invoicePrefix || 'HC',
+    invoicePrefix: item.invoicePrefix || 'HC{{NO}}',
+    invoiceSuffix: item.invoiceSuffix || '',
     invoiceNextNumber: item.invoiceNextNumber || 1,
     invoiceNumberPadding: item.invoiceNumberPadding || 4,
+    financialYearStartDay: item.financialYearStartDay || 1,
+    financialYearStartMonth: item.financialYearStartMonth || 4,
+    financialYearEndDay: item.financialYearEndDay || 31,
+    financialYearEndMonth: item.financialYearEndMonth || 3,
+    invoiceResetDay: item.invoiceResetDay || 0,
+    invoiceResetMonth: item.invoiceResetMonth || 0,
     taxLabel: item.taxLabel || 'GST',
     hsnSacLabel: item.hsnSacLabel || 'SAC',
     invoiceItemSource: item.invoiceItemSource || 'plan_name',
@@ -1367,9 +1431,16 @@ function readBillingConfigForm() {
     stateCode: form.stateCode.value.trim(),
     invoiceTitle: form.invoiceTitle.value.trim() || 'Tax Invoice',
     currency: form.currency.value.trim() || 'INR',
-    invoicePrefix: form.invoicePrefix.value.trim() || 'HC',
+    invoicePrefix: form.invoicePrefix.value.trim() || 'HC{{NO}}',
+    invoiceSuffix: form.invoiceSuffix.value.trim(),
     invoiceNextNumber: Number(form.invoiceNextNumber.value) || 1,
     invoiceNumberPadding: Number(form.invoiceNumberPadding.value) || 4,
+    financialYearStartDay: Number(form.financialYearStartDay.value) || 1,
+    financialYearStartMonth: Number(form.financialYearStartMonth.value) || 4,
+    financialYearEndDay: Number(form.financialYearEndDay.value) || 31,
+    financialYearEndMonth: Number(form.financialYearEndMonth.value) || 3,
+    invoiceResetDay: Number(form.invoiceResetDay.value) || 0,
+    invoiceResetMonth: Number(form.invoiceResetMonth.value) || 0,
     taxLabel: form.taxLabel.value.trim() || 'GST',
     hsnSacLabel: form.hsnSacLabel.value,
     invoiceItemSource: form.invoiceItemSource.value,
@@ -1384,7 +1455,9 @@ function readBillingConfigForm() {
 }
 
 const billingConfigForm = $('billingConfigForm');
-['invoicePrefix', 'invoiceNextNumber', 'invoiceNumberPadding'].forEach(name => {
+['invoicePrefix', 'invoiceSuffix', 'invoiceNextNumber', 'invoiceNumberPadding',
+  'financialYearStartDay', 'financialYearStartMonth', 'financialYearEndDay', 'financialYearEndMonth',
+  'invoiceResetDay', 'invoiceResetMonth'].forEach(name => {
   billingConfigForm?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshInvoiceNumberPreview);
 });
 billingConfigForm?.addEventListener('input', () => {

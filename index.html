@@ -259,7 +259,7 @@
               <div class="user-menu-identity"><strong id="userMenuName">Account</strong><span id="userMenuEmail">—</span><em id="userMenuRole">Agent</em></div>
               <button type="button" data-action="open-profile">Profile</button>
               <button type="button" data-action="open-subscription">Subscription</button>
-              <button type="button" data-action="open-billing">Billing details</button>
+              <button type="button" data-action="open-bills">Bills and Payment</button>
               <button class="logout-button" type="button" data-action="logout">Sign out</button>
             </div>
           </div>
@@ -1610,6 +1610,33 @@
         <div class="plans-page-grid" id="plansPageGrid"></div>
       </section>
 
+      <section class="route content-route bills-route" id="billsRoute" data-route-panel="bills" aria-labelledby="billsPageTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <p class="eyebrow">Account</p>
+            <h2 id="billsPageTitle">Bills and Payment</h2>
+            <p>View and download tax invoices for your subscription payments.</p>
+          </div>
+        </div>
+        <p class="auth-alert" id="billsPageError" hidden></p>
+        <section class="surface settings-surface bills-surface" aria-label="Subscription invoices">
+          <div class="bills-table-wrap" id="billsTableWrap" hidden>
+            <table class="data-table bills-table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th class="hide-sm">Date</th>
+                  <th>Amount</th>
+                  <th class="bills-actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="billsTableBody"></tbody>
+            </table>
+          </div>
+          <p class="field-help bills-empty" id="billsEmpty" hidden>No invoices yet. Invoices are created after each successful subscription payment.</p>
+        </section>
+      </section>
+
       <section class="route content-route" id="supportRoute" data-route-panel="support" aria-labelledby="supportTitle" hidden>
         <div class="route-heading">
           <div><p class="eyebrow">We're here to help</p><h2 id="supportTitle">Support</h2><p>Reach the Helixcer team on WhatsApp or email.</p></div>
@@ -1643,23 +1670,6 @@
   </div>
 
   <div class="mobile-scrim" id="mobileScrim" hidden></div>
-
-  <dialog class="modal" id="subscriptionDialog" aria-labelledby="subscriptionTitle">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div><p class="eyebrow">Your account</p><h2 id="subscriptionTitle">Subscription</h2></div>
-        <button class="icon-button" type="button" data-action="close-subscription" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-      </div>
-      <section id="subscriptionSection">
-        <h3>Subscription</h3>
-        <p id="subscriptionSummary">Loading…</p>
-      </section>
-      <section id="billingSection">
-        <h3>Billing details</h3>
-        <div class="billing-lines" id="billingLines"></div>
-      </section>
-    </div>
-  </dialog>
 
   <dialog class="modal profile-modal" id="profileDialog" aria-labelledby="profileDialogTitle">
     <div class="modal-card profile-modal-card">

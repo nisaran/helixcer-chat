@@ -220,10 +220,12 @@ import {
   cancelWorkspaceSubscription,
   confirmWorkspaceSubscription,
   handleRazorpayBillingWebhook,
+  listSubscriptionPayments,
   syncWorkspaceSubscriptionWithRazorpay,
   subscriptionBillingSummary,
   suspendExpiredBillingGrace
 } from './razorpay-billing.js';
+import { listWorkspaceInvoices, workspaceInvoiceDocument } from './subscription-invoices.js';
 import {
   createPlatformNotification,
   deletePlatformNotification,
@@ -830,6 +832,19 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     if (url.pathname === '/api/signup/billing' && request.method === 'GET') {
       return withCors(json(await signupBilling(env, workspaceId)), cors);
+    }
+    if (url.pathname === '/api/signup/invoices' && request.method === 'GET') {
+      const paymentsFor = async (subscriptionId) => listSubscriptionPayments(env, subscriptionId);
+      return withCors(json(await listWorkspaceInvoices(env, workspaceId, {
+        sync: true,
+        fetchPayments: paymentsFor
+      })), cors);
+    }
+    const invoiceMatch = url.pathname.match(/^\/api\/signup\/invoices\/([^/]+)$/);
+    if (invoiceMatch && request.method === 'GET') {
+      const download = ['1', 'true', 'yes'].includes(String(url.searchParams.get('download') || '').toLowerCase());
+      const response = await workspaceInvoiceDocument(env, workspaceId, decodeURIComponent(invoiceMatch[1]), { download });
+      return withCors(response, cors);
     }
     if (url.pathname === '/api/signup/plan' && request.method === 'POST') {
       return withCors(json(await chooseSignupPlan(env, principal, await readJson(request))), cors);

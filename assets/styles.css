@@ -336,6 +336,15 @@ html.vv-keyboard-open .composer {
 .billing-lines div { display: flex; justify-content: space-between; gap: 16px; }
 .billing-lines dt { color: var(--muted); }
 .billing-lines dd { margin: 0; font-weight: 700; }
+.bills-surface { max-width: 960px; }
+.bills-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.bills-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.bills-table th, .bills-table td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.bills-table th { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: #f9fafb; }
+.bills-table tr:last-child td { border-bottom: 0; }
+.bills-actions-col { width: 1%; white-space: nowrap; text-align: right !important; }
+.bills-row-actions { display: inline-flex; gap: 8px; justify-content: flex-end; }
+.bills-empty { margin: 0; padding: 8px 0; }
 .plan-ends {
   margin: 12px 16px 0;
   color: var(--ink-soft, #475569);
