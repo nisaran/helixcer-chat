@@ -1099,6 +1099,13 @@ a.message-template-action.is-link:focus-visible { background: rgba(11, 20, 26, .
   text-transform: uppercase;
 }
 .message-payment-order-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-paid-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
 .message-paid-tag {
   display: inline-flex;
   align-items: center;
@@ -1122,6 +1129,31 @@ a.message-template-action.is-link:focus-visible { background: rgba(11, 20, 26, .
   font-size: 9px;
   font-weight: 800;
   line-height: 1;
+}
+.message-payment-info {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #128c7e;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  text-transform: none;
+}
+.message-payment-info:hover,
+.message-payment-info[aria-expanded="true"] {
+  color: #0b6b61;
+  background: rgba(18, 140, 126, 0.12);
+}
+.message-payment-info:focus-visible {
+  outline: 2px solid rgba(18, 140, 126, 0.42);
+  outline-offset: 1px;
 }
 .message-payment-summary {
   display: grid;

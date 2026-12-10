@@ -127,6 +127,7 @@ import {
   findActivePaymentConfiguration,
   formatCurrencyPreview,
   formatInrPreview,
+  extractMetaPaymentDetails,
   isGatewayPaymentProvider,
   lookupWhatsAppPaymentStatus,
   parsePaymentAmountRupees,
@@ -8807,6 +8808,11 @@ function paymentRequestMessageView(payload) {
   const amountLabel = formatCurrencyPreview(totalValue, currency);
   const bodyText = providerMultilineText(value.bodyText, 1024)
     || `Please pay ${amountLabel} for ${itemName}.`;
+  const paymentId = providerText(value.paymentId, 120);
+  const paymentMethod = providerText(value.paymentMethod, 40).toLowerCase();
+  const gatewayOrderId = providerText(value.gatewayOrderId, 120);
+  const gatewayType = providerText(value.gatewayType, 40).toLowerCase();
+  const paidAt = providerText(value.paidAt, 64);
   return {
     configurationName,
     referenceId,
@@ -8819,7 +8825,12 @@ function paymentRequestMessageView(payload) {
     bodyText,
     providerType: providerText(value.providerType, 40),
     currency,
-    ...(String(value.paymentStatus || '').toLowerCase() === 'paid' ? { status: 'paid' } : {})
+    ...(String(value.paymentStatus || '').toLowerCase() === 'paid' ? { status: 'paid' } : {}),
+    ...(paymentId ? { paymentId } : {}),
+    ...(paymentMethod ? { paymentMethod } : {}),
+    ...(gatewayOrderId ? { gatewayOrderId } : {}),
+    ...(gatewayType ? { gatewayType } : {}),
+    ...(paidAt ? { paidAt } : {})
   };
 }
 
@@ -13879,20 +13890,37 @@ function mergeStatusHistoryPayload(payload, status, at) {
   return { payload: nextPayload, history: messageStatusHistoryView(nextPayload), changed };
 }
 
+function paymentDetailFields(payment = {}) {
+  const paymentId = String(payment.paymentId || '').trim().slice(0, 120);
+  const paymentMethod = String(payment.paymentMethod || '').trim().toLowerCase().slice(0, 40);
+  const gatewayOrderId = String(payment.gatewayOrderId || '').trim().slice(0, 120);
+  const gatewayType = String(payment.gatewayType || '').trim().toLowerCase().slice(0, 40);
+  return {
+    ...(paymentId ? { paymentId } : {}),
+    ...(paymentMethod ? { paymentMethod } : {}),
+    ...(gatewayOrderId ? { gatewayOrderId } : {}),
+    ...(gatewayType ? { gatewayType } : {})
+  };
+}
+
 async function persistMessagePayment(env, row, payment, at) {
   if (payment?.status !== 'paid' || !row?.message_id) return null;
   const existingPayload = safeJsonParse(row.payload_json, {});
   const request = isPlainObject(existingPayload.paymentRequest) ? existingPayload.paymentRequest : null;
   if (!request) return null;
-  if (String(request.paymentStatus || '').toLowerCase() === 'paid') {
+  const details = paymentDetailFields(payment);
+  const alreadyPaid = String(request.paymentStatus || '').toLowerCase() === 'paid';
+  const missingDetail = Object.keys(details).some((key) => !String(request[key] || '').trim());
+  if (alreadyPaid && !missingDetail) {
     return paymentRequestMessageView(existingPayload);
   }
   const nextPayload = {
     ...existingPayload,
     paymentRequest: {
       ...request,
+      ...details,
       paymentStatus: 'paid',
-      paidAt: String(at || '').slice(0, 64)
+      paidAt: String(request.paidAt || at || '').slice(0, 64)
     }
   };
   const json = JSON.stringify(nextPayload);
@@ -13919,7 +13947,7 @@ async function persistMessageStatusHistory(env, row, status, at) {
 function whatsappPaymentCapture(status) {
   // Meta PG deep-integration docs: statuses[].type = "payment",
   // statuses[].status = captured | pending, with payment.reference_id.
-  // Nested payment.transaction.status uses pending | success | failed.
+  // Nested payment.transaction carries id / pg_transaction_id / method.type.
   // Some examples also use outer status "success"; accept both paid signals.
   const type = String(status?.type || '').toLowerCase();
   const payment = isPlainObject(status?.payment) ? status.payment : null;
@@ -13927,11 +13955,24 @@ function whatsappPaymentCapture(status) {
   const raw = String(status?.status || '').trim().toLowerCase();
   if (raw !== 'captured' && raw !== 'success') return null;
   const referenceId = String(payment.reference_id || '').trim().slice(0, 35);
-  return { status: 'paid', ...(referenceId ? { referenceId } : {}) };
+  return {
+    status: 'paid',
+    ...(referenceId ? { referenceId } : {}),
+    ...extractMetaPaymentDetails(payment)
+  };
 }
 
 const PAYMENT_LOOKUP_MIN_INTERVAL_MS = 60_000;
 const PAYMENT_LOOKUP_MAX_PER_LIST = 3;
+
+function paymentRequestNeedsLookup(request) {
+  if (!request) return false;
+  if (!isGatewayPaymentProvider(request.providerType)) return false;
+  const paid = String(request.paymentStatus || '').toLowerCase() === 'paid';
+  if (!paid) return true;
+  // Enrich already-paid cards that are missing Meta payment id / method.
+  return !String(request.paymentId || '').trim() || !String(request.paymentMethod || '').trim();
+}
 
 async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
   const candidates = [];
@@ -13939,9 +13980,7 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
     if (String(row?.message_type || '') !== 'payment_request') continue;
     const payload = safeJsonParse(row.payload_json, {});
     const request = isPlainObject(payload.paymentRequest) ? payload.paymentRequest : null;
-    if (!request) continue;
-    if (String(request.paymentStatus || '').toLowerCase() === 'paid') continue;
-    if (!isGatewayPaymentProvider(request.providerType)) continue;
+    if (!paymentRequestNeedsLookup(request)) continue;
     const configurationName = String(request.configurationName || '').trim();
     const referenceId = String(request.referenceId || '').trim();
     if (!configurationName || !referenceId) continue;
@@ -13986,7 +14025,11 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
     if (lookup?.status === 'captured') {
       await persistMessagePayment(env, candidate.row, {
         status: 'paid',
-        referenceId: lookup.referenceId || candidate.referenceId
+        referenceId: lookup.referenceId || candidate.referenceId,
+        paymentId: lookup.paymentId,
+        paymentMethod: lookup.paymentMethod,
+        gatewayOrderId: lookup.gatewayOrderId,
+        gatewayType: lookup.gatewayType
       }, lookedUpAt);
       continue;
     }

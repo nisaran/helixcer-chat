@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   activePaymentConfigurations,
   buildWhatsAppPaymentInteractive,
+  extractMetaPaymentDetails,
   findActivePaymentConfiguration,
   formatInrPreview,
   isGatewayPaymentProvider,
@@ -111,13 +112,50 @@ test('gateway providers support Meta payment lookup; UPI intent does not', () =>
   assert.equal(isGatewayPaymentProvider('upi_vpa'), false);
 });
 
+test('extractMetaPaymentDetails reads payment id and method from Meta payloads', () => {
+  assert.deepEqual(extractMetaPaymentDetails({
+    transaction: {
+      id: 'order_1',
+      pg_transaction_id: 'pay_1',
+      type: 'razorpay',
+      method: { type: 'upi' }
+    }
+  }), {
+    paymentId: 'pay_1',
+    gatewayOrderId: 'order_1',
+    paymentMethod: 'upi',
+    gatewayType: 'razorpay'
+  });
+  assert.deepEqual(extractMetaPaymentDetails({
+    transactions: [
+      { id: 'failed', status: 'failed', method: { type: 'card' } },
+      { id: 'order_ok', pg_transaction_id: 'pay_ok', status: 'success', type: 'razorpay', method: { type: 'card' } }
+    ]
+  }), {
+    paymentId: 'pay_ok',
+    gatewayOrderId: 'order_ok',
+    paymentMethod: 'card',
+    gatewayType: 'razorpay'
+  });
+});
+
 test('lookupWhatsAppPaymentStatus calls Meta payments endpoint', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url: String(url), auth: init?.headers?.Authorization || '' });
     return {
       ok: true,
-      json: async () => ({ reference_id: 'pay-mxhpw4hq1fd76432', status: 'captured' })
+      json: async () => ({
+        reference_id: 'pay-mxhpw4hq1fd76432',
+        status: 'captured',
+        transactions: [{
+          id: 'order_ABC',
+          pg_transaction_id: 'pay_XYZ123',
+          type: 'razorpay',
+          status: 'success',
+          method: { type: 'upi' }
+        }]
+      })
     };
   };
   const result = await lookupWhatsAppPaymentStatus(
@@ -127,7 +165,14 @@ test('lookupWhatsAppPaymentStatus calls Meta payments endpoint', async () => {
     { configurationName: 'Razorpay_Helixcer', referenceId: 'pay-mxhpw4hq1fd76432' },
     fetchImpl
   );
-  assert.deepEqual(result, { referenceId: 'pay-mxhpw4hq1fd76432', status: 'captured' });
+  assert.deepEqual(result, {
+    referenceId: 'pay-mxhpw4hq1fd76432',
+    status: 'captured',
+    paymentId: 'pay_XYZ123',
+    gatewayOrderId: 'order_ABC',
+    paymentMethod: 'upi',
+    gatewayType: 'razorpay'
+  });
   assert.equal(calls.length, 1);
   assert.equal(
     calls[0].url,

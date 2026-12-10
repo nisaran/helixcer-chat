@@ -11,11 +11,41 @@ const MAX_CONFIG_NAME = 60;
 const GATEWAY_TYPES = new Set(['razorpay', 'payu', 'billdesk', 'zaakpay']);
 const UPI_VPA_TYPE = 'upi_vpa';
 const SUPPORTED_TYPES = new Set([...GATEWAY_TYPES, UPI_VPA_TYPE]);
+const PAYMENT_METHODS = new Set(['upi', 'card', 'wallet', 'netbanking']);
 export const META_PAYMENT_CURRENCIES = ['INR', 'BRL'];
 
 /** Razorpay/PayU/BillDesk/Zaakpay deep integration — WhatsApp payment webhooks + lookup API. */
 export function isGatewayPaymentProvider(providerType) {
   return GATEWAY_TYPES.has(String(providerType || '').trim().toLowerCase());
+}
+
+/**
+ * Meta payment webhook `payment` object / lookup response fields used for Paid details.
+ * Prefer pg_transaction_id as Payment ID; method.type as Payment method.
+ */
+export function extractMetaPaymentDetails(source = {}) {
+  const payload = source && typeof source === 'object' ? source : {};
+  let transaction = payload.transaction && typeof payload.transaction === 'object'
+    ? payload.transaction
+    : null;
+  if (!transaction && Array.isArray(payload.transactions)) {
+    transaction = payload.transactions.find((row) => {
+      const status = String(row?.status || '').trim().toLowerCase();
+      return status === 'success' || status === 'captured';
+    }) || null;
+  }
+  if (!transaction || typeof transaction !== 'object') return {};
+  const paymentId = String(transaction.pg_transaction_id || transaction.id || '').trim().slice(0, 120);
+  const gatewayOrderId = String(transaction.id || '').trim().slice(0, 120);
+  const method = String(transaction.method?.type || '').trim().toLowerCase();
+  const paymentMethod = PAYMENT_METHODS.has(method) ? method : '';
+  const gatewayType = String(transaction.type || '').trim().toLowerCase().slice(0, 40);
+  return {
+    ...(paymentId ? { paymentId } : {}),
+    ...(gatewayOrderId && gatewayOrderId !== paymentId ? { gatewayOrderId } : {}),
+    ...(paymentMethod ? { paymentMethod } : {}),
+    ...(GATEWAY_TYPES.has(gatewayType) ? { gatewayType } : {})
+  };
 }
 
 function resolveProviderType(row = {}) {
@@ -394,6 +424,7 @@ export async function lookupWhatsAppPaymentStatus(
   if (status !== 'pending' && status !== 'captured') return null;
   return {
     referenceId: String(payload?.reference_id || reference).trim().slice(0, MAX_REFERENCE_ID) || reference,
-    status
+    status,
+    ...extractMetaPaymentDetails(payload)
   };
 }
