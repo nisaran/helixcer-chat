@@ -3,6 +3,7 @@ import {
   cleanInvoiceTemplate,
   formatInvoiceNumber as buildInvoiceNumber
 } from './invoice-number.js';
+import { findIndianGstState, isIndiaCountry } from './india-gst-states.js';
 
 const CONFIG_ID = 'default';
 const ITEM_SOURCES = new Set(['plan_name', 'plan_description', 'custom']);
@@ -202,9 +203,7 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
     email: payload.email === undefined ? current.email : cleanText(payload.email, 'Email', 254),
     website: payload.website === undefined ? current.website : cleanText(payload.website, 'Website', 200),
     gstin: payload.gstin === undefined ? current.gstin : cleanGstin(payload.gstin),
-    placeOfSupplyState: payload.placeOfSupplyState === undefined
-      ? current.placeOfSupplyState
-      : cleanText(payload.placeOfSupplyState, 'Place of supply', 100),
+    placeOfSupplyState: '',
     stateCode: payload.stateCode === undefined ? current.stateCode : cleanText(payload.stateCode, 'State code', 8),
     invoiceTitle: payload.invoiceTitle === undefined
       ? current.invoiceTitle
@@ -259,6 +258,17 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
   };
   if (next.invoiceItemSource === 'custom' && !next.invoiceItemCustom) {
     throw configError(400, 'Enter a custom invoice item label, or choose plan name / description.');
+  }
+  if (isIndiaCountry(next.country)) {
+    const stateText = String(next.state || '').trim();
+    if (stateText) {
+      const indiaState = findIndianGstState(stateText);
+      if (!indiaState) throw configError(400, 'Choose a valid Indian state from the list.');
+      next.state = indiaState.name;
+      next.stateCode = indiaState.code;
+    }
+  } else {
+    next.stateCode = next.stateCode ? cleanText(next.stateCode, 'State code', 8) : '';
   }
   const now = new Date().toISOString();
   const updatedBy = String(principal?.user?.email || principal?.user?.displayName || '').slice(0, 254);

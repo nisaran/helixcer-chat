@@ -291,6 +291,55 @@ textarea.input { resize: vertical; }
 
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .day-month-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.searchable-combobox { position: relative; display: block; margin-top: 6px; }
+.field > .searchable-combobox { margin-top: 6px; }
+.searchable-combobox::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid #667085;
+  border-bottom: 2px solid #667085;
+  pointer-events: none;
+  transform: translateY(-58%) rotate(45deg);
+}
+.searchable-combobox-input { width: 100%; padding-right: 34px; }
+.searchable-combobox-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  display: grid;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #d0d5dd;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(16, 24, 40, .14);
+  padding: 4px;
+}
+.searchable-combobox-menu[hidden] { display: none; }
+.searchable-combobox-option {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #344054;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+.searchable-combobox-option:hover,
+.searchable-combobox-option:focus-visible,
+.searchable-combobox-option.is-active {
+  outline: 0;
+  background: #eef4ff;
+  color: #1d4ed8;
+}
+.searchable-combobox-empty { color: #667085; padding: 8px 10px; font-size: 12px; }
 .form-span { grid-column: 1 / -1; }
 .field { display: grid; gap: 6px; font-size: 12px; font-weight: 700; color: #344054; }
 .field-label { margin: 14px 0 6px; font-size: 12px; font-weight: 750; color: #344054; }

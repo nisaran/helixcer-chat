@@ -4,6 +4,7 @@ import {
   invoiceItemLabel
 } from './billing-config.js';
 import { allocateInvoiceNumber } from './invoice-sequence.js';
+import { invoicePlaceOfSupply } from './india-gst-states.js';
 import { businessToday, planPrice } from './plans.js';
 
 function razorpayUnixToBusinessDate(value) {
@@ -371,7 +372,7 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
   </header>
   <div class="columns">
     <div class="block"><h4>Bill To</h4><p>${escapeHtml(buyerLines.join('\n') || 'Customer')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
-      ${config.placeOfSupplyState ? `<p><strong>Place Of Supply:</strong> ${escapeHtml(config.placeOfSupplyState)}</p>` : ''}
+      ${invoicePlaceOfSupply(buyer) ? `<p><strong>Place Of Supply:</strong> ${escapeHtml(invoicePlaceOfSupply(buyer))}</p>` : ''}
       ${periodNote ? `<p>${escapeHtml(periodNote)}</p>` : ''}</div>
     <div class="dates">
       <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>

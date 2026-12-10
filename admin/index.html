@@ -7,9 +7,9 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261211-fy-nosep">
-  <script src="/admin.js?v=20261211-fy-nosep" defer></script>
-  <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-fy-nosep" type="image/png">
+  <link rel="stylesheet" href="/admin.css?v=20261211-billing-locale">
+  <script src="/admin.js?v=20261211-billing-locale" defer></script>
+  <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-billing-locale" type="image/png">
 </head>
 <body>
   <section class="gate" id="gate" hidden>
@@ -217,11 +217,26 @@
               <label class="field form-span">Address line 1<input class="input" name="addressLine1" maxlength="200"></label>
               <label class="field form-span">Address line 2<input class="input" name="addressLine2" maxlength="200"></label>
               <label class="field">City<input class="input" name="city" maxlength="100"></label>
-              <label class="field">State<input class="input" name="state" maxlength="100"></label>
               <label class="field">Postal code<input class="input" name="postalCode" maxlength="24"></label>
-              <label class="field">Country<input class="input" name="country" maxlength="100" value="India"></label>
-              <label class="field">Place of supply (state)<input class="input" name="placeOfSupplyState" maxlength="100" placeholder="Kerala"></label>
-              <label class="field">State code<input class="input" name="stateCode" maxlength="8" placeholder="32"></label>
+              <label class="field">Country
+                <span class="searchable-combobox" id="billingCountryCombobox">
+                  <input class="input searchable-combobox-input" id="billingCountryInput" name="country" maxlength="100" value="India" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="billingCountryMenu">
+                  <span class="searchable-combobox-menu" id="billingCountryMenu" role="listbox" hidden></span>
+                </span>
+              </label>
+              <label class="field" id="billingStateField">
+                <span id="billingStateLabel">State</span>
+                <span class="searchable-combobox" id="billingStateCombobox">
+                  <input class="input searchable-combobox-input" id="billingStateInput" name="state" maxlength="100" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="billingStateMenu">
+                  <span class="searchable-combobox-menu" id="billingStateMenu" role="listbox" hidden></span>
+                </span>
+                <input class="input" id="billingStateManualInput" name="stateManual" maxlength="100" hidden>
+                <span class="hint" id="billingStateHint">For India, choose a state. Place of supply on invoices uses the customer billing state.</span>
+              </label>
+              <label class="field">GST state code
+                <input class="input" name="stateCode" id="billingStateCodeInput" maxlength="8" placeholder="32" aria-describedby="billingStateCodeHint">
+                <span class="hint" id="billingStateCodeHint">Filled automatically for Indian states.</span>
+              </label>
             </div>
 
             <p class="field-label">Invoice identity</p>
