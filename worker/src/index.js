@@ -13910,8 +13910,9 @@ async function relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, row, at
   const request = isPlainObject(payload.paymentRequest) ? payload.paymentRequest : null;
   const referenceId = String(request?.referenceId || '').trim();
   if (!referenceId || String(request?.orderStatusSentAt || '').trim()) return false;
+  // getChannel already filters enabled=1; it does not expose an enabled flag.
   const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId);
-  if (!channel?.enabled) return false;
+  if (!channel) return false;
   const route = await env.DB.prepare(`SELECT COALESCE(b.scoped_profile_id, '') AS channel_profile_id
     FROM messages m
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=m.workspace_id
@@ -14016,8 +14017,9 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
     if (!channelId) continue;
     let channelCtx = channelCache.get(channelId);
     if (!channelCtx) {
+      // getChannel already filters enabled=1; it does not expose an enabled flag.
       const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId).catch(() => null);
-      if (!channel?.enabled) {
+      if (!channel) {
         channelCache.set(channelId, null);
         continue;
       }
