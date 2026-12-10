@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activePaymentConfigurations,
-  buildWhatsAppOrderStatusInteractive,
   buildWhatsAppPaymentInteractive,
   findActivePaymentConfiguration,
   formatInrPreview,
@@ -104,21 +103,6 @@ test('validatePaymentRequestInput and interactive payload include mandatory tax 
       + interactive.action.parameters.order.tax.value
   );
   assert.equal(interactive.body.text, 'Please pay ₹218.00 for Service Charge.');
-});
-
-test('order_status interactive uses payment.captured for the Paid tag', () => {
-  const interactive = buildWhatsAppOrderStatusInteractive({
-    referenceId: 'PAY-MXGCOH2L453511A3',
-    bodyText: 'Payment received for Service Charge.',
-    paidAt: '2026-12-10T05:00:00.000Z'
-  });
-  assert.equal(interactive.type, 'order_status');
-  assert.equal(interactive.action.name, 'review_order');
-  assert.equal(interactive.action.parameters.reference_id, 'PAY-MXGCOH2L453511A3');
-  assert.equal(interactive.action.parameters.order.status, 'processing');
-  assert.equal(interactive.action.parameters.payment.status, 'captured');
-  assert.equal(interactive.action.parameters.payment.timestamp, Math.floor(Date.parse('2026-12-10T05:00:00.000Z') / 1000));
-  assert.throws(() => buildWhatsAppOrderStatusInteractive({ referenceId: '' }), /reference_id/);
 });
 
 test('gateway providers support Meta payment lookup; UPI intent does not', () => {

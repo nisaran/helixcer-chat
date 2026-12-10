@@ -338,41 +338,6 @@ export function buildWhatsAppPaymentMessagePayload(recipient, interactive, messa
   };
 }
 
-/**
- * Meta order_status payload. payment.status "captured" updates the WhatsApp
- * order bubble with the green Paid checkmark (Payments API docs).
- */
-export function buildWhatsAppOrderStatusInteractive({
-  referenceId,
-  bodyText = 'Payment received.',
-  paidAt = ''
-} = {}) {
-  const reference = String(referenceId || '').trim().slice(0, MAX_REFERENCE_ID);
-  if (!reference) {
-    const error = new Error('Order status requires the payment reference_id.');
-    error.status = 400;
-    throw error;
-  }
-  const epoch = Number.isFinite(Date.parse(paidAt))
-    ? Math.floor(Date.parse(paidAt) / 1000)
-    : Math.floor(Date.now() / 1000);
-  return {
-    type: 'order_status',
-    body: { text: String(bodyText || 'Payment received.').trim().slice(0, MAX_BODY_TEXT) || 'Payment received.' },
-    action: {
-      name: 'review_order',
-      parameters: {
-        reference_id: reference,
-        order: { status: 'processing' },
-        payment: {
-          status: 'captured',
-          timestamp: epoch
-        }
-      }
-    }
-  };
-}
-
 export async function fetchWhatsAppPaymentConfigurations(env, channel, credentials, fetchImpl = fetch) {
   const wabaId = String(channel?.config?.wabaId || '').trim();
   const token = String(credentials?.accessToken || '').trim();
