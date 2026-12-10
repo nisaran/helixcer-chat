@@ -121,6 +121,7 @@ import {
 } from './messenger-login.js';
 import {
   activePaymentConfigurations,
+  buildWhatsAppOrderStatusInteractive,
   buildWhatsAppPaymentInteractive,
   buildWhatsAppPaymentMessagePayload,
   fetchWhatsAppPaymentConfigurations,
@@ -8813,7 +8814,8 @@ function paymentRequestMessageView(payload) {
     itemName,
     bodyText,
     providerType: providerText(value.providerType, 40),
-    currency
+    currency,
+    ...(String(value.paymentStatus || '').toLowerCase() === 'paid' ? { status: 'paid' } : {})
   };
 }
 
@@ -13662,13 +13664,43 @@ async function enrichOutboundAttachmentFromProviderEcho(env, row, attachment) {
   return messageAttachmentView(row.message_type || nextPayload.attachment.type, nextPayload, row.message_id);
 }
 
+async function findMessagesForProviderStatus(env, workspaceId, channelId, {
+  providerMessageId = '',
+  internalMessageId = '',
+  paymentReferenceId = ''
+} = {}) {
+  if (providerMessageId || internalMessageId) {
+    const byId = await env.DB.prepare(`SELECT message_id,conversation_id,status,error,provider_message_id,payload_json,message_type
+      FROM messages
+      WHERE workspace_id=?1 AND channel_id=?2
+        AND ((?3<>'' AND provider_message_id=?3) OR (?4<>'' AND message_id=?4))`)
+      .bind(workspaceId, channelId, providerMessageId, internalMessageId).all();
+    if ((byId.results || []).length) return byId.results;
+  }
+  // Meta payment statuses carry payment.reference_id from the order_details message.
+  const referenceId = String(paymentReferenceId || '').trim().slice(0, 35);
+  if (!referenceId) return [];
+  const byReference = await env.DB.prepare(`SELECT message_id,conversation_id,status,error,provider_message_id,payload_json,message_type
+    FROM messages
+    WHERE workspace_id=?1 AND channel_id=?2 AND message_type='payment_request'
+      AND json_extract(payload_json, '$.paymentRequest.referenceId')=?3
+    ORDER BY timestamp DESC, message_id DESC LIMIT 5`)
+    .bind(workspaceId, channelId, referenceId).all();
+  return byReference.results || [];
+}
+
 async function applyProviderStatus(env, workspaceId, channelId, event, rawPayload) {
   const providerMessageId = String(event.providerMessageId || '');
   const internalMessageId = /^[A-Za-z0-9_-]{1,100}$/.test(String(event.internalMessageId || ''))
     ? String(event.internalMessageId) : '';
   const status = normalizeDeliveryStatus(event.status);
-  if ((!providerMessageId && !internalMessageId) || !status) return [];
-  const key = `${workspaceId}:${channelId}:status:${providerMessageId || internalMessageId}:${status}:${event.timestamp || ''}`;
+  // Meta payment webhooks use statuses[].type="payment" and status="success".
+  // That is not a delivery state and must not replace sent/delivered/read.
+  const payment = event.payment?.status === 'paid' ? event.payment : null;
+  const paymentReferenceId = String(payment?.referenceId || '').trim();
+  if ((!providerMessageId && !internalMessageId && !paymentReferenceId) || (!status && !payment)) return [];
+  const paymentKey = payment ? `:pay:paid:${paymentReferenceId || providerMessageId || internalMessageId}` : '';
+  const key = `${workspaceId}:${channelId}:status:${providerMessageId || internalMessageId || paymentReferenceId}:${status}:${event.timestamp || ''}${paymentKey}`;
   const dedupe = await env.DB.prepare(`INSERT OR IGNORE INTO webhook_events (event_key,channel_id,event_type,received_at,workspace_id)
     VALUES (?1,?2,'status',?3,?4)`).bind(key, channelId, new Date().toISOString(), workspaceId).run();
   if (!dedupe.meta?.changes) return [];
@@ -13677,39 +13709,53 @@ async function applyProviderStatus(env, workspaceId, channelId, event, rawPayloa
     // provider receipt wiped outbound senderName (and other presentation fields)
     // so listMessages lost attribution after refresh. Timestamps are merged into
     // payload_json.statusHistory via persistMessageStatusHistory instead.
-    const updated = await env.DB.prepare(`UPDATE messages SET
-        status=CASE
-          WHEN status='failed' THEN status
-          WHEN ?4='failed' THEN 'failed'
-          WHEN status='read' THEN status
-          WHEN status='delivered' AND ?4='sent' THEN status
-          ELSE ?4
-        END,
-        error=CASE
-          WHEN status='failed' THEN error
-          WHEN ?4='failed' THEN ?5
-          WHEN status='read' THEN error
-          WHEN status='delivered' AND ?4='sent' THEN error
-          ELSE ?5
-        END,
-        provider_message_id=CASE WHEN provider_message_id='' AND ?3<>'' THEN ?3 ELSE provider_message_id END
-      WHERE workspace_id=?1 AND channel_id=?2
-        AND ((?3<>'' AND provider_message_id=?3) OR (?6<>'' AND message_id=?6))`)
-      .bind(workspaceId, channelId, providerMessageId, status,
-        String(event.error || '').slice(0, 500), internalMessageId).run();
-    if (!updated.meta?.changes) {
+    let deliveryUpdated = !status;
+    if (status) {
+      const updated = await env.DB.prepare(`UPDATE messages SET
+          status=CASE
+            WHEN status='failed' THEN status
+            WHEN ?4='failed' THEN 'failed'
+            WHEN status='read' THEN status
+            WHEN status='delivered' AND ?4='sent' THEN status
+            ELSE ?4
+          END,
+          error=CASE
+            WHEN status='failed' THEN error
+            WHEN ?4='failed' THEN ?5
+            WHEN status='read' THEN error
+            WHEN status='delivered' AND ?4='sent' THEN error
+            ELSE ?5
+          END,
+          provider_message_id=CASE WHEN provider_message_id='' AND ?3<>'' THEN ?3 ELSE provider_message_id END
+        WHERE workspace_id=?1 AND channel_id=?2
+          AND ((?3<>'' AND provider_message_id=?3) OR (?6<>'' AND message_id=?6))`)
+        .bind(workspaceId, channelId, providerMessageId, status,
+          String(event.error || '').slice(0, 500), internalMessageId).run();
+      deliveryUpdated = Boolean(updated.meta?.changes);
+    }
+    const at = normalizeTimestamp(event.timestamp, new Date().toISOString());
+    const changed = await findMessagesForProviderStatus(env, workspaceId, channelId, {
+      providerMessageId, internalMessageId, paymentReferenceId
+    });
+    if (!changed.length) {
       await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(key).run();
       return [];
     }
-    const at = normalizeTimestamp(event.timestamp, new Date().toISOString());
-    const changed = await env.DB.prepare(`SELECT message_id,conversation_id,status,error,provider_message_id,payload_json,message_type
-      FROM messages
-      WHERE workspace_id=?1 AND channel_id=?2
-        AND ((?3<>'' AND provider_message_id=?3) OR (?4<>'' AND message_id=?4))`)
-      .bind(workspaceId, channelId, providerMessageId, internalMessageId).all();
+    if (!deliveryUpdated && !payment) {
+      await env.DB.prepare('DELETE FROM webhook_events WHERE event_key=?1').bind(key).run();
+      return [];
+    }
     const results = [];
-    for (const row of changed.results || []) {
-      const statusHistory = await persistMessageStatusHistory(env, row, status, at);
+    for (const row of changed) {
+      const statusHistory = status && deliveryUpdated
+        ? await persistMessageStatusHistory(env, row, status, at)
+        : messageStatusHistoryView(safeJsonParse(row.payload_json, {}));
+      if (payment) {
+        await persistMessagePayment(env, row, payment, at);
+        // Meta: after payment success, send order_status with payment.captured
+        // so the WhatsApp order bubble shows the Paid tag.
+        await relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, row, at).catch(() => {});
+      }
       let attachmentView = null;
       if (event.attachment?.externalUrl) {
         const fresh = statusHistory
@@ -13777,16 +13823,21 @@ async function applyProviderWatermarkStatus(env, workspaceId, channelId, event, 
 }
 
 function realtimeMessageStatus(row) {
+  const payload = safeJsonParse(row.payload_json, {});
   const statusHistory = isPlainObject(row.statusHistory)
     ? messageStatusHistoryView({ statusHistory: row.statusHistory })
-    : messageStatusHistoryView(safeJsonParse(row.payload_json, {}));
+    : messageStatusHistoryView(payload);
+  const paymentRequest = String(row.message_type || '') === 'payment_request'
+    ? paymentRequestMessageView(payload)
+    : null;
   return {
     messageId: String(row.message_id || ''),
     conversationId: String(row.conversation_id || ''),
     status: String(row.status || ''),
     error: String(row.error || ''),
     channelMessageId: String(row.provider_message_id || row.channelMessageId || ''),
-    ...(statusHistory ? { statusHistory } : {})
+    ...(statusHistory ? { statusHistory } : {}),
+    ...(paymentRequest ? { paymentRequest } : {})
   };
 }
 
@@ -13824,15 +13875,109 @@ function mergeStatusHistoryPayload(payload, status, at) {
   return { payload: nextPayload, history: messageStatusHistoryView(nextPayload), changed };
 }
 
+async function persistMessagePayment(env, row, payment, at) {
+  if (payment?.status !== 'paid' || !row?.message_id) return null;
+  const existingPayload = safeJsonParse(row.payload_json, {});
+  const request = isPlainObject(existingPayload.paymentRequest) ? existingPayload.paymentRequest : null;
+  if (!request) return null;
+  if (String(request.paymentStatus || '').toLowerCase() === 'paid') {
+    return paymentRequestMessageView(existingPayload);
+  }
+  const nextPayload = {
+    ...existingPayload,
+    paymentRequest: {
+      ...request,
+      paymentStatus: 'paid',
+      paidAt: String(at || '').slice(0, 64)
+    }
+  };
+  const json = JSON.stringify(nextPayload);
+  await env.DB.prepare('UPDATE messages SET payload_json=?2 WHERE message_id=?1')
+    .bind(row.message_id, json).run();
+  row.payload_json = json;
+  row.message_type = row.message_type || 'payment_request';
+  return paymentRequestMessageView(nextPayload);
+}
+
+async function relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, row, at) {
+  const payload = safeJsonParse(row.payload_json, {});
+  const request = isPlainObject(payload.paymentRequest) ? payload.paymentRequest : null;
+  const referenceId = String(request?.referenceId || '').trim();
+  if (!referenceId || String(request?.orderStatusSentAt || '').trim()) return false;
+  const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel?.enabled) return false;
+  const route = await env.DB.prepare(`SELECT COALESCE(b.scoped_profile_id, '') AS channel_profile_id
+    FROM messages m
+    LEFT JOIN channel_identity_bindings b ON b.workspace_id=m.workspace_id
+      AND b.identity_id=COALESCE(NULLIF(m.identity_id,''),(
+        SELECT NULLIF(c.identity_id,'') FROM conversations c
+        WHERE c.workspace_id=m.workspace_id AND c.conversation_id=m.conversation_id
+      ))
+      AND b.channel_id=m.channel_id AND b.active=1
+    WHERE m.workspace_id=?1 AND m.message_id=?2`)
+    .bind(workspaceId, row.message_id).first();
+  const recipient = String(route?.channel_profile_id || '').trim();
+  if (!recipient) return false;
+  const credentials = await readChannelCredentials(env, channel);
+  const token = credentials.accessToken;
+  const phoneNumberId = channel.config?.phoneNumberId;
+  if (!token || !phoneNumberId) return false;
+  const interactive = buildWhatsAppOrderStatusInteractive({
+    referenceId,
+    bodyText: `Payment received for ${request.itemName || 'your order'}.`,
+    paidAt: at
+  });
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const body = buildWhatsAppPaymentMessagePayload(
+    normalizeWhatsAppRecipient(recipient),
+    interactive,
+    row.message_id
+  );
+  const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) return false;
+  const nextPayload = {
+    ...payload,
+    paymentRequest: {
+      ...request,
+      paymentStatus: 'paid',
+      paidAt: String(request.paidAt || at || '').slice(0, 64),
+      orderStatusSentAt: String(at || new Date().toISOString()).slice(0, 64)
+    }
+  };
+  const json = JSON.stringify(nextPayload);
+  await env.DB.prepare('UPDATE messages SET payload_json=?2 WHERE message_id=?1')
+    .bind(row.message_id, json).run();
+  row.payload_json = json;
+  return true;
+}
+
 async function persistMessageStatusHistory(env, row, status, at) {
   if (!row?.message_id) return null;
   const existingPayload = safeJsonParse(row.payload_json, {});
   const { payload, history, changed } = mergeStatusHistoryPayload(existingPayload, status, at);
   if (!changed || !history) return messageStatusHistoryView(existingPayload);
   // Merge only statusHistory keys; never replace the full presentation payload.
+  const json = JSON.stringify(payload);
   await env.DB.prepare('UPDATE messages SET payload_json=?2 WHERE message_id=?1')
-    .bind(row.message_id, JSON.stringify(payload)).run();
+    .bind(row.message_id, json).run();
+  row.payload_json = json;
   return history;
+}
+
+function whatsappPaymentCapture(status) {
+  // Meta Payments docs: statuses[].type = "payment", statuses[].status =
+  // pending | failed | success | canceled, with payment.reference_id.
+  const type = String(status?.type || '').toLowerCase();
+  const payment = isPlainObject(status?.payment) ? status.payment : null;
+  if (type !== 'payment' || !payment) return null;
+  const raw = String(status?.status || '').trim().toLowerCase();
+  if (raw !== 'success') return null;
+  const referenceId = String(payment.reference_id || '').trim().slice(0, 35);
+  return { status: 'paid', ...(referenceId ? { referenceId } : {}) };
 }
 
 /** Normalize Interakt/live statusHistory timestamps into the shared payload shape. */
@@ -15105,11 +15250,13 @@ export function normalizeWhatsApp(payload) {
         });
       }
       for (const status of value.statuses || []) {
+        const payment = whatsappPaymentCapture(status);
         statuses.push({
           providerMessageId: String(status.id || ''), status: String(status.status || ''),
           timestamp: status.timestamp ? new Date(Number(status.timestamp) * 1000).toISOString() : '',
           error: status.errors?.[0]?.title || status.errors?.[0]?.message || '',
-          internalMessageId: String(status.biz_opaque_callback_data || '')
+          internalMessageId: String(status.biz_opaque_callback_data || ''),
+          ...(payment ? { payment } : {})
         });
       }
     }

@@ -4360,6 +4360,7 @@
       || formatPaymentCurrency(totalValue / 100, currency);
     const bodyText = String(raw.bodyText || "").trim().slice(0, 1024)
       || `Please pay ${amountLabel} for ${itemName}.`;
+    const status = String(raw.status || raw.paymentStatus || "").trim().toLocaleLowerCase() === "paid" ? "paid" : "";
     return {
       configurationName: String(raw.configurationName || "").trim().slice(0, 60),
       referenceId,
@@ -4372,6 +4373,7 @@
       bodyText,
       providerType: String(raw.providerType || "").trim().slice(0, 40),
       currency,
+      ...(status ? { status } : {}),
     };
   }
 
@@ -4577,6 +4579,7 @@
       }
       combined.channelMessageId = fetched.channelMessageId || cached.channelMessageId || "";
       combined.reply = fetched.reply || cached.reply || null;
+      combined.paymentRequest = mergePaymentRequestStatus(cached.paymentRequest, fetched.paymentRequest);
       combined.attachment = fetched.attachment || cached.attachment;
       // Keep live outbound attribution if a refresh omits or blanks senderName.
       combined.senderName = fetched.senderName || cached.senderName || "";
@@ -4594,6 +4597,17 @@
       if (right[key]) next[key] = right[key];
     }
     return Object.keys(next).length ? next : null;
+  }
+
+  function mergePaymentRequestStatus(cached, fetched) {
+    const left = normalizePaymentRequest(cached);
+    const right = normalizePaymentRequest(fetched);
+    if (!left && !right) return null;
+    const paid = left?.status === "paid" || right?.status === "paid";
+    const next = { ...(left || {}), ...(right || {}) };
+    if (paid) next.status = "paid";
+    else delete next.status;
+    return next;
   }
 
   function updateRenderedMessageStatus(message) {
@@ -6162,9 +6176,22 @@
     if (!payment) return null;
     const card = element("div", "message-payment-card");
     card.setAttribute("role", "group");
-    card.setAttribute("aria-label", `Payment request ${payment.amountLabel}`);
+    card.setAttribute("aria-label", payment.status === "paid"
+      ? `Payment request ${payment.amountLabel}, paid`
+      : `Payment request ${payment.amountLabel}`);
 
-    card.append(element("div", "message-payment-order", `ORDER #${payment.referenceId}`));
+    const order = element("div", "message-payment-order");
+    order.append(element("span", "message-payment-order-id", `ORDER #${payment.referenceId}`));
+    if (payment.status === "paid") {
+      order.classList.add("is-paid");
+      const tag = element("span", "message-paid-tag");
+      const mark = element("span", "message-paid-check", "✓");
+      mark.setAttribute("aria-hidden", "true");
+      tag.append(mark, document.createTextNode("Paid"));
+      tag.setAttribute("aria-label", "Paid");
+      order.append(tag);
+    }
+    card.append(order);
 
     const summary = element("div", "message-payment-summary");
     const item = element("div", "message-payment-item");
@@ -6290,6 +6317,7 @@
       details.replaceChildren();
       [
         ["Order ID", payment.referenceId],
+        ...(payment.status === "paid" ? [["Payment", "Paid"]] : []),
         ["Item", payment.itemName],
         ["Quantity", String(payment.quantity)],
         ["Total", payment.amountLabel],
@@ -14369,6 +14397,7 @@
         merged.status = mergeOutboundMessageStatus(existing.status, message.status);
       }
       merged.statusHistory = mergeMessageStatusHistory(existing.statusHistory, message.statusHistory);
+      merged.paymentRequest = mergePaymentRequestStatus(existing.paymentRequest, message.paymentRequest);
       const existingLocal = existing.attachment?.localPreview === true ? existing.attachment : null;
       const incomingAttachment = message.attachment && typeof message.attachment === "object" ? message.attachment : null;
       if (incomingAttachment?.available === true && incomingAttachment.localPreview !== true && existingLocal?.url) {
@@ -14428,10 +14457,12 @@
         statusHistory: mergeMessageStatusHistory(existingMessage?.statusHistory, rawMessage.statusHistory),
       });
       const replyBecameAvailable = Boolean(existingMessage && !existingMessage.channelMessageId && message.channelMessageId);
+      const paymentBecamePaid = message.paymentRequest?.status === "paid"
+        && existingMessage?.paymentRequest?.status !== "paid";
       if (cachedMessages || conversationId === state.selectedConversationId) upsertMessage(conversationId, message);
       if (statusOnly) {
         if (conversationId === state.selectedConversationId) {
-          if (replyBecameAvailable) upsertRenderedMessage(message, conversationId);
+          if (replyBecameAvailable || paymentBecamePaid) upsertRenderedMessage(message, conversationId);
           else updateRenderedMessageStatus(message);
         }
         return;

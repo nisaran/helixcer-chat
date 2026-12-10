@@ -141,6 +141,10 @@ test('send and delivery status updates never replace message payload_json', asyn
   assert.match(applyProviderStatus, /must not replace payload_json/);
   assert.doesNotMatch(applyProviderStatus, /payload_json\s*=/);
   assert.match(applyProviderStatus, /persistMessageStatusHistory/);
+  assert.match(applyProviderStatus, /persistMessagePayment/);
+  assert.match(applyProviderStatus, /must not replace sent\/delivered\/read/);
+  assert.match(applyProviderStatus, /relayWhatsAppOrderStatusPaid/);
+  assert.match(applyProviderStatus, /findMessagesForProviderStatus|payment\.reference_id|paymentRequest\.referenceId/);
   const watermark = index.slice(index.indexOf('async function applyProviderWatermarkStatus'),
     index.indexOf('function realtimeMessageStatus'));
   assert.doesNotMatch(watermark, /payload_json\s*=/);
@@ -291,9 +295,39 @@ test('normalizes inbound WhatsApp messages and statuses', () => {
   assert.equal(result.messages[2].attachment.filename, 'invoice.pdf');
   assert.equal(result.statuses[0].status, 'delivered');
   assert.equal(result.statuses[0].internalMessageId, 'internal-message-1');
+  assert.equal(result.statuses[0].payment, undefined);
   assert.deepEqual(result.echoes, []);
   assert.deepEqual(result.historyChunks, []);
   assert.deepEqual(result.phoneNumberIds, ['123456789']);
+});
+
+test('WhatsApp payment success becomes a paid tag without changing delivery status', () => {
+  const paid = normalizeWhatsApp({ entry: [{ changes: [{ value: {
+    metadata: { phone_number_id: '123456789' },
+    statuses: [{
+      id: 'wamid.pay', status: 'success', timestamp: '1761360001', type: 'payment',
+      payment: { reference_id: 'PAY-MXGCOH2L453511A3' },
+      biz_opaque_callback_data: 'message-1'
+    }]
+  } }] }] });
+  assert.equal(paid.statuses[0].status, 'success');
+  assert.equal(paid.statuses[0].internalMessageId, 'message-1');
+  assert.deepEqual(paid.statuses[0].payment, { status: 'paid', referenceId: 'PAY-MXGCOH2L453511A3' });
+  const pending = normalizeWhatsApp({ entry: [{ changes: [{ value: {
+    statuses: [{
+      id: 'wamid.pay', status: 'pending', type: 'payment',
+      payment: { reference_id: 'PAY-1' }
+    }]
+  } }] }] });
+  assert.equal(pending.statuses[0].payment, undefined);
+  const capturedWebhook = normalizeWhatsApp({ entry: [{ changes: [{ value: {
+    statuses: [{
+      id: 'wamid.pay', status: 'captured', type: 'payment',
+      payment: { reference_id: 'PAY-2' }
+    }]
+  } }] }] });
+  // Meta payment webhooks use status "success", not "captured".
+  assert.equal(capturedWebhook.statuses[0].payment, undefined);
 });
 
 test('normalizes Click to WhatsApp ad referrals onto inbound messages', () => {
