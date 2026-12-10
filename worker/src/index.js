@@ -128,6 +128,8 @@ import {
   findActivePaymentConfiguration,
   formatCurrencyPreview,
   formatInrPreview,
+  isGatewayPaymentProvider,
+  lookupWhatsAppPaymentStatus,
   parsePaymentAmountRupees,
   validatePaymentRequestInput
 } from './whatsapp-payments.js';
@@ -8639,7 +8641,10 @@ async function listMessages(env, workspaceId, conversationId, url) {
     WHERE m.workspace_id=?1 AND m.conversation_id=?2 AND (?3='' OR m.timestamp<?3)
     ORDER BY m.timestamp DESC,m.message_id DESC LIMIT ?4`)
     .bind(workspaceId, conversationId, before, limit).all();
-  return result.results.reverse().map(row => {
+  const rows = result.results.reverse();
+  // Meta: do not rely only on payment webhooks — confirm via payment lookup API.
+  await reconcileWhatsAppPaymentLookups(env, workspaceId, rows).catch(() => {});
+  return rows.map(row => {
     const payload = safeJsonParse(row.payload_json, {});
     const template = row.message_type === 'template' ? templateMessageView(payload) : null;
     const paymentRequest = row.message_type === 'payment_request' ? paymentRequestMessageView(payload) : null;
@@ -13694,8 +13699,9 @@ async function applyProviderStatus(env, workspaceId, channelId, event, rawPayloa
   const internalMessageId = /^[A-Za-z0-9_-]{1,100}$/.test(String(event.internalMessageId || ''))
     ? String(event.internalMessageId) : '';
   const status = normalizeDeliveryStatus(event.status);
-  // Meta payment webhooks use statuses[].type="payment" and status="success".
-  // That is not a delivery state and must not replace sent/delivered/read.
+  // Meta PG payment webhooks use statuses[].type="payment" and status="captured"
+  // (also documented as "success" in some examples). That is not a delivery state
+  // and must not replace sent/delivered/read.
   const payment = event.payment?.status === 'paid' ? event.payment : null;
   const paymentReferenceId = String(payment?.referenceId || '').trim();
   if ((!providerMessageId && !internalMessageId && !paymentReferenceId) || (!status && !payment)) return [];
@@ -13904,8 +13910,9 @@ async function relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, row, at
   const request = isPlainObject(payload.paymentRequest) ? payload.paymentRequest : null;
   const referenceId = String(request?.referenceId || '').trim();
   if (!referenceId || String(request?.orderStatusSentAt || '').trim()) return false;
+  // getChannel already filters enabled=1; it does not expose an enabled flag.
   const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId);
-  if (!channel?.enabled) return false;
+  if (!channel) return false;
   const route = await env.DB.prepare(`SELECT COALESCE(b.scoped_profile_id, '') AS channel_profile_id
     FROM messages m
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=m.workspace_id
@@ -13969,15 +13976,93 @@ async function persistMessageStatusHistory(env, row, status, at) {
 }
 
 function whatsappPaymentCapture(status) {
-  // Meta Payments docs: statuses[].type = "payment", statuses[].status =
-  // pending | failed | success | canceled, with payment.reference_id.
+  // Meta PG deep-integration docs: statuses[].type = "payment",
+  // statuses[].status = captured | pending, with payment.reference_id.
+  // Nested payment.transaction.status uses pending | success | failed.
+  // Some examples also use outer status "success"; accept both paid signals.
   const type = String(status?.type || '').toLowerCase();
   const payment = isPlainObject(status?.payment) ? status.payment : null;
   if (type !== 'payment' || !payment) return null;
   const raw = String(status?.status || '').trim().toLowerCase();
-  if (raw !== 'success') return null;
+  if (raw !== 'captured' && raw !== 'success') return null;
   const referenceId = String(payment.reference_id || '').trim().slice(0, 35);
   return { status: 'paid', ...(referenceId ? { referenceId } : {}) };
+}
+
+const PAYMENT_LOOKUP_MIN_INTERVAL_MS = 60_000;
+const PAYMENT_LOOKUP_MAX_PER_LIST = 3;
+
+async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
+  const candidates = [];
+  for (const row of rows || []) {
+    if (String(row?.message_type || '') !== 'payment_request') continue;
+    const payload = safeJsonParse(row.payload_json, {});
+    const request = isPlainObject(payload.paymentRequest) ? payload.paymentRequest : null;
+    if (!request) continue;
+    if (String(request.paymentStatus || '').toLowerCase() === 'paid') continue;
+    if (!isGatewayPaymentProvider(request.providerType)) continue;
+    const configurationName = String(request.configurationName || '').trim();
+    const referenceId = String(request.referenceId || '').trim();
+    if (!configurationName || !referenceId) continue;
+    const lastLookup = Date.parse(String(request.paymentLookupAt || ''));
+    if (Number.isFinite(lastLookup) && (Date.now() - lastLookup) < PAYMENT_LOOKUP_MIN_INTERVAL_MS) continue;
+    candidates.push({ row, payload, request, configurationName, referenceId });
+    if (candidates.length >= PAYMENT_LOOKUP_MAX_PER_LIST) break;
+  }
+  if (!candidates.length) return;
+
+  const channelCache = new Map();
+  for (const candidate of candidates) {
+    const channelId = String(candidate.row.channel_id || '');
+    if (!channelId) continue;
+    let channelCtx = channelCache.get(channelId);
+    if (!channelCtx) {
+      // getChannel already filters enabled=1; it does not expose an enabled flag.
+      const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId).catch(() => null);
+      if (!channel) {
+        channelCache.set(channelId, null);
+        continue;
+      }
+      const credentials = await readChannelCredentials(env, channel).catch(() => null);
+      channelCtx = credentials?.accessToken && channel.config?.phoneNumberId
+        ? { channel, credentials }
+        : null;
+      channelCache.set(channelId, channelCtx);
+    }
+    if (!channelCtx) continue;
+
+    const lookedUpAt = new Date().toISOString();
+    const lookup = await lookupWhatsAppPaymentStatus(
+      env,
+      channelCtx.channel,
+      channelCtx.credentials,
+      {
+        configurationName: candidate.configurationName,
+        referenceId: candidate.referenceId
+      }
+    ).catch(() => null);
+
+    if (lookup?.status === 'captured') {
+      await persistMessagePayment(env, candidate.row, {
+        status: 'paid',
+        referenceId: lookup.referenceId || candidate.referenceId
+      }, lookedUpAt);
+      await relayWhatsAppOrderStatusPaid(env, workspaceId, channelId, candidate.row, lookedUpAt).catch(() => {});
+      continue;
+    }
+
+    const nextPayload = {
+      ...candidate.payload,
+      paymentRequest: {
+        ...candidate.request,
+        paymentLookupAt: lookedUpAt
+      }
+    };
+    const json = JSON.stringify(nextPayload);
+    await env.DB.prepare('UPDATE messages SET payload_json=?2 WHERE message_id=?1')
+      .bind(candidate.row.message_id, json).run();
+    candidate.row.payload_json = json;
+  }
 }
 
 /** Normalize Interakt/live statusHistory timestamps into the shared payload shape. */

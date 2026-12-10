@@ -320,14 +320,17 @@ test('WhatsApp payment success becomes a paid tag without changing delivery stat
     }]
   } }] }] });
   assert.equal(pending.statuses[0].payment, undefined);
+  // Meta PG deep-integration docs: outer payment webhook status is captured|pending.
   const capturedWebhook = normalizeWhatsApp({ entry: [{ changes: [{ value: {
     statuses: [{
-      id: 'wamid.pay', status: 'captured', type: 'payment',
-      payment: { reference_id: 'PAY-2' }
+      id: 'gBGGFlB5YjhvAgnhuF1qIUvCo7A', status: 'captured', type: 'payment',
+      payment: { reference_id: 'pay-mxhpw4hq1fd76432' }
     }]
   } }] }] });
-  // Meta payment webhooks use status "success", not "captured".
-  assert.equal(capturedWebhook.statuses[0].payment, undefined);
+  assert.deepEqual(capturedWebhook.statuses[0].payment, {
+    status: 'paid',
+    referenceId: 'pay-mxhpw4hq1fd76432'
+  });
 });
 
 test('normalizes Click to WhatsApp ad referrals onto inbound messages', () => {

@@ -13,6 +13,11 @@ const UPI_VPA_TYPE = 'upi_vpa';
 const SUPPORTED_TYPES = new Set([...GATEWAY_TYPES, UPI_VPA_TYPE]);
 export const META_PAYMENT_CURRENCIES = ['INR', 'BRL'];
 
+/** Razorpay/PayU/BillDesk/Zaakpay deep integration — WhatsApp payment webhooks + lookup API. */
+export function isGatewayPaymentProvider(providerType) {
+  return GATEWAY_TYPES.has(String(providerType || '').trim().toLowerCase());
+}
+
 function resolveProviderType(row = {}) {
   const merchantVpa = String(row?.merchant_vpa || row?.merchantVpa || row?.upi_vpa || row?.upiVpa || '').trim();
   const candidates = [
@@ -394,4 +399,36 @@ export async function fetchWhatsAppPaymentConfigurations(env, channel, credentia
     throw error;
   }
   return normalizePaymentConfigurations(payload);
+}
+
+/**
+ * Meta Payments (PG deep integration) lookup:
+ * GET /{PHONE_NUMBER_ID}/payments/{PAYMENT_CONFIGURATION}/{REFERENCE_ID}
+ * status is pending | captured.
+ */
+export async function lookupWhatsAppPaymentStatus(
+  env,
+  channel,
+  credentials,
+  { configurationName, referenceId } = {},
+  fetchImpl = fetch
+) {
+  const token = String(credentials?.accessToken || '').trim();
+  const phoneNumberId = String(channel?.config?.phoneNumberId || '').trim();
+  const configuration = String(configurationName || '').trim().slice(0, MAX_CONFIG_NAME);
+  const reference = String(referenceId || '').trim().slice(0, MAX_REFERENCE_ID);
+  if (!token || !phoneNumberId || !configuration || !reference) return null;
+  const version = String(channel?.config?.apiVersion || env?.META_GRAPH_API_VERSION || 'v26.0').trim() || 'v26.0';
+  const endpoint = `https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/payments/${encodeURIComponent(configuration)}/${encodeURIComponent(reference)}`;
+  const response = await fetchImpl(endpoint, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) return null;
+  const status = String(payload?.status || '').trim().toLowerCase();
+  if (status !== 'pending' && status !== 'captured') return null;
+  return {
+    referenceId: String(payload?.reference_id || reference).trim().slice(0, MAX_REFERENCE_ID) || reference,
+    status
+  };
 }
