@@ -1168,12 +1168,12 @@ function financialYearStartYearClient(config, date) {
 
 function financialYearLabelClient(config, date) {
   const startYear = financialYearStartYearClient(config, date);
-  return `${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
+  return `${String(startYear).slice(-2)}${String(startYear + 1).slice(-2)}`;
 }
 
 function financialYearLabelLongClient(config, date) {
   const startYear = financialYearStartYearClient(config, date);
-  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+  return `${startYear}${String(startYear + 1).slice(-2)}`;
 }
 
 function invoiceNumberVariablesClient(config, date = new Date()) {
