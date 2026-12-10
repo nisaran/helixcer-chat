@@ -50,6 +50,7 @@ test('billing config saves seller and invoice display settings', async () => {
 
   const saved = await updateBillingConfig(env, {
     companyName: 'Helixcer Technologies',
+    state: 'Kerala',
     gstin: '32AAAAA0000A1Z5',
     invoicePrefix: 'HXC{{NO}}',
     invoiceNextNumber: 12,

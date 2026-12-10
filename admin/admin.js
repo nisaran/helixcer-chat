@@ -1150,6 +1150,186 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+const INDIAN_GST_STATES = [
+  ['Jammu and Kashmir', '01'], ['Himachal Pradesh', '02'], ['Punjab', '03'], ['Chandigarh', '04'],
+  ['Uttarakhand', '05'], ['Haryana', '06'], ['Delhi', '07'], ['Rajasthan', '08'], ['Uttar Pradesh', '09'],
+  ['Bihar', '10'], ['Sikkim', '11'], ['Arunachal Pradesh', '12'], ['Nagaland', '13'], ['Manipur', '14'],
+  ['Mizoram', '15'], ['Tripura', '16'], ['Meghalaya', '17'], ['Assam', '18'], ['West Bengal', '19'],
+  ['Jharkhand', '20'], ['Odisha', '21'], ['Chhattisgarh', '22'], ['Madhya Pradesh', '23'], ['Gujarat', '24'],
+  ['Dadra and Nagar Haveli and Daman and Diu', '26'], ['Maharashtra', '27'], ['Andhra Pradesh', '37'],
+  ['Karnataka', '29'], ['Goa', '30'], ['Lakshadweep', '31'], ['Kerala', '32'], ['Tamil Nadu', '33'],
+  ['Puducherry', '34'], ['Andaman and Nicobar Islands', '35'], ['Telangana', '36'], ['Ladakh', '38']
+].map(([name, code]) => ({ name, code }));
+
+const BILLING_COUNTRIES = [
+  'India', 'Afghanistan', 'Australia', 'Bahrain', 'Bangladesh', 'Bhutan', 'Canada', 'China', 'France', 'Germany',
+  'Hong Kong', 'Indonesia', 'Ireland', 'Israel', 'Italy', 'Japan', 'Kenya', 'Kuwait', 'Malaysia', 'Maldives',
+  'Nepal', 'Netherlands', 'New Zealand', 'Oman', 'Philippines', 'Qatar', 'Saudi Arabia', 'Singapore', 'South Africa',
+  'South Korea', 'Spain', 'Sri Lanka', 'Switzerland', 'Thailand', 'United Arab Emirates', 'United Kingdom',
+  'United States', 'Vietnam'
+];
+
+function isIndiaCountryClient(country) {
+  const text = String(country || '').trim().toLowerCase();
+  return text === 'india' || text === 'in';
+}
+
+function normalizeIndianStateNameClient(value) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function findIndianStateClient(stateName) {
+  const key = normalizeIndianStateNameClient(stateName);
+  if (!key) return null;
+  return INDIAN_GST_STATES.find((row) => normalizeIndianStateNameClient(row.name) === key)
+    || INDIAN_GST_STATES.find((row) => {
+      const name = normalizeIndianStateNameClient(row.name);
+      return name.startsWith(key) || key.startsWith(name);
+    })
+    || null;
+}
+
+function filterComboboxOptions(options, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return options;
+  return options.filter((label) => String(label).toLowerCase().includes(q));
+}
+
+function renderSearchableComboboxMenu(menu, options, { activeIndex = 0, onPick } = {}) {
+  if (!menu) return;
+  menu.replaceChildren();
+  if (!options.length) {
+    const empty = document.createElement('span');
+    empty.className = 'searchable-combobox-empty';
+    empty.textContent = 'No matches';
+    menu.append(empty);
+    return;
+  }
+  options.forEach((label, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'searchable-combobox-option';
+    button.textContent = label;
+    if (index === activeIndex) button.classList.add('is-active');
+    button.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      onPick?.(label);
+    });
+    menu.append(button);
+  });
+}
+
+function mountSearchableCombobox(input, menu, options, { onChange } = {}) {
+  if (!input || !menu) return;
+  let open = false;
+  const show = () => {
+    open = true;
+    menu.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    renderSearchableComboboxMenu(menu, filterComboboxOptions(options, input.value), {
+      onPick: (label) => {
+        input.value = label;
+        close();
+        onChange?.(label);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  };
+  const close = () => {
+    open = false;
+    menu.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  };
+  input.addEventListener('focus', show);
+  input.addEventListener('input', () => {
+    if (!open) show();
+    else renderSearchableComboboxMenu(menu, filterComboboxOptions(options, input.value), {
+      onPick: (label) => {
+        input.value = label;
+        close();
+        onChange?.(label);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  });
+  input.addEventListener('blur', () => { window.setTimeout(close, 120); });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
+  });
+}
+
+function syncBillingIndianStateCode() {
+  const stateCode = $('billingStateCodeInput');
+  const country = $('billingCountryInput')?.value || '';
+  if (!isIndiaCountryClient(country) || !stateCode) return;
+  const row = findIndianStateClient($('billingStateInput')?.value || '');
+  stateCode.value = row?.code || '';
+}
+
+function syncBillingLocaleFields() {
+  const india = isIndiaCountryClient($('billingCountryInput')?.value || '');
+  const comboWrap = $('billingStateCombobox');
+  const manual = $('billingStateManualInput');
+  const comboInput = $('billingStateInput');
+  const stateCode = $('billingStateCodeInput');
+  const hint = $('billingStateHint');
+  if (comboWrap) comboWrap.hidden = !india;
+  if (manual) manual.hidden = india;
+  if (hint) {
+    hint.textContent = india
+      ? 'Choose an Indian state. GST state code fills automatically. Place of supply on invoices uses the customer billing state.'
+      : 'Enter the state or region. Place of supply on invoices uses the customer billing state.';
+  }
+  if (stateCode) {
+    stateCode.readOnly = india;
+    stateCode.classList.toggle('readonly-preview', india);
+    $('billingStateCodeHint').textContent = india
+      ? 'Filled automatically for Indian states.'
+      : 'Optional tax jurisdiction code for non-India addresses.';
+  }
+  if (!india && comboInput && manual) {
+    manual.value = manual.value || comboInput.value;
+  }
+  if (india && comboInput && manual) {
+    comboInput.value = comboInput.value || manual.value;
+    syncBillingIndianStateCode();
+  }
+}
+
+function initBillingLocaleComboboxes() {
+  const countryInput = $('billingCountryInput');
+  const countryMenu = $('billingCountryMenu');
+  const stateInput = $('billingStateInput');
+  const stateMenu = $('billingStateMenu');
+  mountSearchableCombobox(countryInput, countryMenu, BILLING_COUNTRIES, {
+    onChange: () => syncBillingLocaleFields()
+  });
+  mountSearchableCombobox(stateInput, stateMenu, INDIAN_GST_STATES.map((row) => row.name), {
+    onChange: () => syncBillingIndianStateCode()
+  });
+  countryInput?.addEventListener('change', syncBillingLocaleFields);
+  stateInput?.addEventListener('change', syncBillingIndianStateCode);
+  stateInput?.addEventListener('input', syncBillingIndianStateCode);
+  $('billingStateManualInput')?.addEventListener('input', () => {
+    if (!isIndiaCountryClient(countryInput?.value || '')) $('billingStateCodeInput').value = '';
+  });
+  syncBillingLocaleFields();
+}
+
+function readBillingStateValue() {
+  if (isIndiaCountryClient($('billingCountryInput')?.value || '')) {
+    return $('billingStateInput')?.value.trim() || '';
+  }
+  return $('billingStateManualInput')?.value.trim() || '';
+}
+
+function fillBillingStateValue(value) {
+  const text = String(value || '');
+  $('billingStateInput').value = text;
+  $('billingStateManualInput').value = text;
+  syncBillingIndianStateCode();
+}
+
 const INVOICE_TEMPLATE_VAR = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
 
 function pad2Invoice(value) {
@@ -1291,7 +1471,7 @@ function renderBillingInvoicePreview() {
       <div class="invoice-doc-block">
         <h4>Bill To</h4>
         <p>${escapeHtml('Sample Customer Pvt Ltd\n12 MG Road\nBengaluru, Karnataka 560001\nIndia')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
-        ${config.placeOfSupplyState ? `<p style="margin-top:8px"><strong>Place Of Supply:</strong> ${escapeHtml(config.placeOfSupplyState)}</p>` : ''}
+        <p style="margin-top:8px"><strong>Place Of Supply:</strong> Karnataka</p>
       </div>
       <div class="invoice-doc-dates">
         <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
@@ -1367,7 +1547,6 @@ function fillBillingConfigForm(item = {}) {
     state: item.state || '',
     postalCode: item.postalCode || '',
     country: item.country || 'India',
-    placeOfSupplyState: item.placeOfSupplyState || '',
     stateCode: item.stateCode || '',
     invoiceTitle: item.invoiceTitle || 'Tax Invoice',
     currency: item.currency || 'INR',
@@ -1389,8 +1568,11 @@ function fillBillingConfigForm(item = {}) {
     terms: item.terms || ''
   };
   Object.entries(values).forEach(([name, value]) => {
-    if (form[name] !== undefined) form[name].value = value;
+    if (name === 'state') fillBillingStateValue(value);
+    else if (name === 'country' && form.country) form.country.value = value;
+    else if (form[name] !== undefined) form[name].value = value;
   });
+  syncBillingLocaleFields();
   form.showGstin.checked = item.showGstin !== false;
   form.showHsn.checked = item.showHsn !== false;
   form.showAddress.checked = item.showAddress !== false;
@@ -1424,10 +1606,9 @@ function readBillingConfigForm() {
     addressLine1: form.addressLine1.value.trim(),
     addressLine2: form.addressLine2.value.trim(),
     city: form.city.value.trim(),
-    state: form.state.value.trim(),
+    state: readBillingStateValue(),
     postalCode: form.postalCode.value.trim(),
     country: form.country.value.trim() || 'India',
-    placeOfSupplyState: form.placeOfSupplyState.value.trim(),
     stateCode: form.stateCode.value.trim(),
     invoiceTitle: form.invoiceTitle.value.trim() || 'Tax Invoice',
     currency: form.currency.value.trim() || 'INR',
@@ -1453,6 +1634,8 @@ function readBillingConfigForm() {
     showBuyerGstin: form.showBuyerGstin.checked
   };
 }
+
+initBillingLocaleComboboxes();
 
 const billingConfigForm = $('billingConfigForm');
 ['invoicePrefix', 'invoiceSuffix', 'invoiceNextNumber', 'invoiceNumberPadding',
