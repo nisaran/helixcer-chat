@@ -324,12 +324,25 @@ test('WhatsApp payment success becomes a paid tag without changing delivery stat
   const capturedWebhook = normalizeWhatsApp({ entry: [{ changes: [{ value: {
     statuses: [{
       id: 'gBGGFlB5YjhvAgnhuF1qIUvCo7A', status: 'captured', type: 'payment',
-      payment: { reference_id: 'pay-mxhpw4hq1fd76432' }
+      payment: {
+        reference_id: 'pay-mxhpw4hq1fd76432',
+        transaction: {
+          id: 'order_ABC',
+          pg_transaction_id: 'pay_XYZ123',
+          type: 'razorpay',
+          status: 'success',
+          method: { type: 'upi' }
+        }
+      }
     }]
   } }] }] });
   assert.deepEqual(capturedWebhook.statuses[0].payment, {
     status: 'paid',
-    referenceId: 'pay-mxhpw4hq1fd76432'
+    referenceId: 'pay-mxhpw4hq1fd76432',
+    paymentId: 'pay_XYZ123',
+    gatewayOrderId: 'order_ABC',
+    paymentMethod: 'upi',
+    gatewayType: 'razorpay'
   });
 });
 

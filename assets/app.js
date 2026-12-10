@@ -4361,6 +4361,11 @@
     const bodyText = String(raw.bodyText || "").trim().slice(0, 1024)
       || `Please pay ${amountLabel} for ${itemName}.`;
     const status = String(raw.status || raw.paymentStatus || "").trim().toLocaleLowerCase() === "paid" ? "paid" : "";
+    const paymentId = String(raw.paymentId || "").trim().slice(0, 120);
+    const paymentMethod = String(raw.paymentMethod || "").trim().toLocaleLowerCase().slice(0, 40);
+    const gatewayOrderId = String(raw.gatewayOrderId || "").trim().slice(0, 120);
+    const gatewayType = String(raw.gatewayType || "").trim().toLocaleLowerCase().slice(0, 40);
+    const paidAt = String(raw.paidAt || "").trim().slice(0, 64);
     return {
       configurationName: String(raw.configurationName || "").trim().slice(0, 60),
       referenceId,
@@ -4374,7 +4379,34 @@
       providerType: String(raw.providerType || "").trim().slice(0, 40),
       currency,
       ...(status ? { status } : {}),
+      ...(paymentId ? { paymentId } : {}),
+      ...(paymentMethod ? { paymentMethod } : {}),
+      ...(gatewayOrderId ? { gatewayOrderId } : {}),
+      ...(gatewayType ? { gatewayType } : {}),
+      ...(paidAt ? { paidAt } : {}),
     };
+  }
+
+  function paymentMethodLabel(value) {
+    const method = String(value || "").trim().toLocaleLowerCase();
+    if (method === "upi") return "UPI";
+    if (method === "card") return "Card";
+    if (method === "wallet") return "Wallet";
+    if (method === "netbanking") return "Net banking";
+    return method ? method.replace(/_/g, " ") : "";
+  }
+
+  function paymentDetailsEntries(message) {
+    const payment = normalizePaymentRequest(message?.paymentRequest);
+    if (!payment || payment.status !== "paid") return [];
+    return [
+      ["Payment ID", payment.paymentId],
+      ["Payment method", paymentMethodLabel(payment.paymentMethod)],
+      ["Paid", formatStatusHistoryTime(payment.paidAt)],
+    ].flatMap(([label, value]) => {
+      const text = String(value || "").trim();
+      return text ? [{ label, value: text }] : [];
+    });
   }
 
   function normalizeReferral(raw) {
@@ -4651,8 +4683,8 @@
     info.dataset.messageId = message.messageId;
     info.setAttribute("aria-label", "Message status history");
     info.title = "Status history";
-    if (state.messageStatusMenu?.messageId === message.messageId) {
-      renderMessageStatusMenuContent(state.messageStatusMenu.menu, entries);
+    if (state.messageStatusMenu?.kind === "status" && state.messageStatusMenu?.messageId === message.messageId) {
+      renderMessageStatusMenuContent(state.messageStatusMenu.menu, entries, "Status history");
       positionMessageStatusMenu();
     }
   }
@@ -6184,12 +6216,26 @@
     order.append(element("span", "message-payment-order-id", `ORDER #${payment.referenceId}`));
     if (payment.status === "paid") {
       order.classList.add("is-paid");
+      const paidRow = element("span", "message-paid-row");
       const tag = element("span", "message-paid-tag");
       const mark = element("span", "message-paid-check", "✓");
       mark.setAttribute("aria-hidden", "true");
       tag.append(mark, document.createTextNode("Paid"));
       tag.setAttribute("aria-label", "Paid");
-      order.append(tag);
+      paidRow.append(tag);
+      const details = paymentDetailsEntries(message);
+      if (details.length) {
+        const info = element("button", "message-payment-info", "ⓘ");
+        info.type = "button";
+        info.title = details.map((entry) => `${entry.label}: ${entry.value}`).join("\n");
+        info.setAttribute("aria-label", "Payment details");
+        info.setAttribute("aria-haspopup", "dialog");
+        info.setAttribute("aria-expanded", "false");
+        info.dataset.action = "toggle-payment-details";
+        info.dataset.messageId = String(message.messageId || "");
+        paidRow.append(info);
+      }
+      order.append(paidRow);
     }
     card.append(order);
 
@@ -14459,11 +14505,18 @@
       const replyBecameAvailable = Boolean(existingMessage && !existingMessage.channelMessageId && message.channelMessageId);
       const paymentBecamePaid = message.paymentRequest?.status === "paid"
         && existingMessage?.paymentRequest?.status !== "paid";
+      const paymentDetailsChanged = Boolean(message.paymentRequest)
+        && (
+          message.paymentRequest?.paymentId !== existingMessage?.paymentRequest?.paymentId
+          || message.paymentRequest?.paymentMethod !== existingMessage?.paymentRequest?.paymentMethod
+          || message.paymentRequest?.paidAt !== existingMessage?.paymentRequest?.paidAt
+        );
       if (cachedMessages || conversationId === state.selectedConversationId) upsertMessage(conversationId, message);
       if (statusOnly) {
         if (conversationId === state.selectedConversationId) {
-          if (replyBecameAvailable || paymentBecamePaid) upsertRenderedMessage(message, conversationId);
-          else updateRenderedMessageStatus(message);
+          if (replyBecameAvailable || paymentBecamePaid || paymentDetailsChanged) {
+            upsertRenderedMessage(message, conversationId);
+          } else updateRenderedMessageStatus(message);
         }
         return;
       }
@@ -21847,15 +21900,15 @@
     if (restoreFocus && current.trigger?.isConnected) current.trigger.focus();
   }
 
-  function renderMessageStatusMenuContent(menu, entries) {
+  function renderMessageStatusMenuContent(menu, entries, title = "Status history") {
     if (!menu) return;
     menu.replaceChildren();
-    menu.append(element("div", "message-status-menu-title", "Status history"));
+    menu.append(element("div", "message-status-menu-title", title));
     const list = element("div", "message-status-menu-list");
     entries.forEach((entry) => {
       const row = element("div", "message-status-menu-row");
       const label = element("span", "message-status-menu-label", `${entry.label}:\u00a0`);
-      const time = element("span", "message-status-menu-time", entry.when);
+      const time = element("span", "message-status-menu-time", entry.when || entry.value || "");
       row.append(label, time);
       list.append(row);
     });
@@ -21892,7 +21945,7 @@
   }
 
   function toggleMessageStatusHistory(messageId, trigger) {
-    if (state.messageStatusMenu?.messageId === messageId) {
+    if (state.messageStatusMenu?.kind === "status" && state.messageStatusMenu?.messageId === messageId) {
       closeMessageStatusMenu(true);
       return;
     }
@@ -21907,11 +21960,35 @@
     menu.id = menuId;
     menu.setAttribute("role", "dialog");
     menu.setAttribute("aria-label", "Message status history");
-    renderMessageStatusMenuContent(menu, entries);
+    renderMessageStatusMenuContent(menu, entries, "Status history");
     document.body.append(menu);
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", menuId);
-    state.messageStatusMenu = { trigger, menu, messageId };
+    state.messageStatusMenu = { trigger, menu, messageId, kind: "status" };
+    positionMessageStatusMenu();
+  }
+
+  function togglePaymentDetails(messageId, trigger) {
+    if (state.messageStatusMenu?.kind === "payment" && state.messageStatusMenu?.messageId === messageId) {
+      closeMessageStatusMenu(true);
+      return;
+    }
+    closeMessageStatusMenu();
+    const conversationId = state.selectedConversationId;
+    const message = (state.messages.get(conversationId) || [])
+      .find((item) => item.messageId === messageId);
+    const entries = paymentDetailsEntries(message);
+    if (!entries.length || !trigger) return;
+    const menu = element("section", "message-status-menu");
+    const menuId = `message-payment-menu-${String(messageId).replace(/[^a-z0-9_-]/gi, "-")}`;
+    menu.id = menuId;
+    menu.setAttribute("role", "dialog");
+    menu.setAttribute("aria-label", "Payment details");
+    renderMessageStatusMenuContent(menu, entries, "Payment details");
+    document.body.append(menu);
+    trigger.setAttribute("aria-expanded", "true");
+    trigger.setAttribute("aria-controls", menuId);
+    state.messageStatusMenu = { trigger, menu, messageId, kind: "payment" };
     positionMessageStatusMenu();
   }
 
@@ -22030,6 +22107,10 @@
       if (actionButton) {
         if (actionButton.dataset.action === "toggle-message-status-history") {
           toggleMessageStatusHistory(actionButton.dataset.messageId, actionButton);
+          return;
+        }
+        if (actionButton.dataset.action === "toggle-payment-details") {
+          togglePaymentDetails(actionButton.dataset.messageId, actionButton);
           return;
         }
         if (actionButton.dataset.action === "choose-composer-route") {
