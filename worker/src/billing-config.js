@@ -143,6 +143,17 @@ export function invoiceItemLabel(config, plan = {}) {
   return String(plan.name || 'Subscription').trim() || 'Subscription';
 }
 
+/** Sample subscription invoice amounts for admin live preview (single line, no quantity/rate columns). */
+export function invoicePreviewAmounts(plan = {}) {
+  const price = plan.price || {};
+  return {
+    baseAmount: String(price.baseAmount || '199.00'),
+    taxPercent: String(price.taxPercent || '18.00'),
+    taxAmount: String(price.taxAmount || '35.82'),
+    totalAmount: String(price.totalAmount || '234.82')
+  };
+}
+
 export async function getBillingConfig(env) {
   try {
     const row = await env.DB.prepare(`SELECT * FROM billing_config WHERE config_id=?1 LIMIT 1`)

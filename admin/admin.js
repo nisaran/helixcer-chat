@@ -1142,14 +1142,149 @@ $('planForm')?.addEventListener('submit', async event => {
   });
 });
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatInvoiceNumberClient(config) {
+  const prefix = String(config.invoicePrefix || 'HC').trim() || 'HC';
+  const next = Math.max(1, Number(config.invoiceNextNumber) || 1);
+  const padding = Math.min(8, Math.max(1, Number(config.invoiceNumberPadding) || 4));
+  return `${prefix}-${String(next).padStart(padding, '0')}`;
+}
+
+function invoiceItemLabelClient(config, plan = {}) {
+  const source = config.invoiceItemSource || 'plan_name';
+  if (source === 'plan_description') {
+    return String(plan.description || plan.name || '').trim() || 'Subscription';
+  }
+  if (source === 'custom') {
+    return String(config.invoiceItemCustom || plan.name || 'Subscription').trim() || 'Subscription';
+  }
+  return String(plan.name || 'Subscription').trim() || 'Subscription';
+}
+
+function samplePlanForInvoicePreview() {
+  const active = (state.plans || []).find(plan => plan.status === 'active');
+  if (active) return active;
+  return {
+    name: 'Basic',
+    description: 'Helixcer Chat Basic subscription',
+    hsnSac: '998314',
+    price: { baseAmount: '199.00', taxPercent: '18.00', taxAmount: '35.82', totalAmount: '234.82' }
+  };
+}
+
+function sellerAddressLines(config) {
+  if (!config.showAddress) return [];
+  const lines = [];
+  const name = config.tradeName || config.companyName;
+  if (name) lines.push(name);
+  if (config.addressLine1) lines.push(config.addressLine1);
+  if (config.addressLine2) lines.push(config.addressLine2);
+  const cityLine = [config.city, config.state, config.postalCode].filter(Boolean).join(', ');
+  if (cityLine) lines.push(cityLine);
+  if (config.country) lines.push(config.country);
+  if (config.showGstin && config.gstin) lines.push(`GSTIN ${config.gstin}`);
+  return lines;
+}
+
+function renderBillingInvoicePreview() {
+  const mount = $('invoiceLivePreview');
+  const form = $('billingConfigForm');
+  if (!mount || !form) return;
+  const config = readBillingConfigForm();
+  const plan = samplePlanForInvoicePreview();
+  const invoiceNo = formatInvoiceNumberClient(config);
+  const title = config.invoiceTitle || 'Tax Invoice';
+  const currency = config.currency || 'INR';
+  const amounts = {
+    baseAmount: plan.price?.baseAmount || '199.00',
+    taxPercent: plan.price?.taxPercent || '18.00',
+    taxAmount: plan.price?.taxAmount || '35.82',
+    totalAmount: plan.price?.totalAmount || '234.82'
+  };
+  const lineTitle = invoiceItemLabelClient(config, plan);
+  const subtitle = String(plan.description || '').trim();
+  const showSubtitle = subtitle && subtitle !== lineTitle;
+  const hsnLabel = config.hsnSacLabel || 'SAC';
+  const hsnValue = config.showHsn ? (plan.hsnSac || '—') : '—';
+  const taxLabel = config.taxLabel || 'GST';
+  const today = new Date();
+  const invoiceDate = today.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const sellerLines = sellerAddressLines(config);
+  const buyerGstin = config.showBuyerGstin ? '29AABCU9603R1ZM' : '';
+  mount.innerHTML = `
+    <header class="invoice-doc-header">
+      <div class="invoice-doc-brand">
+        <strong>${escapeHtml(config.companyName || config.tradeName || 'Your company')}</strong>
+        <p>${escapeHtml(sellerLines.join('\n') || 'Add seller company details on the left.')}</p>
+      </div>
+      <div class="invoice-doc-title-wrap">
+        <h3 class="invoice-doc-title">${escapeHtml(title)}</h3>
+        <p class="invoice-doc-meta">Invoice# <strong>${escapeHtml(invoiceNo)}</strong></p>
+        <div class="invoice-doc-balance-due">Balance Due<strong>${currency} ${escapeHtml(amounts.totalAmount)}</strong></div>
+      </div>
+    </header>
+    <div class="invoice-doc-columns">
+      <div class="invoice-doc-block">
+        <h4>Bill To</h4>
+        <p>${escapeHtml('Sample Customer Pvt Ltd\n12 MG Road\nBengaluru, Karnataka 560001\nIndia')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
+        ${config.placeOfSupplyState ? `<p style="margin-top:8px"><strong>Place Of Supply:</strong> ${escapeHtml(config.placeOfSupplyState)}</p>` : ''}
+      </div>
+      <div class="invoice-doc-dates">
+        <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
+        <div>Terms : Due On Receipt</div>
+        <div>Due Date : ${escapeHtml(invoiceDate)}</div>
+      </div>
+    </div>
+    <table class="invoice-doc-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Item &amp; Description</th>
+          <th class="num">${escapeHtml(taxLabel)} %</th>
+          <th class="num">${escapeHtml(hsnLabel)}</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td>
+            <div class="invoice-doc-item-title">${escapeHtml(lineTitle)}</div>
+            ${showSubtitle ? `<div class="invoice-doc-item-desc">${escapeHtml(subtitle)}</div>` : ''}
+          </td>
+          <td class="num">${escapeHtml(amounts.taxPercent)}%</td>
+          <td class="num">${escapeHtml(hsnValue)}</td>
+          <td class="num">${currency} ${escapeHtml(amounts.totalAmount)}</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="invoice-doc-totals">
+      <div><span>Sub Total</span><span>${currency} ${escapeHtml(amounts.baseAmount)}</span></div>
+      <div><span>Total ${escapeHtml(taxLabel)}</span><span>${currency} ${escapeHtml(amounts.taxAmount)}</span></div>
+      <div class="invoice-doc-grand"><span>Total</span><span>${currency} ${escapeHtml(amounts.totalAmount)}</span></div>
+    </div>
+    <div class="invoice-doc-balance-bar"><span>Balance Due</span><span>${currency} ${escapeHtml(amounts.totalAmount)}</span></div>
+    ${config.footerNote || config.terms ? `
+      <div class="invoice-doc-notes">
+        ${config.footerNote ? `<h4>Notes</h4><p>${escapeHtml(config.footerNote)}</p>` : ''}
+        ${config.terms ? `<h4>Terms &amp; Conditions</h4><p>${escapeHtml(config.terms)}</p>` : ''}
+      </div>` : ''}
+  `;
+}
+
 function refreshInvoiceNumberPreview() {
   const form = $('billingConfigForm');
   const preview = $('invoiceNumberPreview');
   if (!form || !preview) return;
-  const prefix = String(form.invoicePrefix.value || 'HC').trim() || 'HC';
-  const next = Math.max(1, Number(form.invoiceNextNumber.value) || 1);
-  const padding = Math.min(8, Math.max(1, Number(form.invoiceNumberPadding.value) || 4));
-  preview.textContent = `${prefix}-${String(next).padStart(padding, '0')}`;
+  preview.textContent = formatInvoiceNumberClient(readBillingConfigForm());
+  renderBillingInvoicePreview();
 }
 
 function syncInvoiceItemCustomField() {
@@ -1200,10 +1335,12 @@ function fillBillingConfigForm(item = {}) {
   if (saved) saved.textContent = item.updatedAt ? `Last saved ${when(item.updatedAt)}` : '';
   syncInvoiceItemCustomField();
   refreshInvoiceNumberPreview();
+  renderBillingInvoicePreview();
 }
 
 async function loadBillingConfig() {
   try {
+    if (!state.plansLoaded) await loadPlans();
     const data = await api('/api/platform/billing-config');
     fillBillingConfigForm(data.item || {});
   } catch (error) {
@@ -1246,8 +1383,16 @@ function readBillingConfigForm() {
   };
 }
 
+const billingConfigForm = $('billingConfigForm');
 ['invoicePrefix', 'invoiceNextNumber', 'invoiceNumberPadding'].forEach(name => {
-  $('billingConfigForm')?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshInvoiceNumberPreview);
+  billingConfigForm?.querySelector(`[name="${name}"]`)?.addEventListener('input', refreshInvoiceNumberPreview);
+});
+billingConfigForm?.addEventListener('input', () => {
+  refreshInvoiceNumberPreview();
+});
+billingConfigForm?.addEventListener('change', () => {
+  syncInvoiceItemCustomField();
+  renderBillingInvoicePreview();
 });
 $('invoiceItemSource')?.addEventListener('change', syncInvoiceItemCustomField);
 $('billingConfigForm')?.addEventListener('submit', async event => {

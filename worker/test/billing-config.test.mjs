@@ -7,6 +7,7 @@ import {
   getBillingConfig,
   invoiceHsnSac,
   invoiceItemLabel,
+  invoicePreviewAmounts,
   listRazorpayPlanMappings,
   updateBillingConfig,
   updateRazorpayPlanMappings
@@ -65,6 +66,7 @@ test('billing config saves seller and invoice display settings', async () => {
   });
   assert.equal(plan.item.hsnSac, '998314');
   assert.equal(invoiceHsnSac(saved.item, plan.item), '998314');
+  assert.equal(invoicePreviewAmounts(plan.item).totalAmount, plan.item.price.totalAmount);
 
   assert.equal(saved.item.companyName, 'Helixcer Technologies');
   assert.equal(saved.item.gstin, '32AAAAA0000A1Z5');
