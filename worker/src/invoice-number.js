@@ -36,17 +36,17 @@ export function financialYearStartYear(config, date) {
   return onOrAfterStart ? year : year - 1;
 }
 
-/** Short Indian-style label, e.g. 24-25. */
+/** Short FY token for templates: two-digit start + two-digit end, no separator (e.g. 2425). */
 export function financialYearLabel(config, date) {
   const startYear = financialYearStartYear(config, date);
   const endYear = startYear + 1;
-  return `${String(startYear).slice(-2)}-${String(endYear).slice(-2)}`;
+  return `${String(startYear).slice(-2)}${String(endYear).slice(-2)}`;
 }
 
-/** Long label, e.g. 2024-25. */
+/** Long FY token: four-digit start + two-digit end, no separator (e.g. 202425). */
 export function financialYearLabelLong(config, date) {
   const startYear = financialYearStartYear(config, date);
-  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+  return `${startYear}${String(startYear + 1).slice(-2)}`;
 }
 
 export function invoiceSequencePeriodKey(config, dateText = businessToday()) {

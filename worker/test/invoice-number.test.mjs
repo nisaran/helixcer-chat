@@ -25,18 +25,18 @@ test('invoice numbers use prefix and suffix templates without extra dividers', (
   );
   assert.equal(
     formatInvoiceNumber({ ...aprilIndia, invoicePrefix: 'HC/{{FY}}/{{NO}}' }, 1, '2026-05-02'),
-    'HC/26-27/0001'
+    'HC/2627/0001'
   );
   assert.equal(
     formatInvoiceNumber({ invoicePrefix: 'INV', invoiceSuffix: '{{FY}}{{NO}}', invoiceNumberPadding: 3 }, 9, '2026-01-10'),
-    'INV25-26009'
+    'INV2526009'
   );
 });
 
 test('financial year label follows configured start month', () => {
   const date = new Date('2026-02-10T00:00:00Z');
-  assert.equal(financialYearLabel(aprilIndia, date), '25-26');
-  assert.equal(financialYearLabel(aprilIndia, new Date('2026-04-01T00:00:00Z')), '26-27');
+  assert.equal(financialYearLabel(aprilIndia, date), '2526');
+  assert.equal(financialYearLabel(aprilIndia, new Date('2026-04-01T00:00:00Z')), '2627');
 });
 
 test('invoice sequence period key changes on reset date', () => {
