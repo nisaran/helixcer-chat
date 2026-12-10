@@ -13,6 +13,7 @@ import {
   parseAmazonInSellerRecipient,
   verifyAmazonInboundSecret
 } from './amazon-email.js';
+import { findIndianGstState, isIndiaCountry } from './india-gst-states.js';
 import { sendChannelEmail } from './mail.js';
 import {
   downloadVoucherMedia,
@@ -4160,6 +4161,16 @@ async function updateWorkspaceProfile(env, workspaceId, payload, principal) {
     values.phone = phone;
   }
   const present = key => Object.prototype.hasOwnProperty.call(values, key);
+  if (present('state') || present('country')) {
+    const current = await getWorkspaceProfile(env, workspaceId);
+    const country = present('country') ? values.country : current.country;
+    const stateText = present('state') ? values.state : current.state;
+    if (isIndiaCountry(country) && stateText) {
+      const indiaState = findIndianGstState(stateText);
+      if (!indiaState) throw httpError(400, 'Choose a valid Indian state from the list.');
+      if (present('state')) values.state = indiaState.name;
+    }
+  }
   const now = new Date().toISOString();
   let result;
   try {

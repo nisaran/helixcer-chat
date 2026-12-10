@@ -3262,13 +3262,12 @@
       workspaceAddressLine1: profile.addressLine1,
       workspaceAddressLine2: profile.addressLine2,
       workspaceCity: profile.city,
-      workspaceState: profile.state,
       workspacePostalCode: profile.postalCode,
-      workspaceCountry: profile.country,
       workspaceGstin: profile.gstin,
       workspaceTaxDetails: profile.taxDetails,
     };
     Object.entries(values).forEach(([id, value]) => { $(id).value = value || ""; });
+    fillAddressLocaleFields("workspace", profile.country, profile.state);
     updateWorkspaceIdentity(profile);
     setWorkspaceFormBusy(false);
   }
@@ -3301,7 +3300,8 @@
     gstinField.value = gstin;
     gstinField.setCustomValidity(gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)
       ? "Enter a valid 15-character GSTIN." : "");
-    if (!form.reportValidity()) return;
+    syncAddressLocaleForm("workspace");
+    if (!validateAddressLocaleStateField("workspace") || !form.reportValidity()) return;
     const data = new FormData(form);
     const payload = {
       displayName: String(data.get("displayName") || "").trim(),
@@ -3311,9 +3311,9 @@
       addressLine1: String(data.get("addressLine1") || "").trim(),
       addressLine2: String(data.get("addressLine2") || "").trim(),
       city: String(data.get("city") || "").trim(),
-      state: String(data.get("state") || "").trim(),
+      state: readAddressLocaleState("workspace"),
       postalCode: String(data.get("postalCode") || "").trim(),
-      country: String(data.get("country") || "").trim(),
+      country: readAddressLocaleCountry("workspace") || "India",
       gstin,
       taxDetails: String(data.get("taxDetails") || "").trim(),
     };
@@ -12803,6 +12803,222 @@
     return filtered.length;
   }
 
+  const INDIAN_GST_STATES = [
+    ["Jammu and Kashmir", "01"], ["Himachal Pradesh", "02"], ["Punjab", "03"], ["Chandigarh", "04"],
+    ["Uttarakhand", "05"], ["Haryana", "06"], ["Delhi", "07"], ["Rajasthan", "08"], ["Uttar Pradesh", "09"],
+    ["Bihar", "10"], ["Sikkim", "11"], ["Arunachal Pradesh", "12"], ["Nagaland", "13"], ["Manipur", "14"],
+    ["Mizoram", "15"], ["Tripura", "16"], ["Meghalaya", "17"], ["Assam", "18"], ["West Bengal", "19"],
+    ["Jharkhand", "20"], ["Odisha", "21"], ["Chhattisgarh", "22"], ["Madhya Pradesh", "23"], ["Gujarat", "24"],
+    ["Dadra and Nagar Haveli and Daman and Diu", "26"], ["Maharashtra", "27"], ["Andhra Pradesh", "37"],
+    ["Karnataka", "29"], ["Goa", "30"], ["Lakshadweep", "31"], ["Kerala", "32"], ["Tamil Nadu", "33"],
+    ["Puducherry", "34"], ["Andaman and Nicobar Islands", "35"], ["Telangana", "36"], ["Ladakh", "38"],
+  ].map(([name]) => name);
+
+  const BILLING_COUNTRIES = [
+    "India", "Afghanistan", "Australia", "Bahrain", "Bangladesh", "Bhutan", "Canada", "China", "France", "Germany",
+    "Hong Kong", "Indonesia", "Ireland", "Israel", "Italy", "Japan", "Kenya", "Kuwait", "Malaysia", "Maldives",
+    "Nepal", "Netherlands", "New Zealand", "Oman", "Philippines", "Qatar", "Saudi Arabia", "Singapore", "South Africa",
+    "South Korea", "Spain", "Sri Lanka", "Switzerland", "Thailand", "United Arab Emirates", "United Kingdom",
+    "United States", "Vietnam",
+  ];
+
+  const ADDRESS_LOCALE_FORMS = {
+    workspace: {
+      countryInputId: "workspaceCountryInput",
+      countryMenuId: "workspaceCountryMenu",
+      stateComboId: "workspaceStateCombobox",
+      stateInputId: "workspaceStateInput",
+      stateMenuId: "workspaceStateMenu",
+      stateManualId: "workspaceStateManualInput",
+    },
+    billingDetails: {
+      countryInputId: "billingDetailsCountryInput",
+      countryMenuId: "billingDetailsCountryMenu",
+      stateComboId: "billingDetailsStateCombobox",
+      stateInputId: "billingDetailsStateInput",
+      stateMenuId: "billingDetailsStateMenu",
+      stateManualId: "billingDetailsStateManualInput",
+    },
+  };
+
+  function isIndiaCountryClient(country) {
+    const text = String(country || "").trim().toLowerCase();
+    return text === "india" || text === "in";
+  }
+
+  function normalizeIndianStateNameClient(value) {
+    return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function findIndianStateClient(stateName) {
+    const key = normalizeIndianStateNameClient(stateName);
+    if (!key) return null;
+    return INDIAN_GST_STATES.find((name) => normalizeIndianStateNameClient(name) === key)
+      || INDIAN_GST_STATES.find((name) => {
+        const normalized = normalizeIndianStateNameClient(name);
+        return normalized.startsWith(key) || key.startsWith(normalized);
+      })
+      || null;
+  }
+
+  function addressLocaleOptionPairs(labels) {
+    return labels.map((label) => [label, label]);
+  }
+
+  function addressLocaleFormConfig(key) {
+    const config = ADDRESS_LOCALE_FORMS[key];
+    if (!config) return null;
+    return {
+      ...config,
+      countryInput: $(config.countryInputId),
+      countryMenu: $(config.countryMenuId),
+      stateCombo: $(config.stateComboId),
+      stateInput: $(config.stateInputId),
+      stateMenu: $(config.stateMenuId),
+      stateManual: $(config.stateManualId),
+    };
+  }
+
+  function syncAddressLocaleForm(key) {
+    const form = addressLocaleFormConfig(key);
+    if (!form?.countryInput) return;
+    const india = isIndiaCountryClient(form.countryInput.value);
+    if (form.stateCombo) form.stateCombo.hidden = !india;
+    if (form.stateManual) {
+      form.stateManual.hidden = india;
+      form.stateManual.required = !india && form.stateInput?.required;
+    }
+    if (!india && form.stateInput && form.stateManual) {
+      form.stateManual.value = form.stateManual.value || form.stateInput.value;
+      form.stateInput.removeAttribute("name");
+      form.stateManual.name = "state";
+    } else if (form.stateInput && form.stateManual) {
+      form.stateInput.value = form.stateInput.value || form.stateManual.value;
+      form.stateInput.name = "state";
+      form.stateManual.removeAttribute("name");
+    }
+    if (india && form.stateInput) {
+      const match = findIndianStateClient(form.stateInput.value);
+      if (match) {
+        form.stateInput.value = match;
+        form.stateInput.dataset.selectedLabel = match;
+      }
+    }
+    validateAddressLocaleStateField(key);
+  }
+
+  function validateAddressLocaleStateField(key) {
+    const form = addressLocaleFormConfig(key);
+    if (!form?.countryInput) return true;
+    const india = isIndiaCountryClient(form.countryInput.value);
+    const stateValue = readAddressLocaleState(key);
+    const active = india ? form.stateInput : form.stateManual;
+    if (!active) return true;
+    if (india && stateValue && !findIndianStateClient(stateValue)) {
+      active.setCustomValidity("Choose a valid Indian state from the list.");
+      return false;
+    }
+    active.setCustomValidity("");
+    return true;
+  }
+
+  function readAddressLocaleState(key) {
+    const form = addressLocaleFormConfig(key);
+    if (!form?.countryInput) return "";
+    if (isIndiaCountryClient(form.countryInput.value)) {
+      return String(form.stateInput?.value || "").trim();
+    }
+    return String(form.stateManual?.value || "").trim();
+  }
+
+  function readAddressLocaleCountry(key) {
+    return String(addressLocaleFormConfig(key)?.countryInput?.value || "").trim();
+  }
+
+  function fillAddressLocaleFields(key, country, state) {
+    const form = addressLocaleFormConfig(key);
+    if (!form?.countryInput) return;
+    const countryText = String(country || "India");
+    const stateText = String(state || "");
+    form.countryInput.value = countryText;
+    form.countryInput.dataset.selectedLabel = countryText;
+    if (form.stateInput) {
+      form.stateInput.value = stateText;
+      form.stateInput.dataset.selectedLabel = stateText;
+    }
+    if (form.stateManual) form.stateManual.value = stateText;
+    syncAddressLocaleForm(key);
+  }
+
+  function openAddressLocaleMenu(key, type, query = "") {
+    const form = addressLocaleFormConfig(key);
+    if (!form) return;
+    if (type === "country" && form.countryInput && form.countryMenu) {
+      const value = form.countryInput.value;
+      const selected = form.countryInput.dataset.selectedLabel || value;
+      const needle = value === selected ? "" : query;
+      searchableComboboxOptions(form.countryMenu, addressLocaleOptionPairs(BILLING_COUNTRIES), needle, selected);
+      setSearchableComboboxOpen(form.countryInput, form.countryMenu, true);
+      return;
+    }
+    if (type === "state" && isIndiaCountryClient(form.countryInput?.value) && form.stateInput && form.stateMenu) {
+      const value = form.stateInput.value;
+      const selected = form.stateInput.dataset.selectedLabel || value;
+      const needle = value === selected ? "" : query;
+      searchableComboboxOptions(form.stateMenu, addressLocaleOptionPairs(INDIAN_GST_STATES), needle, selected);
+      setSearchableComboboxOpen(form.stateInput, form.stateMenu, true);
+    }
+  }
+
+  function chooseAddressLocaleOption(key, type, label) {
+    const form = addressLocaleFormConfig(key);
+    if (!form) return;
+    if (type === "country" && form.countryInput && form.countryMenu) {
+      form.countryInput.value = label;
+      form.countryInput.dataset.selectedLabel = label;
+      setSearchableComboboxOpen(form.countryInput, form.countryMenu, false);
+      syncAddressLocaleForm(key);
+      return;
+    }
+    if (type === "state" && form.stateInput && form.stateMenu) {
+      form.stateInput.value = label;
+      form.stateInput.dataset.selectedLabel = label;
+      setSearchableComboboxOpen(form.stateInput, form.stateMenu, false);
+      validateAddressLocaleStateField(key);
+    }
+  }
+
+  function bindAddressLocaleForms() {
+    Object.keys(ADDRESS_LOCALE_FORMS).forEach((key) => {
+      const form = addressLocaleFormConfig(key);
+      if (!form?.countryInput) return;
+      form.countryInput.addEventListener("focus", () => openAddressLocaleMenu(key, "country"));
+      form.countryInput.addEventListener("click", () => openAddressLocaleMenu(key, "country"));
+      form.countryInput.addEventListener("input", (event) => {
+        delete event.currentTarget.dataset.selectedLabel;
+        openAddressLocaleMenu(key, "country", event.currentTarget.value);
+      });
+      form.countryInput.addEventListener("change", () => syncAddressLocaleForm(key));
+      form.countryMenu?.addEventListener("click", (event) => {
+        const option = event.target.closest(".searchable-combobox-option");
+        if (option) chooseAddressLocaleOption(key, "country", option.dataset.label);
+      });
+      form.stateInput?.addEventListener("focus", () => openAddressLocaleMenu(key, "state"));
+      form.stateInput?.addEventListener("click", () => openAddressLocaleMenu(key, "state"));
+      form.stateInput?.addEventListener("input", (event) => {
+        delete event.currentTarget.dataset.selectedLabel;
+        openAddressLocaleMenu(key, "state", event.currentTarget.value);
+        validateAddressLocaleStateField(key);
+      });
+      form.stateManual?.addEventListener("input", () => validateAddressLocaleStateField(key));
+      form.stateMenu?.addEventListener("click", (event) => {
+        const option = event.target.closest(".searchable-combobox-option");
+        if (option) chooseAddressLocaleOption(key, "state", option.dataset.label);
+      });
+      syncAddressLocaleForm(key);
+    });
+  }
+
   function templateSourceLabel(row) {
     const value = row.querySelector(".template-source-select")?.value || "";
     return row._sourceOptions?.find(([optionValue]) => optionValue === value)?.[1] || "";
@@ -19286,15 +19502,14 @@
       billingDetailsAddressLine1: profile.addressLine1 || "",
       billingDetailsAddressLine2: profile.addressLine2 || "",
       billingDetailsCity: profile.city || "",
-      billingDetailsState: profile.state || "",
       billingDetailsPostalCode: profile.postalCode || "",
-      billingDetailsCountry: profile.country || "India",
       billingDetailsGstin: profile.gstin || "",
     };
     Object.entries(values).forEach(([id, value]) => {
       const field = $(id);
       if (field) field.value = value || "";
     });
+  fillAddressLocaleFields("billingDetails", profile.country || "India", profile.state || "");
     $("billingDetailsSaveState").textContent = "";
     $("billingDetailsSaveButton").disabled = false;
   }
@@ -19308,6 +19523,8 @@
     const phone = String(data.get("phone") || "").trim();
     $("billingDetailsPhone").setCustomValidity(phone && !/^\+?[0-9()\s.-]{8,32}$/.test(phone)
       ? "Enter a valid phone number with country code." : "");
+    syncAddressLocaleForm("billingDetails");
+    validateAddressLocaleStateField("billingDetails");
     if (!form.reportValidity()) return null;
     return {
       billingName: String(data.get("billingName") || "").trim(),
@@ -19316,9 +19533,9 @@
       addressLine1: String(data.get("addressLine1") || "").trim(),
       addressLine2: String(data.get("addressLine2") || "").trim(),
       city: String(data.get("city") || "").trim(),
-      state: String(data.get("state") || "").trim(),
+      state: readAddressLocaleState("billingDetails"),
       postalCode: String(data.get("postalCode") || "").trim(),
-      country: String(data.get("country") || "").trim(),
+      country: readAddressLocaleCountry("billingDetails") || "India",
       gstin,
     };
   }
@@ -22095,6 +22312,7 @@
   }
 
   function bindEvents() {
+    bindAddressLocaleForms();
     syncVisualViewportInsets();
     window.visualViewport?.addEventListener("resize", syncVisualViewportInsets);
     window.visualViewport?.addEventListener("scroll", syncVisualViewportInsets);

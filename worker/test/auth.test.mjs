@@ -950,8 +950,8 @@ test('single workspace profile is readable by members and writable only by admin
   assert.equal(initial.status, 200);
   const initialBody = await initial.json();
   assert.deepEqual(initialBody, { item: {
-    workspaceId: migratedWorkspaceId, displayName: 'Helixcer Chat', registeredName: '', addressLine1: '', addressLine2: '',
-    city: '', state: '', postalCode: '', country: '', gstin: '', taxDetails: ''
+    workspaceId: migratedWorkspaceId, displayName: 'Helixcer Chat', registeredName: '', billingName: '', phone: '',
+    addressLine1: '', addressLine2: '', city: '', state: '', postalCode: '', country: '', gstin: '', taxDetails: ''
   } });
 
   database.prepare("UPDATE memberships SET role='agent' WHERE workspace_id=?").run(migratedWorkspaceId);
@@ -980,6 +980,11 @@ test('single workspace profile is readable by members and writable only by admin
       taxDetails: 'Registered under regular GST scheme.\nInvoices use the registered address.'
     })
   }), env);
+  const invalidState = await handleRequest(new Request('https://api.chat.helixcer.com/api/workspace', {
+    method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ country: 'India', state: 'Not A Real State' })
+  }), env);
+  assert.equal(invalidState.status, 400);
   assert.equal(update.status, 200);
   const updated = await update.json();
   assert.equal(updated.item.displayName, 'Helixcer Operations');
