@@ -7,9 +7,9 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261211-invoice-preview">
-  <script src="/admin.js?v=20261211-invoice-preview" defer></script>
-  <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-invoice-preview" type="image/png">
+  <link rel="stylesheet" href="/admin.css?v=20261211-invoice-format">
+  <script src="/admin.js?v=20261211-invoice-format" defer></script>
+  <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-invoice-format" type="image/png">
 </head>
 <body>
   <section class="gate" id="gate" hidden>
@@ -228,10 +228,37 @@
             <div class="form-grid">
               <label class="field">Invoice title<input class="input" name="invoiceTitle" maxlength="80" value="Tax Invoice"></label>
               <label class="field">Currency<input class="input" name="currency" maxlength="8" value="INR"></label>
-              <label class="field">Invoice prefix<input class="input" name="invoicePrefix" maxlength="20" value="HC"></label>
+              <label class="field form-span">Invoice prefix
+                <input class="input" name="invoicePrefix" maxlength="80" value="HC{{NO}}" placeholder="HC/{{FY}}/">
+                <span class="hint">Use variables in double braces, e.g. {{FY}}, {{NO}}, {{YYYY}}. No automatic separators are added.</span>
+              </label>
+              <label class="field form-span">Invoice suffix
+                <input class="input" name="invoiceSuffix" maxlength="80" placeholder="/A or {{FY}}">
+              </label>
               <label class="field">Next invoice number<input class="input" name="invoiceNextNumber" type="number" min="1" step="1" value="1"></label>
               <label class="field">Number padding<input class="input" name="invoiceNumberPadding" type="number" min="1" max="8" step="1" value="4"></label>
-              <label class="field">Preview<span class="input readonly-preview" id="invoiceNumberPreview">HC-0001</span></label>
+              <label class="field">Preview<span class="input readonly-preview" id="invoiceNumberPreview">HC0001</span></label>
+              <label class="field">Financial year starts
+                <span class="day-month-fields">
+                  <input class="input" name="financialYearStartDay" type="number" min="1" max="31" step="1" value="1" aria-label="Financial year start day">
+                  <input class="input" name="financialYearStartMonth" type="number" min="1" max="12" step="1" value="4" aria-label="Financial year start month">
+                </span>
+                <span class="hint">Day and month only (e.g. 1 April).</span>
+              </label>
+              <label class="field">Financial year ends
+                <span class="day-month-fields">
+                  <input class="input" name="financialYearEndDay" type="number" min="1" max="31" step="1" value="31" aria-label="Financial year end day">
+                  <input class="input" name="financialYearEndMonth" type="number" min="1" max="12" step="1" value="3" aria-label="Financial year end month">
+                </span>
+                <span class="hint">Day and month only (e.g. 31 March).</span>
+              </label>
+              <label class="field form-span">Invoice number resets on
+                <span class="day-month-fields">
+                  <input class="input" name="invoiceResetDay" type="number" min="0" max="31" step="1" value="0" aria-label="Invoice reset day">
+                  <input class="input" name="invoiceResetMonth" type="number" min="0" max="12" step="1" value="0" aria-label="Invoice reset month">
+                </span>
+                <span class="hint">Optional. Use 0 / 0 to disable auto reset. Otherwise the sequence returns to 1 on this date each year.</span>
+              </label>
               <label class="field">Tax label<input class="input" name="taxLabel" maxlength="20" value="GST"></label>
               <label class="field">HSN / SAC label
                 <select class="input select" name="hsnSacLabel">

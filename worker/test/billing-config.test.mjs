@@ -38,6 +38,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0047_razorpay_billing.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0050_billing_config_and_plan_description.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0051_plans_hsn_sac.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0053_invoice_number_format.sql', import.meta.url), 'utf8'));
   return { DB: { prepare(sql) { return new TestD1Statement(sqlite.prepare(sql)); } } };
 }
 
@@ -45,12 +46,12 @@ test('billing config saves seller and invoice display settings', async () => {
   const env = await database();
   const empty = await getBillingConfig(env);
   assert.equal(empty.item.invoicePrefix, 'HC');
-  assert.equal(formatInvoiceNumber(empty.item), 'HC-0001');
+  assert.equal(formatInvoiceNumber(empty.item, 1, '2026-12-08'), 'HC0001');
 
   const saved = await updateBillingConfig(env, {
     companyName: 'Helixcer Technologies',
     gstin: '32AAAAA0000A1Z5',
-    invoicePrefix: 'HXC',
+    invoicePrefix: 'HXC{{NO}}',
     invoiceNextNumber: 12,
     invoiceNumberPadding: 3,
     invoiceItemSource: 'plan_description',
@@ -72,7 +73,7 @@ test('billing config saves seller and invoice display settings', async () => {
   assert.equal(saved.item.gstin, '32AAAAA0000A1Z5');
   assert.equal(saved.item.invoiceItemSource, 'plan_description');
   assert.equal(saved.item.showBuyerGstin, false);
-  assert.equal(formatInvoiceNumber(saved.item), 'HXC-012');
+  assert.equal(formatInvoiceNumber(saved.item, 12, '2026-04-15'), 'HXC012');
   assert.equal(invoiceItemLabel(saved.item, { name: 'Basic', description: 'Basic SaaS seat' }), 'Basic SaaS seat');
 });
 
