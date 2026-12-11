@@ -15,6 +15,8 @@ import {
   applyUnusedBaseCredit,
   creditedSubscriptionCreateFields,
   creditedSubscriptionStartAt,
+  firstPaymentRefundPaise,
+  firstPaymentSubscriptionFields,
   unusedBalancePaise,
   unusedBalanceRefundPaise,
   verifyCheckoutSignature,
@@ -142,23 +144,38 @@ test('unused base credit is deducted before GST is added', () => {
   assert.equal(covered.payablePaise, 0);
 });
 
-test('credited checkout charges the payable amount and renews at the full plan price', () => {
-  const fields = creditedSubscriptionCreateFields({
+test('first Razorpay payment is always the checkout amount payable', () => {
+  const credited = firstPaymentSubscriptionFields({
     periodKey: 'monthly',
     payablePaise: 25802,
-    creditPaise: 18034,
     fromDate: '2026-12-11'
   });
-  assert.equal(fields.addons[0].item.amount, 25802);
-  assert.equal(fields.addons[0].item.currency, 'INR');
-  assert.equal(fields.start_at, creditedSubscriptionStartAt('monthly', '2026-12-11'));
-  assert.equal(fields.start_at, Math.floor(Date.parse('2027-01-11T00:00:00+05:30') / 1000));
-  assert.deepEqual(creditedSubscriptionCreateFields({
+  assert.equal(credited.addons[0].item.amount, 25802);
+  assert.equal(credited.addons[0].item.name, 'Amount payable');
+  assert.equal(credited.addons[0].item.currency, 'INR');
+  assert.equal(credited.start_at, creditedSubscriptionStartAt('monthly', '2026-12-11'));
+  assert.equal(credited.start_at, Math.floor(Date.parse('2027-01-11T00:00:00+05:30') / 1000));
+
+  const full = firstPaymentSubscriptionFields({
     periodKey: 'monthly',
     payablePaise: 47082,
-    creditPaise: 0,
+    fromDate: '2026-12-11'
+  });
+  assert.equal(full.addons[0].item.amount, 47082);
+  assert.equal(full.start_at, credited.start_at);
+  assert.deepEqual(firstPaymentSubscriptionFields({
+    periodKey: 'monthly',
+    payablePaise: 0,
     fromDate: '2026-12-11'
   }), {});
+  assert.equal(creditedSubscriptionCreateFields({
+    periodKey: 'quarterly',
+    payablePaise: 12000,
+    fromDate: '2026-12-11'
+  }).addons[0].item.amount, 12000);
+  assert.equal(firstPaymentRefundPaise({ paidPaise: 25802, payablePaise: 25802 }), 0);
+  assert.equal(firstPaymentRefundPaise({ paidPaise: 47082, payablePaise: 25802 }), 21280);
+  assert.equal(firstPaymentRefundPaise({ paidPaise: 47082, payablePaise: 47082 }), 0);
   assert.equal(unusedBalanceRefundPaise({ paidPaise: 25802, payablePaise: 25802, refundPaise: 21280 }), 0);
   assert.equal(unusedBalanceRefundPaise({ paidPaise: 47082, payablePaise: 25802, refundPaise: 21280 }), 21280);
 });
