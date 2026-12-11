@@ -8,6 +8,8 @@ GOOGLE_REDIRECT_URI="http://localhost:8787/auth/google/callback"
 # Separate callback for Google Business / Reviews channel connect (same OAuth client).
 # Add this exact URI in Google Cloud Console → Credentials → Authorized redirect URIs.
 GOOGLE_BUSINESS_REDIRECT_URI="http://localhost:8787/auth/google-business/callback"
+META_INSTAGRAM_OAUTH_REDIRECT_URI="http://localhost:8787/auth/meta/callback"
+META_MESSENGER_OAUTH_REDIRECT_URI="http://localhost:8787/auth/meta/callback"
 # Optional: Pub/Sub topic for near-realtime NEW_REVIEW / UPDATED_REVIEW events.
 # Format: projects/PROJECT_ID/topics/TOPIC_ID
 GOOGLE_BUSINESS_PUBSUB_TOPIC=""

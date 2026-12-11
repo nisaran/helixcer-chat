@@ -5,6 +5,10 @@ compatibility_date = "2026-10-01"
 # through the custom hostname (api.chat.helixcer.com / Pages gateway).
 workers_dev = false
 preview_urls = false
+# Keep dashboard variables that are not declared below, including values
+# added after the last checkout. Secrets stay in place across deploys only
+# when the upload preserves existing secret bindings.
+keep_vars = true
 
 [vars]
 APP_NAME = "Helixcer Chat"
@@ -25,6 +29,26 @@ EMAIL_FROM = "Helixcer Chat <noreply@mail.helixcer.com>"
 # Inbound is only accepted from Amazon's buyer relay domain:
 AMAZON_IN_SELLER_OUTGOING_DOMAIN = "helixcer.win"
 AMAZON_IN_SELLER_INCOMING_DOMAIN = "marketplace.amazon.in"
+GOOGLE_BUSINESS_REDIRECT_URI = "https://api.chat.helixcer.com/auth/google-business/callback"
+META_INSTAGRAM_OAUTH_REDIRECT_URI = "https://api.chat.helixcer.com/auth/meta/callback"
+META_MESSENGER_OAUTH_REDIRECT_URI = "https://api.chat.helixcer.com/auth/meta/callback"
+
+# Fail deploy when a required production secret is missing, instead of
+# publishing a Worker that cannot sign in, decrypt channel credentials,
+# or verify Meta webhooks. Values stay in Cloudflare and are never committed.
+[secrets]
+required = [
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
+  "GOOGLE_REDIRECT_URI",
+  "META_APP_ID",
+  "META_APP_SECRET",
+  "META_EMBEDDED_SIGNUP_CONFIG_ID",
+  "META_WEBHOOK_VERIFY_TOKEN",
+  "BOOTSTRAP_OWNER_EMAIL",
+  "CHANNEL_CREDENTIALS_KEY",
+  "VAPID_PRIVATE_KEY"
+]
 # Optional HTTP email-parse fallback (Mailgun/SendGrid/Postmark):
 # POST /webhooks/amazon-in-seller/inbound requires AMAZON_IN_SELLER_INBOUND_SECRET
 # as a Worker secret (never commit the value).
