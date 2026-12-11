@@ -86,30 +86,39 @@ export function creditedSubscriptionStartAt(periodKey, fromDate = businessToday(
   return Math.floor(Date.parse(`${renewalDate}T00:00:00+05:30`) / 1000);
 }
 
+/** Refund any first payment that Razorpay collected above the amount payable. */
+export function firstPaymentRefundPaise({ paidPaise, payablePaise }) {
+  const paid = Math.max(0, Math.round(Number(paidPaise) || 0));
+  const payable = Math.max(0, Math.round(Number(payablePaise) || 0));
+  return paid > payable ? paid - payable : 0;
+}
+
 /**
- * Razorpay charges the plan amount when a subscription starts immediately.
- * A future start plus an upfront amount charges only the credited payable amount now,
- * then the full plan amount from the next renewal.
+ * The first Razorpay payment is always the checkout amount payable.
+ * A future start plus that upfront amount charges it now, then the plan amount
+ * from the next renewal.
  */
-export function creditedSubscriptionCreateFields({
+export function firstPaymentSubscriptionFields({
   periodKey,
   payablePaise,
-  creditPaise,
   fromDate = businessToday()
 } = {}) {
-  const credit = Math.max(0, Math.round(Number(creditPaise) || 0));
   const payable = Math.max(0, Math.round(Number(payablePaise) || 0));
-  if (!(credit > 0) || !(payable > 0)) return {};
+  if (!(payable > 0)) return {};
   return {
     start_at: creditedSubscriptionStartAt(periodKey, fromDate),
     addons: [{
       item: {
-        name: 'Amount payable after unused balance',
+        name: 'Amount payable',
         amount: payable,
         currency: 'INR'
       }
     }]
   };
+}
+
+export function creditedSubscriptionCreateFields(options = {}) {
+  return firstPaymentSubscriptionFields(options);
 }
 
 export function creditedPlanPrice(basePaise, taxRateBps, creditBasePaise) {
@@ -691,61 +700,8 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
     };
   }
 
-  // Prefer Razorpay's immediate plan update when an active mandate already exists.
-  if (existing && ['active', 'authenticated'].includes(existing.status) && existing.razorpay_plan_id !== razorpayPlanId) {
-    try {
-      const updated = await razorpayRequest(env, 'PATCH', `/subscriptions/${encodeURIComponent(existing.razorpay_subscription_id)}`, {
-        plan_id: razorpayPlanId,
-        schedule_change_at: 'now',
-        customer_notify: 1
-      });
-      const now = new Date().toISOString();
-      await env.DB.prepare(`UPDATE workspace_subscriptions
-        SET plan_id=?2, period_key=?3, razorpay_plan_id=?4, status=?5, credit_paise=?6,
-            cancel_at_period_end=0, grace_until='', updated_at=?7
-        WHERE razorpay_subscription_id=?1`).bind(
-        existing.razorpay_subscription_id,
-        planId,
-        periodKey,
-        razorpayPlanId,
-        updated.status || 'active',
-        creditPaise,
-        now
-      ).run().catch(async () => {
-        await env.DB.prepare(`UPDATE workspace_subscriptions
-          SET plan_id=?2, period_key=?3, razorpay_plan_id=?4, status=?5, grace_until='', updated_at=?6
-          WHERE razorpay_subscription_id=?1`).bind(
-          existing.razorpay_subscription_id,
-          planId,
-          periodKey,
-          razorpayPlanId,
-          updated.status || 'active',
-          now
-        ).run();
-      });
-      await activatePlanForSubscription(env, {
-        workspace_id: workspaceId,
-        plan_id: planId,
-        period_key: periodKey
-      }, principal);
-      return {
-        ok: true,
-        activated: true,
-        updated: true,
-        redirect: '',
-        checkout: null,
-        credit: {
-          creditAmount: formatPaise(creditPaise),
-          payableAmount: formatPaise(payablePaise),
-          newAmount: formatPaise(newTotalPaise),
-          remainingDays: credit.remainingDays
-        },
-        plan: { planId, name: plan.name, periodKey, periodLabel: catalog?.label || '' }
-      };
-    } catch {
-      // UPI/emandate mandates often cannot update in place; fall through to checkout.
-    }
-  }
+  // The first payment is collected in checkout as the amount payable.
+  // An in-place plan update can charge a different amount, so plan changes use checkout.
 
   // Unused balance already covers the first term: switch locally and stop renewals on the old plan.
   if (payablePaise <= 0) {
@@ -792,10 +748,9 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
     total_count: totalCountForPeriod(periodKey),
     quantity: 1,
     customer_notify: 1,
-    ...creditedSubscriptionCreateFields({
+    ...firstPaymentSubscriptionFields({
       periodKey,
-      payablePaise,
-      creditPaise
+      payablePaise
     }),
     notes: {
       workspace_id: workspaceId,
@@ -904,28 +859,27 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
 
   const creditPaise = Math.max(0, Number(row.credit_paise) || 0);
   let refundedAmount = '0.00';
-  if (creditPaise > 0 && paymentId) {
+  if (paymentId) {
     try {
       const payment = await razorpayRequest(env, 'GET', `/payments/${encodeURIComponent(paymentId)}`);
       const paid = Math.max(0, Number(payment.amount) || 0);
-      const credited = await creditedAmountsForSubscription(env, row, creditPaise);
-      const refundAmount = unusedBalanceRefundPaise({
+      const expected = await creditedAmountsForSubscription(env, row, creditPaise);
+      const refundAmount = firstPaymentRefundPaise({
         paidPaise: paid,
-        payablePaise: credited.payablePaise,
-        refundPaise: credited.refundPaise
+        payablePaise: expected.payablePaise
       });
       if (refundAmount > 0) {
         await razorpayRequest(env, 'POST', `/payments/${encodeURIComponent(paymentId)}/refund`, {
           amount: refundAmount,
           notes: {
-            reason: 'unused_balance_credit',
+            reason: creditPaise > 0 ? 'unused_balance_credit' : 'first_payment_amount',
             workspace_id: workspaceId
           }
         });
         refundedAmount = formatPaise(refundAmount);
       }
     } catch {
-      // Plan still activates; credit refund can be handled manually if Razorpay rejects it.
+      // Plan still activates; an amount difference can be handled manually if Razorpay rejects the refund.
     }
   }
 
