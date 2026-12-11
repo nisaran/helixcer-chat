@@ -1590,16 +1590,16 @@ function renderBillingInvoicePreview() {
       </div>
       <div class="invoice-doc-title-wrap">
         <h3 class="invoice-doc-title">${escapeHtml(title)}</h3>
-        <p class="invoice-doc-meta">Invoice# <strong>${escapeHtml(invoiceNo)}</strong></p>
       </div>
     </header>
     <div class="invoice-doc-columns">
       <div class="invoice-doc-block">
         <h4>Bill To</h4>
         <p>${escapeHtml('Sample Customer Pvt Ltd\n12 MG Road\nBengaluru, Karnataka 560001\nIndia')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
-        <p style="margin-top:8px"><strong>Place Of Supply:</strong> Karnataka</p>
+        <p style="margin-top:8px">Place Of Supply: Karnataka</p>
       </div>
       <div class="invoice-doc-dates">
+        <div class="invoice-doc-meta">Invoice# <strong>${escapeHtml(invoiceNo)}</strong></div>
         <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
         <div>Terms : Due On Receipt</div>
       </div>
@@ -1629,9 +1629,9 @@ function renderBillingInvoicePreview() {
     </table>
     <div class="invoice-doc-totals">
       <div><span>Sub Total</span><span>${currency} ${escapeHtml(amounts.baseAmount)}</span></div>
-      <div><span>SGST</span><span>${currency} ${escapeHtml(gst.sgst)}</span></div>
-      <div><span>CGST</span><span>${currency} ${escapeHtml(gst.cgst)}</span></div>
-      <div><span>IGST</span><span>${currency} ${escapeHtml(gst.igst)}</span></div>
+      ${Number(gst.igst) > 0
+        ? `<div><span>IGST</span><span>${currency} ${escapeHtml(gst.igst)}</span></div>`
+        : `${Number(gst.sgst) > 0 ? `<div><span>SGST</span><span>${currency} ${escapeHtml(gst.sgst)}</span></div>` : ''}${Number(gst.cgst) > 0 ? `<div><span>CGST</span><span>${currency} ${escapeHtml(gst.cgst)}</span></div>` : ''}`}
       <div class="invoice-doc-grand"><span>Total</span><span>${currency} ${escapeHtml(amounts.totalAmount)}</span></div>
     </div>
     ${config.footerNote || config.terms ? `

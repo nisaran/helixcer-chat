@@ -6,6 +6,7 @@ import {
   invoiceGstComponents,
   issueWorkspaceInvoice,
   listWorkspaceInvoices,
+  servicePeriodThrough,
   workspaceInvoiceDocument
 } from '../src/subscription-invoices.js';
 import { createPlan } from '../src/plans.js';
@@ -72,8 +73,8 @@ test('subscription invoices are issued once per payment and can be listed', asyn
   const { env } = await database();
   const plan = await createPlan(env, {
     name: 'Basic',
-    baseAmountPaise: 19900,
-    taxRateBps: 1800,
+    baseAmount: '199.00',
+    taxPercent: '18.00',
     hsnSac: '998314'
   });
   const subscriptionRow = {
@@ -106,7 +107,55 @@ test('subscription invoices are issued once per payment and can be listed', asyn
   assert.doesNotMatch(html, /Balance Due/);
   assert.doesNotMatch(html, /Due Date/);
   assert.match(html, /IGST/);
+  assert.doesNotMatch(html, /SGST/);
+  assert.doesNotMatch(html, /CGST/);
+  assert.match(html, /Place Of Supply: Karnataka/);
+  assert.doesNotMatch(html, /<strong>Place Of Supply:/);
+  assert.match(html, /Invoice# <strong>[\s\S]*Invoice Date :/);
+  assert.match(html, /@page\{size:A4;margin:18mm\}/);
+  assert.match(html, /08\/12\/2024 – 07\/01\/2025/);
   assert.match(html, new RegExp(plan.item.price.taxAmount.replace('.', '\\.')));
+
+  const download = await workspaceInvoiceDocument(env, 'ws-1', first.invoiceId, { download: true });
+  assert.equal(download.headers.get('Content-Type'), 'application/pdf');
+  assert.match(download.headers.get('Content-Disposition') || '', /\.pdf"/);
+  const pdf = Buffer.from(await download.arrayBuffer()).toString('latin1');
+  assert.match(pdf, /^%PDF-1\.4/);
+  assert.match(pdf, new RegExp(first.invoiceNumber));
+  assert.match(pdf, /IGST/);
+  assert.doesNotMatch(pdf, /SGST/);
+  assert.match(pdf, /07\/01\/2025/);
+});
+
+test('intra-state invoices show SGST and CGST and omit IGST', async () => {
+  const { env, sqlite } = await database();
+  sqlite.exec(`UPDATE workspaces SET state='Kerala' WHERE workspace_id='ws-1'`);
+  const plan = await createPlan(env, {
+    name: 'Basic',
+    baseAmount: '199.00',
+    taxPercent: '18.00',
+    hsnSac: '998314'
+  });
+  const invoice = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_intra_1',
+    subscriptionRow: {
+      plan_id: plan.item.planId,
+      period_key: 'monthly',
+      razorpay_subscription_id: 'sub_intra_1',
+      current_start: '1733616000',
+      current_end: '1736294400'
+    }
+  });
+  const html = await (await workspaceInvoiceDocument(env, 'ws-1', invoice.invoiceId)).text();
+  assert.match(html, /SGST/);
+  assert.match(html, /CGST/);
+  assert.doesNotMatch(html, /IGST/);
+});
+
+test('service period ends the day before renewal', () => {
+  assert.equal(servicePeriodThrough('2027-01-08'), '2027-01-07');
+  assert.equal(servicePeriodThrough('2026-03-01'), '2026-02-28');
 });
 
 test('plan change invoices deduct unused base credit before GST', async () => {
