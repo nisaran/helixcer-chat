@@ -345,6 +345,22 @@ html.vv-keyboard-open .composer {
 .bills-actions-col { width: 1%; white-space: nowrap; text-align: right !important; }
 .bills-row-actions { display: inline-flex; gap: 8px; justify-content: flex-end; }
 .bills-empty { margin: 0; padding: 8px 0; }
+.bills-loading {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 120px; color: var(--muted); font-size: 14px;
+}
+.bills-loading[hidden] { display: none; }
+.bills-loading .auth-spinner { width: 22px; height: 22px; border-width: 2px; }
+.bills-pagination {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 12px;
+}
+.bills-pagination[hidden] { display: none; }
+.bills-page-meta { margin: 0; font-size: 12px; }
+.bills-pagination-controls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bills-page-size { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--muted); }
+.bills-page-size .compact-select { min-width: 78px; height: 32px; padding: 0 28px 0 10px; font-size: 12px; }
+.bills-page-chip { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .plan-ends {
   margin: 12px 16px 0;
   color: var(--ink-soft, #475569);
