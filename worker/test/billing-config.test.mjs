@@ -78,6 +78,44 @@ test('billing config saves seller and invoice display settings', async () => {
   assert.equal(invoiceItemLabel(saved.item, { name: 'Basic', description: 'Basic SaaS seat' }), 'Basic SaaS seat');
 });
 
+test('billing config saves the invoice number reset date', async () => {
+  const env = await database();
+  const saved = await updateBillingConfig(env, {
+    financialYearStartDay: 29,
+    financialYearStartMonth: 2,
+    financialYearEndDay: 28,
+    financialYearEndMonth: 2,
+    invoiceResetDay: 1,
+    invoiceResetMonth: 4
+  });
+  assert.equal(saved.item.financialYearStartDay, 29);
+  assert.equal(saved.item.financialYearStartMonth, 2);
+  assert.equal(saved.item.invoiceResetDay, 1);
+  assert.equal(saved.item.invoiceResetMonth, 4);
+
+  const kept = await updateBillingConfig(env, { companyName: 'Helixcer Enterprises' });
+  assert.equal(kept.item.invoiceResetDay, 1);
+  assert.equal(kept.item.invoiceResetMonth, 4);
+  assert.equal(kept.item.financialYearStartDay, 29);
+
+  const reloaded = await getBillingConfig(env);
+  assert.equal(reloaded.item.invoiceResetDay, 1);
+  assert.equal(reloaded.item.invoiceResetMonth, 4);
+
+  const disabled = await updateBillingConfig(env, { invoiceResetDay: 0, invoiceResetMonth: 0 });
+  assert.equal(disabled.item.invoiceResetDay, 0);
+  assert.equal(disabled.item.invoiceResetMonth, 0);
+
+  await assert.rejects(
+    () => updateBillingConfig(env, { invoiceResetDay: 31, invoiceResetMonth: 4 }),
+    /not valid for the selected month/
+  );
+  await assert.rejects(
+    () => updateBillingConfig(env, { invoiceResetDay: 1, invoiceResetMonth: 0 }),
+    /both a month and a date/
+  );
+});
+
 test('razorpay mappings are saved on plan periods and survive plan edits', async () => {
   const env = await database();
   const created = await createPlan(env, {

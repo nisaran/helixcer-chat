@@ -44,3 +44,23 @@ test('invoice sequence period key changes on reset date', () => {
   assert.equal(invoiceSequencePeriodKey(aprilIndia, '2026-03-31'), '2025-04-01');
   assert.equal(invoiceSequencePeriodKey(aprilIndia, '2026-04-01'), '2026-04-01');
 });
+
+test('29 February starts the financial year on 28 February outside leap years', () => {
+  const leapDayStart = {
+    ...aprilIndia,
+    financialYearStartDay: 29,
+    financialYearStartMonth: 2
+  };
+  assert.equal(financialYearLabel(leapDayStart, new Date('2027-02-27T00:00:00Z')), '2627');
+  assert.equal(financialYearLabel(leapDayStart, new Date('2027-02-28T00:00:00Z')), '2728');
+  assert.equal(financialYearLabel(leapDayStart, new Date('2028-02-28T00:00:00Z')), '2728');
+  assert.equal(financialYearLabel(leapDayStart, new Date('2028-02-29T00:00:00Z')), '2829');
+});
+
+test('29 February invoice reset uses 28 February outside leap years', () => {
+  const leapDayReset = { invoiceResetDay: 29, invoiceResetMonth: 2 };
+  assert.equal(invoiceSequencePeriodKey(leapDayReset, '2027-02-27'), '2026-02-29');
+  assert.equal(invoiceSequencePeriodKey(leapDayReset, '2027-02-28'), '2027-02-29');
+  assert.equal(invoiceSequencePeriodKey(leapDayReset, '2028-02-28'), '2027-02-29');
+  assert.equal(invoiceSequencePeriodKey(leapDayReset, '2028-02-29'), '2028-02-29');
+});
