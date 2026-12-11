@@ -135,13 +135,13 @@ Google Reviews channel connect is a separate OAuth flow. Register an additional 
 After connect, Helixcer:
 
 1. Pulls existing reviews into the inbox (`POST /api/channels/:id/sync-reviews`, also on confirm and via the minute cron).
-2. Registers `NEW_REVIEW` / `UPDATED_REVIEW` notifications when `GOOGLE_BUSINESS_PUBSUB_TOPIC` is set.
+2. Registers `NEW_REVIEW` / `UPDATED_REVIEW` notifications when `GOOGLE_BUSINESS_PUBSUB_TOPIC` is set, including on a later sync if a connected channel has not registered that topic yet.
 3. Accepts Pub/Sub push at `POST /webhooks/google-reviews-pubsub` (optionally protected by `GOOGLE_REVIEWS_WEBHOOK_TOKEN`).
 
 Cloud setup:
 
 1. Enable **My Business Notifications API** and **Cloud Pub/Sub API**.
-2. Create topic `GOOGLE_BUSINESS_PUBSUB_TOPIC` in the same GCP project as the OAuth client.
+2. Create topic `GOOGLE_BUSINESS_PUBSUB_TOPIC` in the same GCP project as the OAuth client. The topic is declared in `wrangler.toml` `[vars]`. Keep `GOOGLE_REVIEWS_WEBHOOK_TOKEN` as a Worker secret.
 3. Grant `mybusiness-api-pubsub@system.gserviceaccount.com` Pub/Sub Publisher on that topic.
 4. Create a **push** subscription to `https://api.chat.helixcer.com/webhooks/google-reviews-pubsub?token=<GOOGLE_REVIEWS_WEBHOOK_TOKEN>`.
 5. Ensure Business Profile API quota is approved for the project (Basic API Access if quota is zero).
