@@ -19931,7 +19931,9 @@
     if (confirmedPayment) {
       const refundNote = confirmedPayment.creditRefunded && Number(confirmedPayment.creditRefunded) > 0
         ? ` ₹${planAmountLabel(confirmedPayment.creditRefunded)} unused balance was credited.`
-        : "";
+        : confirmedPayment.creditApplied && Number(confirmedPayment.creditApplied) > 0
+          ? ` Unused balance ₹${planAmountLabel(confirmedPayment.creditApplied)} was applied.`
+          : "";
       showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
     } else {
       const appliedCreditNote = result?.credit?.creditAmount && Number(result.credit.creditAmount) > 0
@@ -20022,7 +20024,9 @@
       }
       const refundNote = confirmedPayment.creditRefunded && Number(confirmedPayment.creditRefunded) > 0
         ? ` ₹${planAmountLabel(confirmedPayment.creditRefunded)} unused balance was credited.`
-        : "";
+        : confirmedPayment.creditApplied && Number(confirmedPayment.creditApplied) > 0
+          ? ` Unused balance ₹${planAmountLabel(confirmedPayment.creditApplied)} was applied.`
+          : "";
       showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
       if (wasRequired) {
         setRoute("inbox");

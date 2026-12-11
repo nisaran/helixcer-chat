@@ -13,7 +13,10 @@ import {
   suspendExpiredBillingGrace,
   totalCountForPeriod,
   applyUnusedBaseCredit,
+  creditedSubscriptionCreateFields,
+  creditedSubscriptionStartAt,
   unusedBalancePaise,
+  unusedBalanceRefundPaise,
   verifyCheckoutSignature,
   verifyWebhookSignature,
   workspaceBillingComplete
@@ -137,6 +140,27 @@ test('unused base credit is deducted before GST is added', () => {
   assert.equal(covered.taxablePaise, 0);
   assert.equal(covered.taxPaise, 0);
   assert.equal(covered.payablePaise, 0);
+});
+
+test('credited checkout charges the payable amount and renews at the full plan price', () => {
+  const fields = creditedSubscriptionCreateFields({
+    periodKey: 'monthly',
+    payablePaise: 25802,
+    creditPaise: 18034,
+    fromDate: '2026-12-11'
+  });
+  assert.equal(fields.addons[0].item.amount, 25802);
+  assert.equal(fields.addons[0].item.currency, 'INR');
+  assert.equal(fields.start_at, creditedSubscriptionStartAt('monthly', '2026-12-11'));
+  assert.equal(fields.start_at, Math.floor(Date.parse('2027-01-11T00:00:00+05:30') / 1000));
+  assert.deepEqual(creditedSubscriptionCreateFields({
+    periodKey: 'monthly',
+    payablePaise: 47082,
+    creditPaise: 0,
+    fromDate: '2026-12-11'
+  }), {});
+  assert.equal(unusedBalanceRefundPaise({ paidPaise: 25802, payablePaise: 25802, refundPaise: 21280 }), 0);
+  assert.equal(unusedBalanceRefundPaise({ paidPaise: 47082, payablePaise: 25802, refundPaise: 21280 }), 21280);
 });
 
 test('paid subscriptions require complete workspace billing details', () => {

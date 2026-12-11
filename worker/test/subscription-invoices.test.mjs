@@ -172,6 +172,31 @@ test('service period ends the day before renewal', () => {
   assert.equal(servicePeriodThrough('2026-03-01'), '2026-02-28');
 });
 
+test('credited first invoice covers the term that starts on the payment day', async () => {
+  const { env } = await database();
+  const plan = await createPlan(env, {
+    name: 'Advanced',
+    baseAmount: '399.00',
+    taxPercent: '18.00',
+    hsnSac: '998314'
+  });
+  const invoice = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_credit_start',
+    invoiceDate: '2026-12-11',
+    subscriptionRow: {
+      plan_id: plan.item.planId,
+      period_key: 'monthly',
+      razorpay_subscription_id: 'sub_credit_start',
+      credit_paise: 18034
+    },
+    paidAmountPaise: 25802
+  });
+  assert.equal(invoice.periodStart, '2026-12-11');
+  assert.equal(invoice.periodEnd, '2027-01-11');
+  assert.equal(invoice.totalAmount, '258.02');
+});
+
 test('plan change invoices deduct unused base credit before GST', async () => {
   const { env } = await database();
   const plan = await createPlan(env, {

@@ -70,6 +70,48 @@ function amountFromPaise(paise) {
   return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+/** Refund only when Razorpay collected more than the credited amount payable. */
+export function unusedBalanceRefundPaise({ paidPaise, payablePaise, refundPaise }) {
+  const paid = Math.max(0, Math.round(Number(paidPaise) || 0));
+  const payable = Math.max(0, Math.round(Number(payablePaise) || 0));
+  const refund = Math.max(0, Math.round(Number(refundPaise) || 0));
+  if (!(paid > payable) || !(refund > 0)) return 0;
+  return Math.min(refund, paid - payable, paid);
+}
+
+/** Unix seconds for midnight Asia/Kolkata on the next billing anniversary. */
+export function creditedSubscriptionStartAt(periodKey, fromDate = businessToday()) {
+  const period = periodCatalog(periodKey);
+  const renewalDate = periodValidThrough(fromDate, period?.months || 1);
+  return Math.floor(Date.parse(`${renewalDate}T00:00:00+05:30`) / 1000);
+}
+
+/**
+ * Razorpay charges the plan amount when a subscription starts immediately.
+ * A future start plus an upfront amount charges only the credited payable amount now,
+ * then the full plan amount from the next renewal.
+ */
+export function creditedSubscriptionCreateFields({
+  periodKey,
+  payablePaise,
+  creditPaise,
+  fromDate = businessToday()
+} = {}) {
+  const credit = Math.max(0, Math.round(Number(creditPaise) || 0));
+  const payable = Math.max(0, Math.round(Number(payablePaise) || 0));
+  if (!(credit > 0) || !(payable > 0)) return {};
+  return {
+    start_at: creditedSubscriptionStartAt(periodKey, fromDate),
+    addons: [{
+      item: {
+        name: 'Amount payable after unused balance',
+        amount: payable,
+        currency: 'INR'
+      }
+    }]
+  };
+}
+
 export function creditedPlanPrice(basePaise, taxRateBps, creditBasePaise) {
   const applied = applyUnusedBaseCredit({ basePaise, taxRateBps, creditBasePaise });
   const rate = Math.max(0, Number(taxRateBps) || 0);
@@ -410,7 +452,11 @@ async function syncWorkspacePlanFromRazorpaySubscription(env, row, remote, princ
   const source = remote || row;
   const { cycleStart, cycleEnd } = razorpaySubscriptionCycleDates(source);
   const period = periodCatalog(row.period_key);
-  const effectiveFrom = cycleStart || businessToday();
+  const today = businessToday();
+  // A credited first payment starts the Razorpay cycle on the next renewal.
+  // Keep the paid term active from today until that cycle begins.
+  const cycleStarted = cycleStart && cycleStart <= today ? cycleStart : '';
+  const effectiveFrom = cycleStarted || today;
   const validThrough = period
     ? periodValidThrough(effectiveFrom, period.months)
     : (cycleEnd || '');
@@ -420,7 +466,8 @@ async function syncWorkspacePlanFromRazorpaySubscription(env, row, remote, princ
     FROM workspace_plans
     WHERE workspace_id=?1 AND plan_id=?2
     ORDER BY effective_from DESC, created_at DESC LIMIT 1`).bind(row.workspace_id, row.plan_id).first();
-  if (assignment?.assignment_id && cycleStart) {
+  if (assignment?.assignment_id && cycleStart && !cycleStarted) return;
+  if (assignment?.assignment_id && cycleStarted) {
     await env.DB.prepare(`UPDATE workspace_plans
       SET effective_from=?2, period_key=?3, validity_days=?4
       WHERE assignment_id=?1`)
@@ -437,9 +484,9 @@ async function syncWorkspacePlanFromRazorpaySubscription(env, row, remote, princ
     planId: row.plan_id,
     periodKey: row.period_key,
     effectiveFrom,
-    razorpaySourced: Boolean(cycleStart)
+    razorpaySourced: Boolean(cycleStarted)
   });
-  if (cycleStart && validityDays > 0) {
+  if (cycleStarted && validityDays > 0) {
     const latest = await env.DB.prepare(`SELECT assignment_id FROM workspace_plans
       WHERE workspace_id=?1 AND plan_id=?2 AND effective_from=?3
       ORDER BY created_at DESC LIMIT 1`)
@@ -745,6 +792,11 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
     total_count: totalCountForPeriod(periodKey),
     quantity: 1,
     customer_notify: 1,
+    ...creditedSubscriptionCreateFields({
+      periodKey,
+      payablePaise,
+      creditPaise
+    }),
     notes: {
       workspace_id: workspaceId,
       plan_id: planId,
@@ -857,7 +909,11 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
       const payment = await razorpayRequest(env, 'GET', `/payments/${encodeURIComponent(paymentId)}`);
       const paid = Math.max(0, Number(payment.amount) || 0);
       const credited = await creditedAmountsForSubscription(env, row, creditPaise);
-      const refundAmount = Math.min(credited.refundPaise, paid);
+      const refundAmount = unusedBalanceRefundPaise({
+        paidPaise: paid,
+        payablePaise: credited.payablePaise,
+        refundPaise: credited.refundPaise
+      });
       if (refundAmount > 0) {
         await razorpayRequest(env, 'POST', `/payments/${encodeURIComponent(paymentId)}/refund`, {
           amount: refundAmount,
@@ -916,7 +972,8 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
     activated: ['active', 'authenticated'].includes(status),
     status,
     subscriptionId,
-    creditRefunded: refundedAmount
+    creditRefunded: refundedAmount,
+    creditApplied: creditPaise > 0 ? formatPaise(creditPaise) : '0.00'
   };
 }
 
