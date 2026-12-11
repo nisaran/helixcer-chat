@@ -770,17 +770,108 @@ export async function workspacePlanState(env, workspaceId) {
   }
 }
 
+function isTrialPlan(plan) {
+  return (Number(plan?.base_amount_paise) || 0) <= 0 && (Number(plan?.validity_days) || 0) > 0;
+}
+
+function assignmentOrder(left, right) {
+  const byDate = String(left.effective_from || '').localeCompare(String(right.effective_from || ''));
+  if (byDate) return byDate;
+  return String(left.created_at || '').localeCompare(String(right.created_at || ''));
+}
+
+/** Days already used on this trial, counted as inclusive calendar days the trial was in effect. */
+export async function remainingTrialDays(env, workspaceId, planId, today = businessToday()) {
+  const plan = await env.DB.prepare('SELECT plan_id, base_amount_paise, validity_days FROM plans WHERE plan_id=?1')
+    .bind(planId).first();
+  if (!isTrialPlan(plan)) return null;
+  const validity = Number(plan.validity_days) || 0;
+  const rows = await assignmentsFor(env, workspaceId);
+  const governing = governingAssignments(rows);
+  const governingIds = new Set(governing.map(row => row.assignment_id));
+  const ordered = [...rows].sort(assignmentOrder);
+  let used = 0;
+  for (const row of ordered) {
+    if (row.plan_id !== planId || row.effective_from > today) continue;
+    const granted = assignmentValidityDays(row) || validity;
+    const through = assignmentValidThrough(row);
+    let days = 0;
+    if (!governingIds.has(row.assignment_id)) {
+      days = 1;
+    } else {
+      const next = governing
+        .filter(item => item.assignment_id !== row.assignment_id)
+        .filter(item => assignmentOrder(row, item) < 0)
+        .sort(assignmentOrder)[0];
+      let end = through || today;
+      if (next) {
+        if (next.effective_from <= row.effective_from) end = row.effective_from;
+        else {
+          const dayBefore = addCalendarDays(next.effective_from, -1);
+          end = through && through < dayBefore ? through : dayBefore;
+        }
+      }
+      if (end > today) end = today;
+      if (through && end > through) end = through;
+      days = next && next.effective_from <= row.effective_from
+        ? 1
+        : inclusiveDayCount(row.effective_from, end);
+    }
+    used += Math.min(Math.max(0, days), granted || days);
+  }
+  return Math.max(0, validity - used);
+}
+
+export async function clientTrialRemaining(env, workspaceId) {
+  let rows = [];
+  try {
+    const result = await env.DB.prepare('SELECT plan_id, base_amount_paise, validity_days FROM plans').all();
+    rows = result.results || [];
+  } catch (error) {
+    if (/no such table|no such column/i.test(String(error?.message || error))) return {};
+    throw error;
+  }
+  const remaining = {};
+  for (const row of rows) {
+    if (!isTrialPlan(row)) continue;
+    remaining[row.plan_id] = await remainingTrialDays(env, workspaceId, row.plan_id);
+  }
+  return remaining;
+}
+
+export async function assertClientPlanChangeAllowed(env, workspaceId, planId) {
+  const current = await effectivePlan(env, workspaceId);
+  if (!current?.planId || current.planId === planId) return current;
+  const currentPlan = await env.DB.prepare('SELECT base_amount_paise FROM plans WHERE plan_id=?1')
+    .bind(current.planId).first();
+  const targetPlan = await env.DB.prepare('SELECT base_amount_paise FROM plans WHERE plan_id=?1')
+    .bind(planId).first();
+  const currentBase = Number(currentPlan?.base_amount_paise) || 0;
+  const targetBase = Number(targetPlan?.base_amount_paise) || 0;
+  if (targetBase < currentBase) {
+    const until = current.validThrough ? ` on ${current.validThrough}` : '';
+    throw planError(400, `Cancel the current plan first. After it ends${until}, you can start any plan.`);
+  }
+  return current;
+}
+
 export async function assignWorkspacePlan(env, principal, workspaceId, payload) {
   const workspace = await env.DB.prepare(`SELECT workspace_id,kind FROM workspaces WHERE workspace_id=?1`)
     .bind(workspaceId).first();
   if (!workspace || workspace.kind !== 'client') throw planError(404, 'Client workspace not found.');
-  const plan = await env.DB.prepare('SELECT plan_id,status,name FROM plans WHERE plan_id=?1')
+  const plan = await env.DB.prepare('SELECT plan_id,status,name,base_amount_paise,validity_days FROM plans WHERE plan_id=?1')
     .bind(String(payload?.planId || '')).first();
   if (!plan) throw planError(404, 'Plan not found.');
   if (plan.status !== 'active') throw planError(409, 'Inactive plans cannot be applied. Choose an active plan.');
   const effectiveFrom = cleanDate(payload?.effectiveFrom);
   if (!payload?.razorpaySourced && effectiveFrom < businessToday()) {
     throw planError(400, 'Choose today or a later date. A plan cannot start in the past.');
+  }
+  if (payload?.clientChoice) {
+    const current = await assertClientPlanChangeAllowed(env, workspaceId, plan.plan_id);
+    if (current?.planId === plan.plan_id && isTrialPlan(plan)) {
+      return { ok: true, ...(await workspacePlanState(env, workspaceId)) };
+    }
   }
   let periodKey = String(payload?.periodKey || '').trim();
   let period = periodKey ? periodCatalog(periodKey) : null;
@@ -789,9 +880,14 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
     periodKey = await defaultPeriodKey(env, plan.plan_id);
     period = periodKey ? periodCatalog(periodKey) : null;
   }
-  const validityDays = period
+  let validityDays = period
     ? inclusiveDayCount(effectiveFrom, periodValidThrough(effectiveFrom, period.months))
     : 0;
+  if (payload?.clientChoice && isTrialPlan(plan) && !period) {
+    const remaining = await remainingTrialDays(env, workspaceId, plan.plan_id);
+    if (!(remaining > 0)) throw planError(400, 'This trial has no remaining days.');
+    validityDays = remaining;
+  }
   const autoRenew = payload?.allowAutoRenew === true && payload?.autoRenew === true ? 1 : 0;
   if (autoRenew && !period && !(await planValidityDays(env, plan.plan_id))) {
     throw planError(400, 'Auto renew needs a plan that expires on its normal end date.');
