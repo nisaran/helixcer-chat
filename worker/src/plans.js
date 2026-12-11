@@ -551,6 +551,12 @@ export function assignmentValidThrough(row) {
     return calendarThrough;
   }
   const days = assignmentValidity(row);
+  if (!days) {
+    const keys = Array.isArray(row.plan_period_keys) ? row.plan_period_keys : [];
+    const key = keys.includes('monthly') ? 'monthly' : keys.find(item => periodCatalog(item));
+    const fallback = periodCatalog(key);
+    if (fallback) return periodValidThrough(row.effective_from, fallback.months);
+  }
   return planValidThrough(row.effective_from, days);
 }
 
@@ -568,6 +574,23 @@ function normalizeAssignmentRows(rows) {
   }));
 }
 
+async function withPlanPeriods(env, rows) {
+  const normalized = normalizeAssignmentRows(rows);
+  try {
+    const result = await env.DB.prepare('SELECT plan_id, period_key FROM plan_periods').all();
+    const byPlan = new Map();
+    for (const item of result.results || []) {
+      const list = byPlan.get(item.plan_id) || [];
+      list.push(String(item.period_key || ''));
+      byPlan.set(item.plan_id, list);
+    }
+    return normalized.map(row => ({ ...row, plan_period_keys: byPlan.get(row.plan_id) || [] }));
+  } catch (error) {
+    if (/no such table|no such column/i.test(String(error?.message || error))) return normalized;
+    throw error;
+  }
+}
+
 async function assignmentsFor(env, workspaceId) {
   try {
     const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,a.created_by_email,
@@ -575,7 +598,7 @@ async function assignmentsFor(env, workspaceId) {
         p.name,p.status,p.features_json,p.limits_json,p.validity_days
       FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
       WHERE a.workspace_id=?1`).bind(workspaceId).all();
-    return normalizeAssignmentRows(result.results);
+    return withPlanPeriods(env, result.results);
   } catch (error) {
     if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
     try {
@@ -584,14 +607,14 @@ async function assignmentsFor(env, workspaceId) {
           p.name,p.status,p.features_json,p.limits_json,p.validity_days
         FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
         WHERE a.workspace_id=?1`).bind(workspaceId).all();
-      return normalizeAssignmentRows(result.results);
+      return withPlanPeriods(env, result.results);
     } catch (inner) {
       if (!/no such column|has no column named/i.test(String(inner?.message || inner))) throw inner;
       const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
           p.name,p.status,p.features_json,p.limits_json,p.validity_days
         FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
         WHERE a.workspace_id=?1`).bind(workspaceId).all();
-      return normalizeAssignmentRows(result.results);
+      return withPlanPeriods(env, result.results);
     }
   }
 }

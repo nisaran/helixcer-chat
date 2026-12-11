@@ -394,6 +394,33 @@ test('auto renew without payment applies only when an admin enables it', async (
   assert.equal((await renewDueAutoRenewals(env, 'client-1')).renewed, 0);
 });
 
+test('an earlier manual plan without a period still ends on the normal date from its start', async () => {
+  const env = await database();
+  const today = businessToday();
+  const basic = await createPlan(env, {
+    name: 'Basic',
+    baseAmount: '199',
+    taxPercent: '18',
+    billingPeriods: true
+  });
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days,auto_renew)
+    VALUES ('open-1','client-1',?1,?2,'2020-01-01T00:00:00.000Z','owner@example.com','',0,0)`)
+    .bind(basic.item.planId, today).run();
+  const active = await effectivePlan(env, 'client-1');
+  assert.equal(active.validThrough, periodValidThrough(today, 1));
+  assert.equal(active.autoRenew, false);
+
+  await env.DB.prepare(`DELETE FROM workspace_plans WHERE workspace_id='client-1'`).run();
+  const start = addCalendarMonths(today, -2);
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days,auto_renew)
+    VALUES ('open-2','client-1',?1,?2,'2020-01-01T00:00:00.000Z','owner@example.com','',0,0)`)
+    .bind(basic.item.planId, start).run();
+  assert.equal(await effectivePlan(env, 'client-1'), null);
+  assert.equal((await workspacePlanState(env, 'client-1')).expired.validThrough, periodValidThrough(start, 1));
+});
+
 test('plan migration creates the catalog tables', async () => {
   const sql = await readFile(new URL('../migrations/0037_plans.sql', import.meta.url), 'utf8');
   assert.match(sql, /CREATE TABLE IF NOT EXISTS plans/);
