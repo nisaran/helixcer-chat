@@ -27,6 +27,9 @@ The initial migration seeds one empty workspace, never an administrator. On the 
 Public Worker variables in `wrangler.toml`:
 
 - `APP_ORIGIN`: dashboard origin used for safe post-login redirects.
+- `GOOGLE_BUSINESS_REDIRECT_URI`: Google Reviews OAuth callback, `https://api.chat.helixcer.com/auth/google-business/callback`.
+- `META_INSTAGRAM_OAUTH_REDIRECT_URI` and `META_MESSENGER_OAUTH_REDIRECT_URI`: shared Meta OAuth callback, `https://api.chat.helixcer.com/auth/meta/callback`.
+- `keep_vars = true` keeps dashboard variables that are not listed in `wrangler.toml` when the Worker is deployed.
 - `ALLOWED_ORIGINS`: exact comma-separated browser origins; wildcards are not accepted. Include the client dashboard and the admin panel, for example `https://app.chat.helixcer.com,https://chat.helixcer.com,https://admin.chat.helixcer.com`.
 - No workspace ID variable is required. The single workspace is resolved from D1 by its `default` slug (or as the only workspace), and its internal ID is a generated UUID.
 - `SESSION_TTL_SECONDS`: defaults to seven days and is capped at 30 days.
@@ -48,6 +51,7 @@ npx wrangler secret put META_APP_SECRET
 npx wrangler secret put META_EMBEDDED_SIGNUP_CONFIG_ID
 npx wrangler secret put META_INSTAGRAM_LOGIN_CONFIG_ID
 npx wrangler secret put META_MESSENGER_LOGIN_CONFIG_ID
+npx wrangler secret put META_WEBHOOK_VERIFY_TOKEN
 npx wrangler secret put BOOTSTRAP_OWNER_EMAIL
 npx wrangler secret put CHANNEL_CREDENTIALS_KEY
 npx wrangler secret put RAZORPAY_API_KEY
