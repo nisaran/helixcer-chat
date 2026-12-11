@@ -19777,61 +19777,127 @@
   }
 
   let billsPageRender = 0;
+  let billsItems = [];
+  let billsPage = 1;
+  let billsPageSize = "2";
+
+  function billsVisiblePageSize() {
+    return billsPageSize === "all" ? Math.max(billsItems.length, 1) : Math.max(1, Number(billsPageSize) || 2);
+  }
+
+  function paintBillsPage() {
+    const tbody = $("billsTableBody");
+    const wrap = $("billsTableWrap");
+    const empty = $("billsEmpty");
+    const pagination = $("billsPagination");
+    if (!tbody) return;
+    tbody.replaceChildren();
+    if (!billsItems.length) {
+      if (wrap) wrap.hidden = true;
+      if (pagination) pagination.hidden = true;
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+    if (wrap) wrap.hidden = false;
+    const pageSize = billsVisiblePageSize();
+    const totalPages = Math.max(1, Math.ceil(billsItems.length / pageSize));
+    if (billsPage > totalPages) billsPage = totalPages;
+    if (billsPage < 1) billsPage = 1;
+    const start = (billsPage - 1) * pageSize;
+    const visible = billsItems.slice(start, start + pageSize);
+    visible.forEach((invoice) => {
+      const row = document.createElement("tr");
+      const numberCell = document.createElement("td");
+      numberCell.textContent = invoice.invoiceNumber || "Invoice";
+      const dateCell = document.createElement("td");
+      dateCell.className = "hide-sm";
+      dateCell.textContent = invoice.invoiceDate ? formatCalendarDate(invoice.invoiceDate) : "—";
+      const amountCell = document.createElement("td");
+      amountCell.textContent = `₹${invoice.totalAmount || "0.00"}`;
+      const actionsCell = document.createElement("td");
+      actionsCell.className = "bills-actions-col";
+      const actions = document.createElement("div");
+      actions.className = "bills-row-actions";
+      const viewButton = document.createElement("button");
+      viewButton.type = "button";
+      viewButton.className = "secondary-button compact-button";
+      viewButton.textContent = "View";
+      viewButton.dataset.action = "view-invoice";
+      viewButton.dataset.invoiceId = invoice.invoiceId;
+      const downloadButton = document.createElement("a");
+      downloadButton.className = "secondary-button compact-button";
+      downloadButton.textContent = "Download";
+      downloadButton.href = state.api.subscriptionInvoiceUrl(invoice.invoiceId, { download: true });
+      downloadButton.setAttribute("download", "");
+      actions.append(viewButton, downloadButton);
+      actionsCell.append(actions);
+      row.append(numberCell, dateCell, amountCell, actionsCell);
+      tbody.append(row);
+    });
+    if (pagination) pagination.hidden = false;
+    const meta = $("billsPageMeta");
+    if (meta) {
+      const last = Math.min(start + visible.length, billsItems.length);
+      meta.textContent = `${start + 1}–${last} of ${billsItems.length}`;
+    }
+    const label = $("billsPageLabel");
+    if (label) label.textContent = `Page ${billsPage} of ${totalPages}`;
+    const prev = $("billsPrevPage");
+    const next = $("billsNextPage");
+    if (prev) prev.disabled = billsPage <= 1 || billsPageSize === "all";
+    if (next) next.disabled = billsPage >= totalPages || billsPageSize === "all";
+    const size = $("billsPageSize");
+    if (size && size.value !== billsPageSize) size.value = billsPageSize;
+  }
+
   async function renderBillsPage() {
     const tbody = $("billsTableBody");
     const wrap = $("billsTableWrap");
     const empty = $("billsEmpty");
     const error = $("billsPageError");
+    const loading = $("billsLoading");
+    const pagination = $("billsPagination");
     if (!tbody || !state.api) return;
     const renderId = ++billsPageRender;
+    billsPage = 1;
+    billsPageSize = "2";
+    billsItems = [];
     error.hidden = true;
     empty.hidden = true;
     if (wrap) wrap.hidden = true;
+    if (pagination) pagination.hidden = true;
+    if (loading) loading.hidden = false;
     tbody.replaceChildren();
     try {
       const data = await state.api.listSubscriptionInvoices();
       if (renderId !== billsPageRender) return;
-      const items = Array.isArray(data?.items) ? data.items : [];
-      if (!items.length) {
-        empty.hidden = false;
-        return;
-      }
-      if (wrap) wrap.hidden = false;
-      items.forEach((invoice) => {
-        const row = document.createElement("tr");
-        const numberCell = document.createElement("td");
-        numberCell.textContent = invoice.invoiceNumber || "Invoice";
-        const dateCell = document.createElement("td");
-        dateCell.className = "hide-sm";
-        dateCell.textContent = invoice.invoiceDate ? formatCalendarDate(invoice.invoiceDate) : "—";
-        const amountCell = document.createElement("td");
-        amountCell.textContent = `₹${invoice.totalAmount || "0.00"}`;
-        const actionsCell = document.createElement("td");
-        actionsCell.className = "bills-actions-col";
-        const actions = document.createElement("div");
-        actions.className = "bills-row-actions";
-        const viewButton = document.createElement("button");
-        viewButton.type = "button";
-        viewButton.className = "secondary-button compact-button";
-        viewButton.textContent = "View";
-        viewButton.dataset.action = "view-invoice";
-        viewButton.dataset.invoiceId = invoice.invoiceId;
-        const downloadButton = document.createElement("a");
-        downloadButton.className = "secondary-button compact-button";
-        downloadButton.textContent = "Download";
-        downloadButton.href = state.api.subscriptionInvoiceUrl(invoice.invoiceId, { download: true });
-        downloadButton.setAttribute("download", "");
-        actions.append(viewButton, downloadButton);
-        actionsCell.append(actions);
-        row.append(numberCell, dateCell, amountCell, actionsCell);
-        tbody.append(row);
-      });
+      billsItems = Array.isArray(data?.items) ? data.items : [];
+      paintBillsPage();
     } catch (loadError) {
       if (renderId !== billsPageRender) return;
       error.hidden = false;
       error.textContent = loadError.message || "Invoices could not be loaded.";
+    } finally {
+      if (renderId === billsPageRender && loading) loading.hidden = true;
     }
   }
+
+  $("billsPageSize")?.addEventListener("change", (event) => {
+    const value = String(event.currentTarget.value || "2");
+    billsPageSize = ["2", "10", "100", "1000", "all"].includes(value) ? value : "2";
+    billsPage = 1;
+    paintBillsPage();
+  });
+  $("billsPrevPage")?.addEventListener("click", () => {
+    if (billsPage <= 1) return;
+    billsPage -= 1;
+    paintBillsPage();
+  });
+  $("billsNextPage")?.addEventListener("click", () => {
+    billsPage += 1;
+    paintBillsPage();
+  });
 
   function openSubscriptionInvoice(invoiceId) {
     const url = state.api?.subscriptionInvoiceUrl?.(invoiceId);

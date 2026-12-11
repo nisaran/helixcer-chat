@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261211-workspace-locale">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261211-bills-pages">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261211-workspace-locale" defer></script>
+  <script src="./assets/app.js?v=20261211-bills-pages" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1632,6 +1632,10 @@
         </div>
         <p class="auth-alert" id="billsPageError" hidden></p>
         <section class="surface settings-surface bills-surface" aria-label="Subscription invoices">
+          <div class="bills-loading" id="billsLoading" role="status" aria-live="polite" hidden>
+            <span class="auth-spinner" aria-hidden="true"></span>
+            <span>Loading bills and payments…</span>
+          </div>
           <div class="bills-table-wrap" id="billsTableWrap" hidden>
             <table class="data-table bills-table">
               <thead>
@@ -1644,6 +1648,24 @@
               </thead>
               <tbody id="billsTableBody"></tbody>
             </table>
+          </div>
+          <div class="bills-pagination" id="billsPagination" hidden>
+            <p class="subtle bills-page-meta" id="billsPageMeta"></p>
+            <div class="bills-pagination-controls">
+              <label class="bills-page-size" for="billsPageSize">
+                <span>Rows</span>
+                <select class="compact-select" id="billsPageSize">
+                  <option value="2" selected>2</option>
+                  <option value="10">10</option>
+                  <option value="100">100</option>
+                  <option value="1000">1000</option>
+                  <option value="all">All</option>
+                </select>
+              </label>
+              <button class="secondary-button compact-button" type="button" id="billsPrevPage">Prev</button>
+              <span class="bills-page-chip" id="billsPageLabel">Page 1 of 1</span>
+              <button class="secondary-button compact-button" type="button" id="billsNextPage">Next</button>
+            </div>
           </div>
           <p class="field-help bills-empty" id="billsEmpty" hidden>No invoices yet. Invoices are created after each successful subscription payment.</p>
         </section>

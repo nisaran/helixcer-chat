@@ -425,7 +425,7 @@ export async function listWorkspaceInvoices(env, workspaceId, { sync = true, fet
   }
   try {
     const result = await env.DB.prepare(`SELECT * FROM workspace_invoices
-      WHERE workspace_id=?1 ORDER BY invoice_date DESC, created_at DESC LIMIT 200`)
+      WHERE workspace_id=?1 ORDER BY invoice_date DESC, created_at DESC`)
       .bind(workspaceId).all();
     const items = (result?.results || []).map(invoiceView);
     return { ok: true, items };
