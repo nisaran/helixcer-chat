@@ -391,11 +391,11 @@ export async function syncWorkspaceInvoicesFromRazorpay(env, workspaceId, { fetc
       payments = Array.isArray(payload?.items) ? payload.items : [];
     } catch {
       if (row.last_payment_id) {
-        payments = [{ id: row.last_payment_id, status: 'captured', amount: 0, created_at: Math.floor(Date.now() / 1000) }];
+        payments = [{ id: row.last_payment_id, status: 'captured', amount: 0, created_at: row.current_start }];
       }
     }
     if (!payments.length && row.last_payment_id) {
-      payments = [{ id: row.last_payment_id, status: 'captured', amount: 0, created_at: Math.floor(Date.now() / 1000) }];
+      payments = [{ id: row.last_payment_id, status: 'captured', amount: 0, created_at: row.current_start }];
     }
     for (const payment of payments) {
       const status = String(payment?.status || '').toLowerCase();
@@ -407,7 +407,7 @@ export async function syncWorkspaceInvoicesFromRazorpay(env, workspaceId, { fetc
         paymentId,
         subscriptionRow: row,
         remoteSubscription: null,
-        invoiceDate: razorpayUnixToBusinessDate(payment.created_at),
+        invoiceDate: razorpayUnixToBusinessDate(payment.created_at) || razorpayUnixToBusinessDate(row.current_start),
         paidAmountPaise: Number(payment.amount) || 0
       });
     }
