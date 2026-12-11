@@ -551,6 +551,12 @@ export function assignmentValidThrough(row) {
     return calendarThrough;
   }
   const days = assignmentValidity(row);
+  if (!days) {
+    const keys = Array.isArray(row.plan_period_keys) ? row.plan_period_keys : [];
+    const key = keys.includes('monthly') ? 'monthly' : keys.find(item => periodCatalog(item));
+    const fallback = periodCatalog(key);
+    if (fallback) return periodValidThrough(row.effective_from, fallback.months);
+  }
   return planValidThrough(row.effective_from, days);
 }
 
@@ -568,21 +574,48 @@ function normalizeAssignmentRows(rows) {
   }));
 }
 
+async function withPlanPeriods(env, rows) {
+  const normalized = normalizeAssignmentRows(rows);
+  try {
+    const result = await env.DB.prepare('SELECT plan_id, period_key FROM plan_periods').all();
+    const byPlan = new Map();
+    for (const item of result.results || []) {
+      const list = byPlan.get(item.plan_id) || [];
+      list.push(String(item.period_key || ''));
+      byPlan.set(item.plan_id, list);
+    }
+    return normalized.map(row => ({ ...row, plan_period_keys: byPlan.get(row.plan_id) || [] }));
+  } catch (error) {
+    if (/no such table|no such column/i.test(String(error?.message || error))) return normalized;
+    throw error;
+  }
+}
+
 async function assignmentsFor(env, workspaceId) {
   try {
     const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,a.created_by_email,
-        a.period_key,a.validity_days AS assignment_validity_days,
+        a.period_key,a.validity_days AS assignment_validity_days,a.auto_renew,
         p.name,p.status,p.features_json,p.limits_json,p.validity_days
       FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
       WHERE a.workspace_id=?1`).bind(workspaceId).all();
-    return normalizeAssignmentRows(result.results);
+    return withPlanPeriods(env, result.results);
   } catch (error) {
     if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
-    const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
-        p.name,p.status,p.features_json,p.limits_json,p.validity_days
-      FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
-      WHERE a.workspace_id=?1`).bind(workspaceId).all();
-    return normalizeAssignmentRows(result.results);
+    try {
+      const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,a.created_by_email,
+          a.period_key,a.validity_days AS assignment_validity_days,
+          p.name,p.status,p.features_json,p.limits_json,p.validity_days
+        FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+        WHERE a.workspace_id=?1`).bind(workspaceId).all();
+      return withPlanPeriods(env, result.results);
+    } catch (inner) {
+      if (!/no such column|has no column named/i.test(String(inner?.message || inner))) throw inner;
+      const result = await env.DB.prepare(`SELECT a.assignment_id,a.workspace_id,a.plan_id,a.effective_from,a.created_at,
+          p.name,p.status,p.features_json,p.limits_json,p.validity_days
+        FROM workspace_plans a JOIN plans p ON p.plan_id=a.plan_id
+        WHERE a.workspace_id=?1`).bind(workspaceId).all();
+      return withPlanPeriods(env, result.results);
+    }
   }
 }
 
@@ -650,6 +683,7 @@ function assignmentView(row) {
     validThrough: assignmentValidThrough(row),
     periodKey: row.period_key || '',
     periodLabel: periodCatalog(row.period_key)?.label || '',
+    autoRenew: Number(row.auto_renew) === 1,
     features: normalizeFeatures(parseJson(row.features_json, {})),
     limits: normalizeLimits(parseJson(row.limits_json, {}))
   };
@@ -657,6 +691,7 @@ function assignmentView(row) {
 
 export async function workspacePlanState(env, workspaceId) {
   try {
+    await renewDueAutoRenewals(env, workspaceId);
     const rows = await assignmentsFor(env, workspaceId);
     const today = businessToday();
     const { current, scheduled, expired } = splitAssignments(rows, today);
@@ -684,32 +719,135 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
   if (!payload?.razorpaySourced && effectiveFrom < businessToday()) {
     throw planError(400, 'Choose today or a later date. A plan cannot start in the past.');
   }
-  const periodKey = String(payload?.periodKey || '').trim();
-  const period = periodKey ? periodCatalog(periodKey) : null;
+  let periodKey = String(payload?.periodKey || '').trim();
+  let period = periodKey ? periodCatalog(periodKey) : null;
   if (periodKey && !period) throw planError(400, 'Choose a monthly, quarterly, half yearly, or yearly period.');
+  if (!periodKey && !payload?.razorpaySourced) {
+    periodKey = await defaultPeriodKey(env, plan.plan_id);
+    period = periodKey ? periodCatalog(periodKey) : null;
+  }
   const validityDays = period
     ? inclusiveDayCount(effectiveFrom, periodValidThrough(effectiveFrom, period.months))
     : 0;
-  const now = new Date().toISOString();
-  const assignmentId = crypto.randomUUID();
-  const email = principal?.user?.email || '';
+  const autoRenew = payload?.allowAutoRenew === true && payload?.autoRenew === true ? 1 : 0;
+  if (autoRenew && !period && !(await planValidityDays(env, plan.plan_id))) {
+    throw planError(400, 'Auto renew needs a plan that expires on its normal end date.');
+  }
+  await insertWorkspacePlan(env, {
+    assignmentId: crypto.randomUUID(),
+    workspaceId,
+    planId: plan.plan_id,
+    effectiveFrom,
+    createdAt: new Date().toISOString(),
+    email: principal?.user?.email || '',
+    periodKey,
+    validityDays,
+    autoRenew
+  });
+  return { ok: true, ...(await workspacePlanState(env, workspaceId)) };
+}
+
+async function planValidityDays(env, planId) {
+  const row = await env.DB.prepare('SELECT validity_days FROM plans WHERE plan_id=?1').bind(planId).first();
+  return Number(row?.validity_days) || 0;
+}
+
+async function defaultPeriodKey(env, planId) {
+  try {
+    const result = await env.DB.prepare(`SELECT period_key FROM plan_periods WHERE plan_id=?1 ORDER BY sort_order, period_key`).bind(planId).all();
+    const keys = (result.results || []).map(row => String(row.period_key || '')).filter(key => periodCatalog(key));
+    if (keys.includes('monthly')) return 'monthly';
+    return keys[0] || '';
+  } catch (error) {
+    if (/no such table|no such column/i.test(String(error?.message || error))) return '';
+    throw error;
+  }
+}
+
+async function insertWorkspacePlan(env, row) {
   try {
     await env.DB.prepare(`INSERT INTO workspace_plans
-        (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
-      .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, email, periodKey, validityDays).run();
+        (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days,auto_renew)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`)
+      .bind(row.assignmentId, row.workspaceId, row.planId, row.effectiveFrom, row.createdAt, row.email, row.periodKey, row.validityDays, row.autoRenew ? 1 : 0).run();
   } catch (error) {
     if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
-    await env.DB.prepare(`INSERT INTO workspace_plans
-        (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email)
-      VALUES (?1,?2,?3,?4,?5,?6)
-      ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
-        plan_id=excluded.plan_id,
-        created_at=excluded.created_at,
-        created_by_email=excluded.created_by_email`)
-      .bind(assignmentId, workspaceId, plan.plan_id, effectiveFrom, now, email).run();
+    if (row.autoRenew) throw planError(503, 'Auto renew is not ready yet. Apply database migrations first.');
+    try {
+      await env.DB.prepare(`INSERT INTO workspace_plans
+          (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+        .bind(row.assignmentId, row.workspaceId, row.planId, row.effectiveFrom, row.createdAt, row.email, row.periodKey, row.validityDays).run();
+    } catch (inner) {
+      if (!/no such column|has no column named/i.test(String(inner?.message || inner))) throw inner;
+      await env.DB.prepare(`INSERT INTO workspace_plans
+          (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email)
+        VALUES (?1,?2,?3,?4,?5,?6)
+        ON CONFLICT(workspace_id, effective_from) DO UPDATE SET
+          plan_id=excluded.plan_id,
+          created_at=excluded.created_at,
+          created_by_email=excluded.created_by_email`)
+        .bind(row.assignmentId, row.workspaceId, row.planId, row.effectiveFrom, row.createdAt, row.email).run();
+    }
   }
-  return { ok: true, ...(await workspacePlanState(env, workspaceId)) };
+}
+
+/** Renew admin-applied special-client plans after their normal end date, without payment. */
+export async function renewDueAutoRenewals(env, workspaceId = '') {
+  const today = businessToday();
+  let rows;
+  try {
+    const sql = workspaceId
+      ? `SELECT DISTINCT workspace_id FROM workspace_plans WHERE auto_renew=1 AND workspace_id=?1`
+      : `SELECT DISTINCT workspace_id FROM workspace_plans WHERE auto_renew=1`;
+    const result = workspaceId
+      ? await env.DB.prepare(sql).bind(workspaceId).all()
+      : await env.DB.prepare(sql).all();
+    rows = result.results || [];
+  } catch (error) {
+    if (/no such table|no such column/i.test(String(error?.message || error))) return { renewed: 0 };
+    throw error;
+  }
+  let renewed = 0;
+  for (const item of rows) {
+    renewed += await renewWorkspaceAutoRenewal(env, item.workspace_id, today);
+  }
+  return { renewed };
+}
+
+async function renewWorkspaceAutoRenewal(env, workspaceId, today) {
+  let renewed = 0;
+  for (let step = 0; step < 36; step += 1) {
+    const assignments = await assignmentsFor(env, workspaceId);
+    const governing = governingAssignments(assignments);
+    const started = governing
+      .filter(row => row.effective_from <= today)
+      .sort((a, b) => b.effective_from.localeCompare(a.effective_from) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const latest = started[0];
+    if (!latest || Number(latest.auto_renew) !== 1) return renewed;
+    const through = assignmentValidThrough(latest);
+    if (!through || today <= through) return renewed;
+    const nextFrom = addCalendarDays(through, 1);
+    const already = governing.some(row => row.effective_from >= nextFrom);
+    if (already) return renewed;
+    const period = periodCatalog(latest.period_key);
+    const validityDays = period
+      ? inclusiveDayCount(nextFrom, periodValidThrough(nextFrom, period.months))
+      : Number(latest.assignment_validity_days) || 0;
+    await insertWorkspacePlan(env, {
+      assignmentId: crypto.randomUUID(),
+      workspaceId,
+      planId: latest.plan_id,
+      effectiveFrom: nextFrom,
+      createdAt: new Date().toISOString(),
+      email: 'auto-renew@helixcer.com',
+      periodKey: latest.period_key || '',
+      validityDays,
+      autoRenew: 1
+    });
+    renewed += 1;
+  }
+  return renewed;
 }
 
 async function workspaceKind(env, workspaceId) {
@@ -726,6 +864,7 @@ async function planAccess(env, workspaceId) {
   try {
     if (!workspaceId) return { required: false, plan: null };
     if (await workspaceKind(env, workspaceId) !== 'client') return { required: false, plan: null };
+    await renewDueAutoRenewals(env, workspaceId);
     const rows = await assignmentsFor(env, workspaceId);
     const { current, expired } = splitAssignments(rows, businessToday());
     return { required: true, plan: assignmentView(current), expired: assignmentView(expired) };

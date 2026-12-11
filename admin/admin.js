@@ -1903,7 +1903,8 @@ function renderClientPlan(data) {
     const until = current.validThrough
       ? ` Valid through ${displayDate(current.validThrough)} (${current.validityDays} days from ${displayDate(current.effectiveFrom)}).`
       : ' This plan does not expire.';
-    lines.push(`In effect: ${current.name} since ${displayDate(current.effectiveFrom)}.${until}`);
+    const renew = current.autoRenew ? ' Auto renew without payment is on.' : '';
+    lines.push(`In effect: ${current.name} since ${displayDate(current.effectiveFrom)}.${until}${renew}`);
   } else if (expired?.validThrough) {
     lines.push(`${expired.name} ended on ${displayDate(expired.validThrough)}. This client is blocked.`);
   } else {
@@ -1911,7 +1912,8 @@ function renderClientPlan(data) {
   }
   if (scheduled) {
     const until = scheduled.validThrough ? `, valid through ${displayDate(scheduled.validThrough)}` : ', and it does not expire';
-    lines.push(`${scheduled.name} starts ${displayDate(scheduled.effectiveFrom)}${until}.`);
+    const renew = scheduled.autoRenew ? ' Auto renew without payment is on.' : '';
+    lines.push(`${scheduled.name} starts ${displayDate(scheduled.effectiveFrom)}${until}.${renew}`);
   }
   $('clientPlanCurrent').textContent = lines.join(' ');
   const history = $('clientPlanHistory');
@@ -1976,8 +1978,9 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
       const [planId, periodKey = ''] = String(form.planId.value || '').split('|');
       await api(`/api/platform/clients/${encodeURIComponent(state.detail.item.workspaceId)}/plan`, {
         method: 'POST',
-        body: { planId, periodKey, effectiveFrom: form.effectiveFrom.value }
+        body: { planId, periodKey, effectiveFrom: form.effectiveFrom.value, autoRenew: form.autoRenew?.checked === true }
       });
+      if (form.autoRenew) form.autoRenew.checked = false;
       toast('Plan saved. Earlier plans stay in this client’s history.');
       await Promise.all([reloadDetail(), loadClients()]);
     } catch (error) {
