@@ -12,6 +12,7 @@ import {
   subscriptionRowPriority,
   suspendExpiredBillingGrace,
   totalCountForPeriod,
+  applyUnusedBaseCredit,
   unusedBalancePaise,
   verifyCheckoutSignature,
   verifyWebhookSignature,
@@ -100,8 +101,42 @@ test('billing period total_count covers about ten years', () => {
 test('unused balance is prorated from remaining validity days', () => {
   assert.equal(calendarDaysRemaining('2026-12-01', '2026-12-10'), 10);
   assert.equal(unusedBalancePaise({ periodTotalPaise: 10000, validityDays: 100, remainingDays: 40 }), 4000);
+  assert.equal(unusedBalancePaise({ periodBasePaise: 19900, validityDays: 32, remainingDays: 29 }), 18034);
   assert.equal(unusedBalancePaise({ periodTotalPaise: 19900, validityDays: 90, remainingDays: 0 }), 0);
   assert.equal(unusedBalancePaise({ periodTotalPaise: 0, validityDays: 7, remainingDays: 7 }), 0);
+});
+
+test('unused base credit is deducted before GST is added', () => {
+  const unusedBase = unusedBalancePaise({ periodBasePaise: 19900, validityDays: 32, remainingDays: 29 });
+  const credited = applyUnusedBaseCredit({
+    basePaise: 39900,
+    taxRateBps: 1800,
+    creditBasePaise: unusedBase
+  });
+  assert.equal(credited.appliedCreditPaise, 18034);
+  assert.equal(credited.taxablePaise, 21866);
+  assert.equal(credited.taxPaise, 3936);
+  assert.equal(credited.payablePaise, 25802);
+  assert.equal(credited.fullTotalPaise, 47082);
+  assert.equal(credited.refundPaise, 21280);
+
+  const sample = applyUnusedBaseCredit({
+    basePaise: 39900,
+    taxRateBps: 1800,
+    creditBasePaise: 10000
+  });
+  assert.equal(sample.taxablePaise, 29900);
+  assert.equal(sample.taxPaise, 5382);
+  assert.equal(sample.payablePaise, 35282);
+
+  const covered = applyUnusedBaseCredit({
+    basePaise: 39900,
+    taxRateBps: 1800,
+    creditBasePaise: 50000
+  });
+  assert.equal(covered.taxablePaise, 0);
+  assert.equal(covered.taxPaise, 0);
+  assert.equal(covered.payablePaise, 0);
 });
 
 test('paid subscriptions require complete workspace billing details', () => {

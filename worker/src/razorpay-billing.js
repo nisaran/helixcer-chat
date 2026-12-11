@@ -34,12 +34,50 @@ export function calendarDaysRemaining(today, validThrough) {
   return Math.round((end - start) / 86400000) + 1;
 }
 
-export function unusedBalancePaise({ periodTotalPaise, validityDays, remainingDays }) {
-  const total = Math.max(0, Math.round(Number(periodTotalPaise) || 0));
+export function unusedBalancePaise({ periodTotalPaise, periodBasePaise, validityDays, remainingDays }) {
+  const total = Math.max(0, Math.round(Number(periodBasePaise ?? periodTotalPaise) || 0));
   const days = Math.max(0, Math.round(Number(validityDays) || 0));
   const left = Math.max(0, Math.min(days, Math.round(Number(remainingDays) || 0)));
   if (!total || !days || !left) return 0;
   return Math.round(total * left / days);
+}
+
+/** Deduct unused base credit from the new plan base, then add GST on the remainder. */
+export function applyUnusedBaseCredit({ basePaise, taxRateBps, creditBasePaise }) {
+  const base = Math.max(0, Math.round(Number(basePaise) || 0));
+  const credit = Math.max(0, Math.round(Number(creditBasePaise) || 0));
+  const appliedCreditPaise = Math.min(credit, base);
+  const taxablePaise = Math.max(0, base - appliedCreditPaise);
+  const rate = Math.max(0, Number(taxRateBps) || 0);
+  const taxPaise = Math.round(taxablePaise * rate / 10000);
+  const fullTaxPaise = Math.round(base * rate / 10000);
+  const payablePaise = taxablePaise + taxPaise;
+  const fullTotalPaise = base + fullTaxPaise;
+  return {
+    appliedCreditPaise,
+    taxablePaise,
+    taxPaise,
+    payablePaise,
+    fullTotalPaise,
+    refundPaise: appliedCreditPaise > 0 ? Math.max(0, fullTotalPaise - payablePaise) : 0
+  };
+}
+
+function amountFromPaise(paise) {
+  const abs = Math.abs(Math.round(Number(paise) || 0));
+  return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+export function creditedPlanPrice(basePaise, taxRateBps, creditBasePaise) {
+  const applied = applyUnusedBaseCredit({ basePaise, taxRateBps, creditBasePaise });
+  const rate = Math.max(0, Number(taxRateBps) || 0);
+  return {
+    ...applied,
+    baseAmount: amountFromPaise(applied.taxablePaise),
+    taxPercent: `${Math.floor(rate / 100)}.${String(rate % 100).padStart(2, '0')}`,
+    taxAmount: amountFromPaise(applied.taxPaise),
+    totalAmount: amountFromPaise(applied.payablePaise)
+  };
 }
 
 function formatPaise(paise) {
@@ -317,24 +355,44 @@ export async function unusedPlanCredit(env, workspaceId) {
       if (!missingTable(error)) throw error;
     }
   }
-  const priced = planPrice(basePaise, plan.tax_rate_bps);
-  const periodTotalPaise = Math.round(Number(priced.baseAmount) * 100) + Math.round(Number(priced.taxAmount) * 100);
+  const periodBasePaise = Math.max(0, Math.round(basePaise));
   const validityDays = Number(active.validityDays)
     || periodCatalog(active.periodKey)?.validityDays
     || remainingDays;
-  const creditPaise = unusedBalancePaise({ periodTotalPaise, validityDays, remainingDays });
+  const creditPaise = unusedBalancePaise({ periodBasePaise, validityDays, remainingDays });
   return {
     creditPaise,
     creditAmount: formatPaise(creditPaise),
     remainingDays,
     validityDays,
-    periodTotalPaise,
-    periodTotalAmount: formatPaise(periodTotalPaise),
+    periodTotalPaise: periodBasePaise,
+    periodTotalAmount: formatPaise(periodBasePaise),
+    periodBasePaise,
     planId: active.planId,
     planName: active.name || plan.name || '',
     periodKey: active.periodKey || '',
     validThrough: active.validThrough || ''
   };
+}
+
+async function creditedAmountsForSubscription(env, row, creditBasePaise) {
+  const plan = await env.DB.prepare('SELECT base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
+    .bind(row.plan_id).first();
+  let basePaise = Number(plan?.base_amount_paise) || 0;
+  if (row.period_key) {
+    try {
+      const period = await env.DB.prepare(`SELECT base_amount_paise FROM plan_periods
+        WHERE plan_id=?1 AND period_key=?2`).bind(row.plan_id, row.period_key).first();
+      if (period) basePaise = Number(period.base_amount_paise) || 0;
+    } catch (error) {
+      if (!missingTable(error)) throw error;
+    }
+  }
+  return applyUnusedBaseCredit({
+    basePaise,
+    taxRateBps: plan?.tax_rate_bps,
+    creditBasePaise
+  });
 }
 
 async function cancelOpenCheckouts(env, workspaceId) {
@@ -492,11 +550,16 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
     throw error;
   }
   const catalog = periodCatalog(periodKey);
-  const newPrice = planPrice(period.base_amount_paise, plan.tax_rate_bps);
-  const newTotalPaise = Math.round(Number(newPrice.baseAmount) * 100) + Math.round(Number(newPrice.taxAmount) * 100);
+  const newBasePaise = Math.max(0, Math.round(Number(period.base_amount_paise) || 0));
   const credit = await unusedPlanCredit(env, workspaceId);
-  const creditPaise = Math.min(credit.creditPaise, newTotalPaise);
-  const payablePaise = Math.max(0, newTotalPaise - creditPaise);
+  const appliedCredit = applyUnusedBaseCredit({
+    basePaise: newBasePaise,
+    taxRateBps: plan.tax_rate_bps,
+    creditBasePaise: credit.creditPaise
+  });
+  const creditPaise = appliedCredit.appliedCreditPaise;
+  const payablePaise = appliedCredit.payablePaise;
+  const newTotalPaise = appliedCredit.fullTotalPaise;
 
   const existing = await activeRazorpaySubscription(env, workspaceId);
   if (existing && existing.plan_id === planId && existing.period_key === periodKey && existing.status !== 'cancel_scheduled') {
@@ -727,7 +790,8 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
     try {
       const payment = await razorpayRequest(env, 'GET', `/payments/${encodeURIComponent(paymentId)}`);
       const paid = Math.max(0, Number(payment.amount) || 0);
-      const refundAmount = Math.min(creditPaise, paid);
+      const credited = await creditedAmountsForSubscription(env, row, creditPaise);
+      const refundAmount = Math.min(credited.refundPaise, paid);
       if (refundAmount > 0) {
         await razorpayRequest(env, 'POST', `/payments/${encodeURIComponent(paymentId)}/refund`, {
           amount: refundAmount,

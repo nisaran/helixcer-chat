@@ -109,6 +109,43 @@ test('subscription invoices are issued once per payment and can be listed', asyn
   assert.match(html, new RegExp(plan.item.price.taxAmount.replace('.', '\\.')));
 });
 
+test('plan change invoices deduct unused base credit before GST', async () => {
+  const { env } = await database();
+  const plan = await createPlan(env, {
+    name: 'Advanced',
+    baseAmount: '399.00',
+    taxPercent: '18.00',
+    hsnSac: '998314'
+  });
+  const subscriptionRow = {
+    plan_id: plan.item.planId,
+    period_key: 'monthly',
+    razorpay_subscription_id: 'sub_credit_1',
+    credit_paise: 18034,
+    current_start: '1733616000',
+    current_end: '1736294400'
+  };
+  const first = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_credit_1',
+    subscriptionRow,
+    paidAmountPaise: 47082
+  });
+  assert.equal(first.baseAmount, '218.66');
+  assert.equal(first.taxAmount, '39.36');
+  assert.equal(first.totalAmount, '258.02');
+
+  const renewal = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_credit_2',
+    subscriptionRow,
+    paidAmountPaise: 47082
+  });
+  assert.equal(renewal.baseAmount, plan.item.price.baseAmount);
+  assert.equal(renewal.taxAmount, plan.item.price.taxAmount);
+  assert.equal(renewal.totalAmount, plan.item.price.totalAmount);
+});
+
 test('invoice GST splits intra-state into SGST and CGST', () => {
   const tax = '18.00';
   const intrastate = invoiceGstComponents(

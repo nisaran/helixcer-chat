@@ -145,8 +145,23 @@ async function loadPlanForInvoice(env, planId, periodKey) {
     name: String(row.name || ''),
     description: String(row.description || ''),
     hsnSac: String(row.hsn_sac || ''),
+    basePaise,
+    taxRateBps: Number(row.tax_rate_bps) || 0,
     price
   };
+}
+
+async function creditedInvoicePrice(env, plan, subscriptionRow, paymentId) {
+  const creditBasePaise = Math.max(0, Number(subscriptionRow?.credit_paise) || 0);
+  if (!plan || creditBasePaise <= 0) return null;
+  const subscriptionId = String(subscriptionRow?.razorpay_subscription_id || '').trim();
+  if (subscriptionId) {
+    const prior = await env.DB.prepare(`SELECT razorpay_payment_id FROM workspace_invoices
+      WHERE razorpay_subscription_id=?1 ORDER BY created_at ASC LIMIT 1`).bind(subscriptionId).first();
+    if (prior?.razorpay_payment_id && prior.razorpay_payment_id !== paymentId) return null;
+  }
+  const { creditedPlanPrice } = await import('./razorpay-billing.js');
+  return creditedPlanPrice(plan.basePaise, plan.taxRateBps, creditBasePaise);
 }
 
 function invoiceView(row = {}) {
@@ -192,7 +207,19 @@ export async function issueWorkspaceInvoice(env, {
   const periodKey = String(subscriptionRow.period_key || '').trim();
   const plan = planId ? await loadPlanForInvoice(env, planId, periodKey) : null;
   let price = plan?.price || { currency: 'INR', baseAmount: '0.00', taxPercent: '0.00', taxAmount: '0.00', totalAmount: '0.00' };
-  if (paidAmountPaise > 0) {
+  const credited = await creditedInvoicePrice(env, plan, {
+    ...subscriptionRow,
+    razorpay_subscription_id: subscriptionRow.razorpay_subscription_id || remoteSubscription?.id || ''
+  }, razorpayPaymentId);
+  if (credited) {
+    price = {
+      ...price,
+      baseAmount: credited.baseAmount,
+      taxPercent: credited.taxPercent,
+      taxAmount: credited.taxAmount,
+      totalAmount: credited.totalAmount
+    };
+  } else if (paidAmountPaise > 0) {
     const paid = `${Math.floor(paidAmountPaise / 100)}.${String(paidAmountPaise % 100).padStart(2, '0')}`;
     if (paid !== price.totalAmount) {
       const base = Number(price.baseAmount) || 0;
