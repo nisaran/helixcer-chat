@@ -19779,10 +19779,10 @@
   let billsPageRender = 0;
   let billsItems = [];
   let billsPage = 1;
-  let billsPageSize = "2";
+  let billsPageSize = "20";
 
   function billsVisiblePageSize() {
-    return billsPageSize === "all" ? Math.max(billsItems.length, 1) : Math.max(1, Number(billsPageSize) || 2);
+    return billsPageSize === "all" ? Math.max(billsItems.length, 1) : Math.max(1, Number(billsPageSize) || 20);
   }
 
   function paintBillsPage() {
@@ -19861,7 +19861,7 @@
     if (!tbody || !state.api) return;
     const renderId = ++billsPageRender;
     billsPage = 1;
-    billsPageSize = "2";
+    billsPageSize = "20";
     billsItems = [];
     error.hidden = true;
     empty.hidden = true;
@@ -19884,8 +19884,8 @@
   }
 
   $("billsPageSize")?.addEventListener("change", (event) => {
-    const value = String(event.currentTarget.value || "2");
-    billsPageSize = ["2", "10", "100", "1000", "all"].includes(value) ? value : "2";
+    const value = String(event.currentTarget.value || "20");
+    billsPageSize = ["20", "100", "500", "1000", "all"].includes(value) ? value : "20";
     billsPage = 1;
     paintBillsPage();
   });
