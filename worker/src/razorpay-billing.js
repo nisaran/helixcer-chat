@@ -593,8 +593,9 @@ export async function quoteWorkspaceSubscription(env, principal, payload = {}) {
 }
 
 export async function startWorkspaceSubscription(env, principal, payload = {}) {
-  requireRazorpayConfig(env);
   const workspaceId = principal?.workspace?.workspaceId;
+  if (workspaceId) await assertClientPlanChangeAllowed(env, workspaceId, String(payload.planId || '').trim());
+  requireRazorpayConfig(env);
   const workspace = workspaceId
     ? await env.DB.prepare(`SELECT workspace_id, kind, name, status FROM workspaces WHERE workspace_id=?1`)
       .bind(workspaceId).first()
@@ -606,7 +607,6 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
 
   const planId = String(payload.planId || '').trim();
   const periodKey = String(payload.periodKey || '').trim();
-  await assertClientPlanChangeAllowed(env, workspaceId, planId);
   const { plan, period, razorpayPlanId } = await loadPayablePeriod(env, planId, periodKey);
   const billingProfile = await loadWorkspaceBillingProfile(env, workspaceId);
   if (!workspaceBillingComplete(billingProfile)) {

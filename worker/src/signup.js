@@ -1,5 +1,5 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
-import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, clientTrialRemaining, effectivePlan, listPlans, planPrice } from './plans.js';
+import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assertClientPlanChangeAllowed, assignWorkspacePlan, businessToday, clientTrialRemaining, effectivePlan, listPlans, planPrice } from './plans.js';
 import {
   syncWorkspaceSubscriptionWithRazorpay,
   startWorkspaceSubscription,
@@ -277,6 +277,7 @@ export async function chooseSignupPlan(env, principal, payload = {}) {
   const period = periodKey ? (plan.periods || []).find(item => item.key === periodKey) : null;
   if (periodKey && !period) throw signupError(400, 'Choose a monthly, quarterly, half yearly, or yearly period.');
   const price = period?.price || plan.price;
+  await assertClientPlanChangeAllowed(env, workspaceId, planId);
   if (price?.totalAmount === '0.00') {
     await assignWorkspacePlan(env, principal, workspaceId, {
       planId,
