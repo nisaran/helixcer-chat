@@ -19277,7 +19277,7 @@
       : downgradeBlocked
         ? "Cancel current plan first"
         : trialExhausted
-          ? "No trial days remaining"
+          ? "Trial unavailable"
           : changing ? "Change" : "Subscribe";
     button.disabled = current || downgradeBlocked || trialExhausted;
     if (downgradeBlocked || trialExhausted) button.className = "secondary-button";
@@ -19286,7 +19286,7 @@
     limitNote.hidden = !(downgradeBlocked || trialExhausted);
     limitNote.textContent = downgradeBlocked
       ? `Cancel the current plan first. After it ends${subscription.validThrough ? ` on ${formatCalendarDate(subscription.validThrough)}` : ""}, you can start any plan.`
-      : "This trial has no remaining days.";
+      : "This trial has already been used.";
     const offer = () => {
       const priceSource = selected?.price || plan.price || {};
       const base = planAmountLabel(priceSource.baseAmount);
@@ -19304,12 +19304,8 @@
       meta.hidden = priceSource.totalAmount !== "0.00";
       meta.textContent = priceSource.totalAmount === "0.00" ? "Starts immediately" : "";
       const days = selected?.validityDays || plan.validityDays;
-      const remaining = Number(state.trialRemaining?.[plan.planId]);
-      validity.textContent = days
-        ? (Number.isFinite(remaining) && remaining > 0 && remaining < Number(plan.validityDays || days)
-          ? `${remaining} days remaining from the day you start`
-          : `${days} days from the day you start`)
-        : "Does not expire";
+      validity.hidden = Boolean(days);
+      validity.textContent = days ? "" : "Does not expire";
     };
     periods.forEach(period => {
       const choice = document.createElement("button");
@@ -19904,8 +19900,7 @@
       if (renderId !== checkoutPageRender || state.route !== "checkout") return;
       state.checkoutQuote = quote;
       if (label) {
-        const days = quote.plan?.validityDays;
-        label.textContent = `${quote.plan?.name || selection.planName || "Plan"}${quote.plan?.periodLabel ? ` · ${quote.plan.periodLabel}` : ""}${days ? ` · ${days} days` : ""}`;
+        label.textContent = `${quote.plan?.name || selection.planName || "Plan"}${quote.plan?.periodLabel ? ` · ${quote.plan.periodLabel}` : ""}`;
       }
       renderCheckoutBreakup();
     } catch (error) {
@@ -20064,7 +20059,6 @@
     const monthly = !period?.label && priceSource?.totalAmount !== "0.00";
     const priceLabel = `${planPriceText(priceSource)}${monthly ? " / month" : ""}`;
     const periodLabel = period?.label ? ` ${period.label.toLowerCase()}` : "";
-    const days = period?.validityDays || plan.validityDays;
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
     const paid = priceSource?.totalAmount !== "0.00";
@@ -20085,7 +20079,7 @@
         eyebrow: "Confirm subscription",
         title: changing ? `Change to ${plan.name}?` : `Subscribe to ${plan.name}?`,
         message: !paid
-          ? `${plan.name}${periodLabel} is ${priceLabel} and starts today${days ? ` for ${days} days` : ""}.`
+          ? `${plan.name}${periodLabel} is ${priceLabel} and starts today.`
           : `${plan.name}${periodLabel} is ${priceLabel}.${creditNote} Next you'll confirm billing details, then Razorpay checkout.`,
         confirmLabel,
         danger: false,

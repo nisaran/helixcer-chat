@@ -918,18 +918,18 @@ function refreshPlanPrice() {
   if (form.yearlyBillingDescription) form.yearlyBillingDescription.disabled = !form.offerYearly?.checked;
   if (!preview) return;
   const parts = [];
-  if (form.offerMonthly?.checked) parts.push(`Monthly ₹${form.baseAmount.value || '0'} for 30 days`);
+  if (form.offerMonthly?.checked) parts.push(`Monthly ₹${form.baseAmount.value || '0'}`);
   if (form.offerQuarterly?.checked) {
     const quarterly = periodAmount(form.baseAmount.value, 3, form.quarterlyDiscount.value);
-    parts.push(`Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month) for 90 days`);
+    parts.push(`Quarterly ₹${quarterly.amount} (₹${quarterly.perMonth} / month)`);
   }
   if (form.offerHalfYearly?.checked) {
     const halfYearly = periodAmount(form.baseAmount.value, 6, form.halfYearlyDiscount.value);
-    parts.push(`Half yearly ₹${halfYearly.amount} (₹${halfYearly.perMonth} / month) for 180 days`);
+    parts.push(`Half yearly ₹${halfYearly.amount} (₹${halfYearly.perMonth} / month)`);
   }
   if (form.offerYearly?.checked) {
     const yearly = periodAmount(form.baseAmount.value, 12, form.yearlyDiscount.value);
-    parts.push(`Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month) for 365 days`);
+    parts.push(`Yearly ₹${yearly.amount} (₹${yearly.perMonth} / month)`);
   }
   preview.hidden = parts.length === 0;
   preview.textContent = parts.length ? `${parts.join('. ')}. Tax is added on top.` : '';
@@ -1080,7 +1080,7 @@ function renderPlans() {
     taxNote.textContent = `Base ₹${plan.price?.baseAmount || '0.00'} · Tax ${plan.price?.taxPercent || '0.00'}%`;
     amount.append(taxNote);
     const validity = document.createElement('td');
-    validity.textContent = plan.validityDays ? `${plan.validityDays} days` : 'Does not expire';
+    validity.textContent = plan.validityDays ? 'Expires' : 'Does not expire';
     const planName = document.createElement('td');
     planName.className = 'name';
     planName.append(document.createTextNode(plan.name));
@@ -1916,7 +1916,7 @@ function renderClientPlan(data) {
   const lines = [];
   if (current) {
     const until = current.validThrough
-      ? ` Valid through ${displayDate(current.validThrough)} (${current.validityDays} days from ${displayDate(current.effectiveFrom)}).`
+      ? ` Valid through ${displayDate(current.validThrough)}.`
       : ' This plan does not expire.';
     const renew = current.autoRenew ? ' Auto renew without payment is on.' : '';
     lines.push(`In effect: ${current.name} since ${displayDate(current.effectiveFrom)}.${until}${renew}`);
@@ -1969,7 +1969,7 @@ function renderClientPlan(data) {
     }
     const option = document.createElement('option');
     option.value = item.planId;
-    option.textContent = item.validityDays ? `${item.name} · ${item.validityDays} days` : item.name;
+    option.textContent = item.name;
     select.append(option);
   });
   const date = $('clientPlanDate');
