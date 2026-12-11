@@ -885,7 +885,7 @@ export async function assignWorkspacePlan(env, principal, workspaceId, payload) 
     : 0;
   if (payload?.clientChoice && isTrialPlan(plan) && !period) {
     const remaining = await remainingTrialDays(env, workspaceId, plan.plan_id);
-    if (!(remaining > 0)) throw planError(400, 'This trial has no remaining days.');
+    if (!(remaining > 0)) throw planError(400, 'This trial has already been used.');
     validityDays = remaining;
   }
   const autoRenew = payload?.allowAutoRenew === true && payload?.autoRenew === true ? 1 : 0;

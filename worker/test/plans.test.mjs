@@ -585,7 +585,7 @@ test('a returning trial receives only the unused remainder of its days', async (
       effectiveFrom: today,
       clientChoice: true
     }),
-    /no remaining days/
+    /already been used/
   );
 });
 
