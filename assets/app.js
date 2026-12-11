@@ -1230,6 +1230,11 @@
           { type: "BODY", text: "Welcome *{{1}}*. We are happy to help." },
           { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Continue" }] },
         ] },
+        { templateId: "demo-login", name: "login_code", language: { code: "en" }, status: "APPROVED", category: "AUTHENTICATION", components: [
+          { type: "BODY", text: "{{1}} is your verification code. For your security, do not share this code." },
+          { type: "FOOTER", text: "This code expires in 10 minutes." },
+          { type: "BUTTONS", buttons: [{ type: "OTP", text: "Copy code" }] },
+        ] },
       ]) };
     }
 
@@ -4399,9 +4404,22 @@
   function paymentDetailsEntries(message) {
     const payment = normalizePaymentRequest(message?.paymentRequest);
     if (!payment || payment.status !== "paid") return [];
+    const gatewayType = String(payment.gatewayType || "").trim();
+    const providerType = String(payment.providerType || "").trim();
     return [
+      ["Order ID", payment.referenceId],
+      ["Item", payment.itemName],
+      ["Quantity", String(payment.quantity || "")],
+      ["Amount", formatPaymentCurrency((Number(payment.amountValue) || 0) / 100, payment.currency)],
+      ["Tax", formatPaymentCurrency((Number(payment.taxValue) || 0) / 100, payment.currency)],
+      ["Total", payment.amountLabel],
+      ["Currency", payment.currency],
+      ["Configuration", payment.configurationName],
       ["Payment ID", payment.paymentId],
       ["Payment method", paymentMethodLabel(payment.paymentMethod)],
+      ["Gateway order ID", payment.gatewayOrderId],
+      ["Gateway", gatewayType ? gatewayType.replace(/_/g, " ") : ""],
+      ["Provider", providerType ? providerType.replace(/_/g, " ") : ""],
       ["Paid", formatStatusHistoryTime(payment.paidAt)],
     ].flatMap(([label, value]) => {
       const text = String(value || "").trim();
@@ -9997,7 +10015,8 @@
     titleEnd.append(edit);
     title.append(nameRow, titleEnd);
     const meta = element("div", "whatsapp-template-meta");
-    meta.append(element("span", "", template.category), element("span", "", `${template.variables.length || templateVariableDescriptors(template).length} variable${(template.variables.length || templateVariableDescriptors(template).length) === 1 ? "" : "s"}`));
+    const variableCount = templateVariableDescriptors(template).length;
+    meta.append(element("span", "", template.category), element("span", "", `${variableCount} variable${variableCount === 1 ? "" : "s"}`));
     card.append(head, title, meta, renderWhatsAppTemplatePreview(template));
     return card;
   }
@@ -11102,11 +11121,12 @@
     if (byId) return byId;
     const placeholder = String(descriptor.placeholder || descriptor.parameterName || "").trim();
     if (!placeholder) return null;
-    return mappings.find((item) => {
+    const matches = mappings.filter((item) => {
       const itemPlaceholder = String(item.placeholder || item.parameterName || "").trim();
       const sameComponent = !item.componentType || item.componentType === descriptor.componentType;
       return sameComponent && itemPlaceholder === placeholder;
-    }) || null;
+    });
+    return matches.length === 1 ? matches[0] : null;
   }
 
   const TEMPLATE_MAPPING_SOURCE_OPTIONS = [
@@ -11317,7 +11337,7 @@
   }
 
   function collectMapTemplatePreviewTokens(template) {
-    const descriptors = templateVariableDescriptors(template).filter((item) => item.kind === "text");
+    const descriptors = templateVariableDescriptors(template).filter((item) => item.kind === "text" || item.kind === "location");
     const tokenById = new Map();
     const tokenByPlaceholder = new Map();
     [...($("mapTemplateVariableFields")?.querySelectorAll("[data-variable-id]") || [])].forEach((row) => {
@@ -11412,7 +11432,7 @@
         .filter(Boolean)
         .join(" · ");
     }
-    const descriptors = templateVariableDescriptors(template).filter((item) => item.kind === "text");
+    const descriptors = templateVariableDescriptors(template).filter((item) => item.kind === "text" || item.kind === "location");
     const saved = savedWhatsAppTemplateMappings(template);
     if (!descriptors.length) {
       host.append(element("p", "template-no-variables", "This template has no text variables to map. Media headers are chosen when sending."));
@@ -12564,76 +12584,201 @@
 
   function templatePlaceholders(text) {
     const seen = new Set();
-    return [...String(text || "").matchAll(/{{\s*([^{}]+?)\s*}}/g)]
+    const decoded = String(text || "").replace(/%7B%7B/gi, "{{").replace(/%7D%7D/gi, "}}");
+    return [...decoded.matchAll(/{{\s*([^{}]+?)\s*}}/g)]
       .map((match) => match[1].trim())
       .filter((value) => value && !seen.has(value) && seen.add(value));
   }
 
+  function templateCardIndex(value) {
+    if (value == null || value === "") return null;
+    const index = Number(value);
+    return Number.isInteger(index) && index >= 0 ? index : null;
+  }
+
+  function templateButtonsForCard(template, cardIndex) {
+    const components = cardIndex == null
+      ? asItems(template?.components)
+      : asItems(asItems(templateLibraryComponent(template, "CAROUSEL")?.cards)[cardIndex]?.components);
+    const buttons = [];
+    components.forEach((component) => {
+      if (String(component?.type || "").toUpperCase() !== "BUTTONS") return;
+      asItems(component.buttons).forEach((button) => buttons.push(button));
+    });
+    return buttons;
+  }
+
+  function templateButtonText(template, buttonIndex, cardIndex) {
+    const button = templateButtonsForCard(template, cardIndex)[Number(buttonIndex || 0)];
+    return String(button?.text || "").trim() || `Button ${Number(buttonIndex || 0) + 1}`;
+  }
+
+  function templateVariableLabel(template, descriptor) {
+    const prefix = descriptor.cardIndex == null ? "" : `Card ${descriptor.cardIndex + 1} `;
+    if (descriptor.kind === "media") return `${prefix}${capitalize(descriptor.mediaType || "media")} header`;
+    if (descriptor.kind === "location") return `${prefix}Location header`;
+    if (descriptor.componentType === "button") {
+      const name = templateButtonText(template, descriptor.buttonIndex, descriptor.cardIndex);
+      if (descriptor.subType === "copy_code") return `${prefix}${name} copy code`;
+      if (descriptor.buttonKind === "otp") return `${prefix}${name || "OTP"} value`;
+      return `${prefix}${name} URL value`;
+    }
+    return `${prefix}${capitalize(descriptor.componentType || "body")} variable ${descriptor.placeholder || descriptor.parameterName || ""}`.trim();
+  }
+
+  function templateDescriptorMatchKey(descriptor) {
+    const slot = descriptor.kind === "media" ? "media" : descriptor.kind === "location" ? "location"
+      : String(descriptor.placeholder || descriptor.parameterName || descriptor.parameterIndex || "");
+    return [
+      descriptor.cardIndex ?? "",
+      descriptor.componentType || "",
+      descriptor.componentType === "button" ? Number(descriptor.buttonIndex || 0) : "",
+      Number(descriptor.parameterIndex || 0),
+      slot,
+      descriptor.subType || "",
+    ].join("|");
+  }
+
+  function templateDescriptorsFromComponents(template) {
+    const descriptors = [];
+    const visit = (components, cardIndex, componentIndexOffset = 0) => {
+      asItems(components).forEach((component, componentOffset) => {
+        const type = String(component.type || "").toUpperCase();
+        const format = String(component.format || "").toLowerCase();
+        const componentIndex = componentIndexOffset + componentOffset;
+        const cardPart = cardIndex == null ? "" : `card-${cardIndex}-`;
+        if (type === "HEADER" && ["image", "video", "document"].includes(format)) {
+          descriptors.push({
+            id: `${cardPart}header-media-${format}`,
+            componentType: "header",
+            componentIndex,
+            parameterIndex: 0,
+            cardIndex,
+            kind: "media",
+            mediaType: format,
+            parameterName: "",
+            placeholder: "",
+            label: "",
+          });
+        }
+        if (type === "HEADER" && format === "location") {
+          descriptors.push({
+            id: `${cardPart}header-location`,
+            componentType: "header",
+            componentIndex,
+            parameterIndex: 0,
+            cardIndex,
+            kind: "location",
+            mediaType: "",
+            parameterName: "",
+            placeholder: "",
+            label: "",
+          });
+        }
+        if (type === "HEADER" || type === "BODY") {
+          templatePlaceholders(component.text).forEach((placeholder, index) => descriptors.push({
+            id: `${cardPart}${type.toLowerCase()}-text-${index}-${placeholder.replace(/[^a-z0-9_-]/gi, "-")}`,
+            componentType: type.toLowerCase(),
+            componentIndex,
+            parameterIndex: index,
+            cardIndex,
+            kind: "text",
+            parameterName: /^\d+$/.test(placeholder) ? "" : placeholder,
+            placeholder,
+            label: "",
+          }));
+        }
+        if (type === "BUTTONS") {
+          asItems(component.buttons).forEach((button, buttonIndex) => {
+            const buttonType = String(button.type || "").toUpperCase();
+            const urlKeys = templatePlaceholders(button.url);
+            const pushButton = (placeholder, index, subType, buttonKind) => descriptors.push({
+              id: `${cardPart}button-${buttonIndex}-${index}-${String(placeholder || "1").replace(/[^a-z0-9_-]/gi, "-")}`,
+              componentType: "button",
+              componentIndex,
+              parameterIndex: index,
+              cardIndex,
+              subType,
+              buttonKind: buttonKind || "",
+              buttonIndex,
+              kind: "text",
+              parameterName: placeholder && !/^\d+$/.test(placeholder) ? placeholder : "",
+              placeholder: placeholder || "1",
+              label: "",
+            });
+            if (buttonType === "URL" || buttonType === "OTP") {
+              urlKeys.forEach((placeholder, index) => pushButton(placeholder, index, "url", buttonType === "OTP" ? "otp" : ""));
+              if (buttonType === "OTP" && !urlKeys.length) pushButton("1", 0, "url", "otp");
+            }
+            if (buttonType === "COPY_CODE") pushButton("1", 0, "copy_code", "copy_code");
+          });
+        }
+      });
+    };
+    asItems(template?.components).forEach((component, componentIndex) => {
+      if (String(component?.type || "").toUpperCase() !== "CAROUSEL") return;
+      asItems(component.cards).forEach((card, cardIndex) => visit(card?.components, cardIndex, 0));
+      void componentIndex;
+    });
+    visit(asItems(template?.components).filter((component) => String(component?.type || "").toUpperCase() !== "CAROUSEL"), null, 0);
+    return descriptors;
+  }
+
   function templateVariableDescriptors(template) {
-    if (Array.isArray(template?.variables) && template.variables.length) {
-      return template.variables.map((variable, index) => {
+    const derived = templateDescriptorsFromComponents(template);
+    const stored = Array.isArray(template?.variables) && template.variables.length
+      ? template.variables.map((variable, index) => {
         const componentType = String(variable.component || "body").toLowerCase();
         const sourceKind = String(variable.kind || "text").toLowerCase();
         const parameterIndex = Number.isFinite(Number(variable.parameterIndex)) ? Number(variable.parameterIndex) : index;
         const key = String(variable.key || parameterIndex + 1);
         const media = ["image", "video", "document"].includes(sourceKind);
         const buttonIndex = Number(variable.buttonIndex ?? 0);
-        return {
-          id: `${componentType}-${variable.componentIndex ?? 0}-${buttonIndex}-${parameterIndex}-${key.replace(/[^a-z0-9_-]/gi, "-")}`,
+        const cardIndex = templateCardIndex(variable.cardIndex);
+        const copyCode = sourceKind === "copy_code";
+        const otp = sourceKind === "otp";
+        const descriptor = {
+          id: `${cardIndex == null ? "" : `card-${cardIndex}-`}${componentType}-${variable.componentIndex ?? 0}-${buttonIndex}-${parameterIndex}-${key.replace(/[^a-z0-9_-]/gi, "-")}`,
           componentType,
           componentIndex: Number(variable.componentIndex ?? 0),
           parameterIndex,
-          subType: componentType === "button" ? "url" : "",
+          cardIndex,
+          subType: componentType === "button" ? (copyCode ? "copy_code" : "url") : "",
+          buttonKind: copyCode ? "copy_code" : otp ? "otp" : "",
           buttonIndex,
           kind: media ? "media" : sourceKind === "location" ? "location" : "text",
           mediaType: media ? sourceKind : "",
           parameterName: /^\d+$/.test(key) || key === "media" ? "" : key,
-          placeholder: media ? "" : key,
-          label: media
-            ? `${capitalize(sourceKind)} header`
-            : sourceKind === "location" ? "Location header" : componentType === "button" ? `Button ${buttonIndex + 1} URL value` : `${capitalize(componentType)} variable ${key}`,
+          placeholder: media || sourceKind === "location" ? "" : key,
+          label: "",
         };
-      });
-    }
-    const descriptors = [];
-    asItems(template?.components).forEach((component) => {
-      const type = String(component.type || "").toUpperCase();
-      const format = String(component.format || "").toLowerCase();
-      if (type === "HEADER" && ["image", "video", "document"].includes(format)) {
-        descriptors.push({ id: `header-media-${format}`, componentType: "header", componentIndex: 0, parameterIndex: 0,
-          kind: "media", mediaType: format, parameterName: "", placeholder: "", label: `${capitalize(format)} header` });
+        descriptor.label = templateVariableLabel(template, descriptor);
+        return descriptor;
+      })
+      : [];
+    const seen = new Set(stored.map((descriptor) => templateDescriptorMatchKey(descriptor)));
+    const merged = stored.length ? [...stored] : [];
+    derived.forEach((descriptor) => {
+      const key = templateDescriptorMatchKey(descriptor);
+      if (stored.length && seen.has(key)) return;
+      if (stored.length) {
+        const loose = stored.some((item) => item.componentType === descriptor.componentType
+          && (item.cardIndex ?? null) === (descriptor.cardIndex ?? null)
+          && Number(item.buttonIndex || 0) === Number(descriptor.buttonIndex || 0)
+          && Number(item.parameterIndex || 0) === Number(descriptor.parameterIndex || 0)
+          && (descriptor.kind === "media" ? item.kind === "media" : descriptor.kind === "location" ? item.kind === "location"
+            : String(item.placeholder || "") === String(descriptor.placeholder || "")));
+        if (loose) return;
       }
-      if (type === "HEADER" || type === "BODY") {
-        templatePlaceholders(component.text).forEach((placeholder, index) => descriptors.push({
-          id: `${type.toLowerCase()}-text-${index}-${placeholder.replace(/[^a-z0-9_-]/gi, "-")}`,
-          componentType: type.toLowerCase(),
-          componentIndex: 0,
-          parameterIndex: index,
-          kind: "text",
-          parameterName: /^\d+$/.test(placeholder) ? "" : placeholder,
-          placeholder,
-          label: `${capitalize(type.toLowerCase())} variable ${placeholder}`,
-        }));
-      }
-      if (type === "BUTTONS") {
-        asItems(component.buttons).forEach((button, buttonIndex) => {
-          if (String(button.type || "").toUpperCase() !== "URL") return;
-          templatePlaceholders(button.url).forEach((placeholder, index) => descriptors.push({
-            id: `button-${buttonIndex}-${index}-${placeholder.replace(/[^a-z0-9_-]/gi, "-")}`,
-            componentType: "button",
-            componentIndex: 0,
-            parameterIndex: index,
-            subType: "url",
-            buttonIndex,
-            kind: "text",
-            parameterName: /^\d+$/.test(placeholder) ? "" : placeholder,
-            placeholder,
-            label: `${button.text || `Button ${buttonIndex + 1}`} URL value`,
-          }));
-        });
-      }
+      seen.add(key);
+      descriptor.label = templateVariableLabel(template, descriptor);
+      merged.push(descriptor);
     });
-    return descriptors;
+    const result = stored.length ? merged : derived.map((descriptor) => ({
+      ...descriptor,
+      label: templateVariableLabel(template, descriptor),
+    }));
+    return result;
   }
 
   function currentTemplate() {
@@ -13052,6 +13197,7 @@
     { token: "{{payment.tax}}", label: "Tax" },
     { token: "{{payment.total}}", label: "Total" },
     { token: "{{payment.currency}}", label: "Currency code" },
+    { token: "{{channel.name}}", label: "Channel name" },
   ];
 
   function defaultWhatsAppPaymentSettings(channelId = "") {
@@ -14202,15 +14348,20 @@
     clearUnreadMarkerAfterOutbound({ direction: "outbound" }, conversation.conversationId);
     try {
       const componentMap = new Map();
+      const carouselCards = new Map();
       let mediaPreview = null;
       for (const resolved of resolvedDescriptors) {
         const { descriptor, row, source, value, file } = resolved;
+      const targetMap = descriptor.cardIndex == null ? componentMap : (() => {
+        if (!carouselCards.has(descriptor.cardIndex)) carouselCards.set(descriptor.cardIndex, new Map());
+        return carouselCards.get(descriptor.cardIndex);
+      })();
       let key = descriptor.componentType;
       if (descriptor.componentType === "button") key = `button:${descriptor.buttonIndex}`;
-      if (!componentMap.has(key)) componentMap.set(key, descriptor.componentType === "button"
-        ? { type: "button", sub_type: descriptor.subType, index: String(descriptor.buttonIndex), parameters: [] }
+      if (!targetMap.has(key)) targetMap.set(key, descriptor.componentType === "button"
+        ? { type: "button", sub_type: descriptor.subType || "url", index: String(descriptor.buttonIndex), parameters: [] }
         : { type: descriptor.componentType, parameters: [] });
-      const component = componentMap.get(key);
+      const component = targetMap.get(key);
       if (descriptor.kind === "media") {
           if (source === "upload") {
             const mediaForm = new FormData();
@@ -14237,11 +14388,28 @@
           return;
         }
         component.parameters.push({ type: "location", location: { latitude, longitude, ...(name ? { name } : {}), ...(address ? { address } : {}) } });
+      } else if (descriptor.subType === "copy_code") {
+        component.parameters.push({ type: "coupon_code", coupon_code: value });
       } else {
         const parameter = { type: "text", text: value };
         if (descriptor.parameterName) parameter.parameter_name = descriptor.parameterName;
         component.parameters.push(parameter);
       }
+      }
+      const carouselComponent = asItems(template.components).find((component) => String(component?.type || "").toUpperCase() === "CAROUSEL");
+      if (carouselComponent) {
+        asItems(carouselComponent.cards).forEach((_, cardIndex) => {
+          if (!carouselCards.has(cardIndex)) carouselCards.set(cardIndex, new Map());
+        });
+      }
+      if (carouselCards.size) {
+        componentMap.set("carousel", {
+          type: "carousel",
+          cards: [...carouselCards.entries()].sort((left, right) => left[0] - right[0]).map(([cardIndex, map]) => ({
+            card_index: cardIndex,
+            components: [...map.values()],
+          })),
+        });
       }
       const request = { name, language: { code: languageCode }, previewText };
       if (componentMap.size) request.components = [...componentMap.values()];
@@ -17568,7 +17736,7 @@
         <label class="field-label campaign-variable-value-label">${descriptor.kind === "media" && source === "upload" ? "File" : "Value"}
           ${descriptor.kind === "media" && source === "upload"
     ? `<input class="text-field campaign-variable-file" type="file" accept="image/*,video/*,.pdf,application/pdf">`
-    : `<input class="text-field campaign-variable-value${locked ? " is-readonly" : ""}" type="text" value="${escapeHtml(valueText)}" placeholder="${descriptor.kind === "media" ? "https://…" : locked ? "Mapped from contact" : "Optional constant"}" ${locked ? "readonly" : ""}>`}
+    : `<input class="text-field campaign-variable-value${locked ? " is-readonly" : ""}" type="text" value="${escapeHtml(valueText)}" placeholder="${descriptor.kind === "media" ? "https://…" : descriptor.kind === "location" ? "12.9716, 77.5946 | Location name | Address" : locked ? "Mapped from contact" : "Optional constant"}" ${locked ? "readonly" : ""}>`}
         </label>`;
       host.append(row);
       nextMappings.push({
@@ -17578,8 +17746,9 @@
         parameterIndex: descriptor.parameterIndex,
         parameterName: descriptor.parameterName || "",
         buttonIndex: descriptor.buttonIndex || 0,
+        cardIndex: descriptor.cardIndex ?? null,
         subType: descriptor.subType || "",
-        kind: descriptor.kind,
+        kind: descriptor.subType === "copy_code" ? "copy_code" : descriptor.kind,
         mediaType: descriptor.mediaType || "",
         source,
         value: valueText,

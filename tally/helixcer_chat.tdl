@@ -1470,14 +1470,14 @@
     277 :          SET VALUE : HxcVcCustom6 : If (##HxcVcDMFld6 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK6 AND (##HxcVcFC6 = "body" OR ##HxcVcFC6 = "button"))) THEN ##HxcVcDraftCustom6 ELSE ""
     278 :          SET VALUE : HxcVcCustom7 : If (##HxcVcDMFld7 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK7 AND (##HxcVcFC7 = "body" OR ##HxcVcFC7 = "button"))) THEN ##HxcVcDraftCustom7 ELSE ""
     279 :          SET VALUE : HxcVcCustom8 : If (##HxcVcDMFld8 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK8 AND (##HxcVcFC8 = "body" OR ##HxcVcFC8 = "button"))) THEN ##HxcVcDraftCustom8 ELSE ""
-    2799 :          SET VALUE : HxcVcCustom9 : If (##HxcVcFC9 = "button" AND ##HxcVcDMFld9 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom9 ELSE ""
-    2800 :          SET VALUE : HxcVcCustom10 : If (##HxcVcFC10 = "button" AND ##HxcVcDMFld10 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom10 ELSE ""
-    2801 :          SET VALUE : HxcVcCustom11 : If (##HxcVcFC11 = "button" AND ##HxcVcDMFld11 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom11 ELSE ""
-    2802 :          SET VALUE : HxcVcCustom12 : If (##HxcVcFC12 = "button" AND ##HxcVcDMFld12 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom12 ELSE ""
-    2803 :          SET VALUE : HxcVcCustom13 : If (##HxcVcFC13 = "button" AND ##HxcVcDMFld13 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom13 ELSE ""
-    2804 :          SET VALUE : HxcVcCustom14 : If (##HxcVcFC14 = "button" AND ##HxcVcDMFld14 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom14 ELSE ""
-    2805 :          SET VALUE : HxcVcCustom15 : If (##HxcVcFC15 = "button" AND ##HxcVcDMFld15 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom15 ELSE ""
-    2806 :          SET VALUE : HxcVcCustom16 : If (##HxcVcFC16 = "button" AND ##HxcVcDMFld16 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom16 ELSE ""
+    2799 :          SET VALUE : HxcVcCustom9 : If (##HxcVcDMFld9 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK9 AND (##HxcVcFC9 = "body" OR ##HxcVcFC9 = "button"))) THEN ##HxcVcDraftCustom9 ELSE ""
+    2800 :          SET VALUE : HxcVcCustom10 : If (##HxcVcDMFld10 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK10 AND (##HxcVcFC10 = "body" OR ##HxcVcFC10 = "button"))) THEN ##HxcVcDraftCustom10 ELSE ""
+    2801 :          SET VALUE : HxcVcCustom11 : If (##HxcVcDMFld11 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK11 AND (##HxcVcFC11 = "body" OR ##HxcVcFC11 = "button"))) THEN ##HxcVcDraftCustom11 ELSE ""
+    2802 :          SET VALUE : HxcVcCustom12 : If (##HxcVcDMFld12 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK12 AND (##HxcVcFC12 = "body" OR ##HxcVcFC12 = "button"))) THEN ##HxcVcDraftCustom12 ELSE ""
+    2803 :          SET VALUE : HxcVcCustom13 : If (##HxcVcDMFld13 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK13 AND (##HxcVcFC13 = "body" OR ##HxcVcFC13 = "button"))) THEN ##HxcVcDraftCustom13 ELSE ""
+    2804 :          SET VALUE : HxcVcCustom14 : If (##HxcVcDMFld14 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK14 AND (##HxcVcFC14 = "body" OR ##HxcVcFC14 = "button"))) THEN ##HxcVcDraftCustom14 ELSE ""
+    2805 :          SET VALUE : HxcVcCustom15 : If (##HxcVcDMFld15 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK15 AND (##HxcVcFC15 = "body" OR ##HxcVcFC15 = "button"))) THEN ##HxcVcDraftCustom15 ELSE ""
+    2806 :          SET VALUE : HxcVcCustom16 : If (##HxcVcDMFld16 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK16 AND (##HxcVcFC16 = "body" OR ##HxcVcFC16 = "button"))) THEN ##HxcVcDraftCustom16 ELSE ""
     28 :          SET VALUE : HxcVcVoucherTypes : ##Vchs
     29 :          SET TARGET : ..
     30 :       END IF
@@ -1500,14 +1500,14 @@
     407 :    SET VALUE : HxcVcCustom6 : If (##HxcVcDMFld6 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK6 AND (##HxcVcFC6 = "body" OR ##HxcVcFC6 = "button"))) THEN ##HxcVcDraftCustom6 ELSE ""
     408 :    SET VALUE : HxcVcCustom7 : If (##HxcVcDMFld7 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK7 AND (##HxcVcFC7 = "body" OR ##HxcVcFC7 = "button"))) THEN ##HxcVcDraftCustom7 ELSE ""
     409 :    SET VALUE : HxcVcCustom8 : If (##HxcVcDMFld8 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK8 AND (##HxcVcFC8 = "body" OR ##HxcVcFC8 = "button"))) THEN ##HxcVcDraftCustom8 ELSE ""
-    4099 :    SET VALUE : HxcVcCustom9 : If (##HxcVcFC9 = "button" AND ##HxcVcDMFld9 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom9 ELSE ""
-    4100 :    SET VALUE : HxcVcCustom10 : If (##HxcVcFC10 = "button" AND ##HxcVcDMFld10 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom10 ELSE ""
-    4101 :    SET VALUE : HxcVcCustom11 : If (##HxcVcFC11 = "button" AND ##HxcVcDMFld11 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom11 ELSE ""
-    4102 :    SET VALUE : HxcVcCustom12 : If (##HxcVcFC12 = "button" AND ##HxcVcDMFld12 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom12 ELSE ""
-    4103 :    SET VALUE : HxcVcCustom13 : If (##HxcVcFC13 = "button" AND ##HxcVcDMFld13 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom13 ELSE ""
-    4104 :    SET VALUE : HxcVcCustom14 : If (##HxcVcFC14 = "button" AND ##HxcVcDMFld14 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom14 ELSE ""
-    4105 :    SET VALUE : HxcVcCustom15 : If (##HxcVcFC15 = "button" AND ##HxcVcDMFld15 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom15 ELSE ""
-    4106 :    SET VALUE : HxcVcCustom16 : If (##HxcVcFC16 = "button" AND ##HxcVcDMFld16 = @@HxcCustomValueLabel) THEN ##HxcVcDraftCustom16 ELSE ""
+    4099 :    SET VALUE : HxcVcCustom9 : If (##HxcVcDMFld9 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK9 AND (##HxcVcFC9 = "body" OR ##HxcVcFC9 = "button"))) THEN ##HxcVcDraftCustom9 ELSE ""
+    4100 :    SET VALUE : HxcVcCustom10 : If (##HxcVcDMFld10 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK10 AND (##HxcVcFC10 = "body" OR ##HxcVcFC10 = "button"))) THEN ##HxcVcDraftCustom10 ELSE ""
+    4101 :    SET VALUE : HxcVcCustom11 : If (##HxcVcDMFld11 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK11 AND (##HxcVcFC11 = "body" OR ##HxcVcFC11 = "button"))) THEN ##HxcVcDraftCustom11 ELSE ""
+    4102 :    SET VALUE : HxcVcCustom12 : If (##HxcVcDMFld12 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK12 AND (##HxcVcFC12 = "body" OR ##HxcVcFC12 = "button"))) THEN ##HxcVcDraftCustom12 ELSE ""
+    4103 :    SET VALUE : HxcVcCustom13 : If (##HxcVcDMFld13 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK13 AND (##HxcVcFC13 = "body" OR ##HxcVcFC13 = "button"))) THEN ##HxcVcDraftCustom13 ELSE ""
+    4104 :    SET VALUE : HxcVcCustom14 : If (##HxcVcDMFld14 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK14 AND (##HxcVcFC14 = "body" OR ##HxcVcFC14 = "button"))) THEN ##HxcVcDraftCustom14 ELSE ""
+    4105 :    SET VALUE : HxcVcCustom15 : If (##HxcVcDMFld15 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK15 AND (##HxcVcFC15 = "body" OR ##HxcVcFC15 = "button"))) THEN ##HxcVcDraftCustom15 ELSE ""
+    4106 :    SET VALUE : HxcVcCustom16 : If (##HxcVcDMFld16 = @@HxcCustomValueLabel AND (NOT $$IsEmpty:##HxcVcFK16 AND (##HxcVcFC16 = "body" OR ##HxcVcFC16 = "button"))) THEN ##HxcVcDraftCustom16 ELSE ""
     41 :    SET VALUE : HxcVcVoucherTypes : ##Vchs
     42 :    SET TARGET : ..
     43 : END IF
@@ -1664,6 +1664,14 @@
              Hxc Vc F Body6, +
              Hxc Vc F Body7, +
              Hxc Vc F Body8, +
+             Hxc Vc F Body9, +
+             Hxc Vc F Body10, +
+             Hxc Vc F Body11, +
+             Hxc Vc F Body12, +
+             Hxc Vc F Body13, +
+             Hxc Vc F Body14, +
+             Hxc Vc F Body15, +
+             Hxc Vc F Body16, +
              Hxc Vc F Btn Sect, Hxc Vc F Btn Col Head, +
              Hxc Vc F Btn1, +
              Hxc Vc F Btn2, +
@@ -2185,6 +2193,254 @@
     Color      : Black
     Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK8 OR NOT ##HxcVcFC8 = "body"
     On         : Accept : Yes : SET : HxcVcDMFld8 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body9]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK9 OR NOT ##HxcVcFC9 = "body"
+    Fields : Hxc Vc F Body9 MK, HxcVcBody9Mapping, HxcVcBody9CustomInput
+
+[Field: Hxc Vc F Body9 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK9 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK9 OR NOT ##HxcVcFC9 = "body"
+
+[Field: HxcVcBody9Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld9
+    Set as     : ##HxcVcDMFld9
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK9 OR NOT ##HxcVcFC9 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld9 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body10]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK10 OR NOT ##HxcVcFC10 = "body"
+    Fields : Hxc Vc F Body10 MK, HxcVcBody10Mapping, HxcVcBody10CustomInput
+
+[Field: Hxc Vc F Body10 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK10 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK10 OR NOT ##HxcVcFC10 = "body"
+
+[Field: HxcVcBody10Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld10
+    Set as     : ##HxcVcDMFld10
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK10 OR NOT ##HxcVcFC10 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld10 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body11]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK11 OR NOT ##HxcVcFC11 = "body"
+    Fields : Hxc Vc F Body11 MK, HxcVcBody11Mapping, HxcVcBody11CustomInput
+
+[Field: Hxc Vc F Body11 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK11 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK11 OR NOT ##HxcVcFC11 = "body"
+
+[Field: HxcVcBody11Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld11
+    Set as     : ##HxcVcDMFld11
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK11 OR NOT ##HxcVcFC11 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld11 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body12]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK12 OR NOT ##HxcVcFC12 = "body"
+    Fields : Hxc Vc F Body12 MK, HxcVcBody12Mapping, HxcVcBody12CustomInput
+
+[Field: Hxc Vc F Body12 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK12 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK12 OR NOT ##HxcVcFC12 = "body"
+
+[Field: HxcVcBody12Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld12
+    Set as     : ##HxcVcDMFld12
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK12 OR NOT ##HxcVcFC12 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld12 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body13]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK13 OR NOT ##HxcVcFC13 = "body"
+    Fields : Hxc Vc F Body13 MK, HxcVcBody13Mapping, HxcVcBody13CustomInput
+
+[Field: Hxc Vc F Body13 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK13 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK13 OR NOT ##HxcVcFC13 = "body"
+
+[Field: HxcVcBody13Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld13
+    Set as     : ##HxcVcDMFld13
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK13 OR NOT ##HxcVcFC13 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld13 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body14]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK14 OR NOT ##HxcVcFC14 = "body"
+    Fields : Hxc Vc F Body14 MK, HxcVcBody14Mapping, HxcVcBody14CustomInput
+
+[Field: Hxc Vc F Body14 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK14 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK14 OR NOT ##HxcVcFC14 = "body"
+
+[Field: HxcVcBody14Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld14
+    Set as     : ##HxcVcDMFld14
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK14 OR NOT ##HxcVcFC14 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld14 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body15]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK15 OR NOT ##HxcVcFC15 = "body"
+    Fields : Hxc Vc F Body15 MK, HxcVcBody15Mapping, HxcVcBody15CustomInput
+
+[Field: Hxc Vc F Body15 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK15 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK15 OR NOT ##HxcVcFC15 = "body"
+
+[Field: HxcVcBody15Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld15
+    Set as     : ##HxcVcDMFld15
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK15 OR NOT ##HxcVcFC15 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld15 : $$Value
+    On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
+    On         : Accept : Yes : Field Accept
+    Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
+
+[Line: Hxc Vc F Body16]
+    Option : Hxc Vt Mapping Row Spacing : ##HxcVtEditing
+    Invisible : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK16 OR NOT ##HxcVcFC16 = "body"
+    Fields : Hxc Vc F Body16 MK, HxcVcBody16Mapping, HxcVcBody16CustomInput
+
+[Field: Hxc Vc F Body16 MK]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Set as     : "{{" + ##HxcVcFK16 + "}}"
+    Set Always : Yes
+    Skip       : Yes
+    Width      : 28
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK16 OR NOT ##HxcVcFC16 = "body"
+
+[Field: HxcVcBody16Mapping]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use        : Name Field
+    Modifies   : HxcVcDMFld16
+    Set as     : ##HxcVcDMFld16
+    Option : Hxc Voucher Mapping Table : NOT ##HxcReminderEditing
+    Option : Hxc Ledger Mapping Table : ##HxcReminderEditing
+    Show Table : Always
+    Width      : 28
+    Max        : 40
+    Color      : Black
+    Inactive   : NOT @@HxcVtShowMappings OR $$IsEmpty:##HxcVcFK16 OR NOT ##HxcVcFC16 = "body"
+    On         : Accept : Yes : SET : HxcVcDMFld16 : $$Value
     On         : Accept : ##HxcVcMoveToMapping : SET : HxcVcMoveToMapping : No
     On         : Accept : Yes : Field Accept
     Skip : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm)
@@ -3306,14 +3562,14 @@
         (NOT $$IsEmpty:##HxcVcFK6 AND (##HxcVcFC6 = "body" OR ##HxcVcFC6 = "button") AND ##HxcVcDMFld6 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom6) OR +
         (NOT $$IsEmpty:##HxcVcFK7 AND (##HxcVcFC7 = "body" OR ##HxcVcFC7 = "button") AND ##HxcVcDMFld7 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom7) OR +
         (NOT $$IsEmpty:##HxcVcFK8 AND (##HxcVcFC8 = "body" OR ##HxcVcFC8 = "button") AND ##HxcVcDMFld8 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom8) OR +
-        (NOT $$IsEmpty:##HxcVcFK9 AND (##HxcVcFC9 = "button") AND ##HxcVcDMFld9 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom9) OR +
-        (NOT $$IsEmpty:##HxcVcFK10 AND (##HxcVcFC10 = "button") AND ##HxcVcDMFld10 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom10) OR +
-        (NOT $$IsEmpty:##HxcVcFK11 AND (##HxcVcFC11 = "button") AND ##HxcVcDMFld11 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom11) OR +
-        (NOT $$IsEmpty:##HxcVcFK12 AND (##HxcVcFC12 = "button") AND ##HxcVcDMFld12 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom12) OR +
-        (NOT $$IsEmpty:##HxcVcFK13 AND (##HxcVcFC13 = "button") AND ##HxcVcDMFld13 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom13) OR +
-        (NOT $$IsEmpty:##HxcVcFK14 AND (##HxcVcFC14 = "button") AND ##HxcVcDMFld14 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom14) OR +
-        (NOT $$IsEmpty:##HxcVcFK15 AND (##HxcVcFC15 = "button") AND ##HxcVcDMFld15 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom15) OR +
-        (NOT $$IsEmpty:##HxcVcFK16 AND (##HxcVcFC16 = "button") AND ##HxcVcDMFld16 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom16)
+        (NOT $$IsEmpty:##HxcVcFK9 AND (##HxcVcFC9 = "body" OR ##HxcVcFC9 = "button") AND ##HxcVcDMFld9 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom9) OR +
+        (NOT $$IsEmpty:##HxcVcFK10 AND (##HxcVcFC10 = "body" OR ##HxcVcFC10 = "button") AND ##HxcVcDMFld10 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom10) OR +
+        (NOT $$IsEmpty:##HxcVcFK11 AND (##HxcVcFC11 = "body" OR ##HxcVcFC11 = "button") AND ##HxcVcDMFld11 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom11) OR +
+        (NOT $$IsEmpty:##HxcVcFK12 AND (##HxcVcFC12 = "body" OR ##HxcVcFC12 = "button") AND ##HxcVcDMFld12 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom12) OR +
+        (NOT $$IsEmpty:##HxcVcFK13 AND (##HxcVcFC13 = "body" OR ##HxcVcFC13 = "button") AND ##HxcVcDMFld13 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom13) OR +
+        (NOT $$IsEmpty:##HxcVcFK14 AND (##HxcVcFC14 = "body" OR ##HxcVcFC14 = "button") AND ##HxcVcDMFld14 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom14) OR +
+        (NOT $$IsEmpty:##HxcVcFK15 AND (##HxcVcFC15 = "body" OR ##HxcVcFC15 = "button") AND ##HxcVcDMFld15 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom15) OR +
+        (NOT $$IsEmpty:##HxcVcFK16 AND (##HxcVcFC16 = "body" OR ##HxcVcFC16 = "button") AND ##HxcVcDMFld16 = @@HxcCustomValueLabel AND $$IsEmpty:##HxcVcDraftCustom16)
     HxcVoucherMappingSort : If $Name = @@HxcCustomValueLabel THEN "0" ELSE $Name
     HxcVcMappingField1 : If ##HxcVcFC1 = "button" THEN ##HxcVcButtonField1 ELSE ##HxcVcDMFld1
     HxcVcMappingCustom1 : If ##HxcVcFC1 = "button" THEN ##HxcVcButtonCustom1 ELSE ##HxcVcDraftCustom1
@@ -3509,6 +3765,86 @@
     Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld8 = @@HxcCustomValueLabel)))
     Control : HxcVcCustomValueRequired : (##HxcVcDMFld8 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
     On : Accept : Yes : SET : HxcVcDraftCustom8 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody9CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom9
+    Set as : If ##HxcVcDMFld9 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom9 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld9 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld9 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom9 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody10CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom10
+    Set as : If ##HxcVcDMFld10 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom10 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld10 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld10 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom10 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody11CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom11
+    Set as : If ##HxcVcDMFld11 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom11 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld11 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld11 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom11 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody12CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom12
+    Set as : If ##HxcVcDMFld12 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom12 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld12 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld12 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom12 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody13CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom13
+    Set as : If ##HxcVcDMFld13 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom13 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld13 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld13 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom13 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody14CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom14
+    Set as : If ##HxcVcDMFld14 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom14 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld14 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld14 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom14 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody15CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom15
+    Set as : If ##HxcVcDMFld15 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom15 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld15 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld15 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom15 : $$Value
+    On : Accept : Yes : Field Accept
+
+[Field: HxcVcBody16CustomInput]
+    Option : Hxc Vt Mapping Value Style : ##HxcVtEditing
+    Use : Hxc Vc Custom Mapping Input
+    Modifies : HxcVcDraftCustom16
+    Set as : If ##HxcVcDMFld16 = @@HxcCustomValueLabel THEN ##HxcVcDraftCustom16 ELSE ""
+    Skip   : @@HxcVtShowingSavedRows OR (##HxcVcMoveToConfirm OR (NOT (##HxcVcDMFld16 = @@HxcCustomValueLabel)))
+    Control : HxcVcCustomValueRequired : (##HxcVcDMFld16 = @@HxcCustomValueLabel) AND $$IsEmpty:$$Value
+    On : Accept : Yes : SET : HxcVcDraftCustom16 : $$Value
     On : Accept : Yes : Field Accept
 
 [Field: HxcVcBtn1CustomInput]

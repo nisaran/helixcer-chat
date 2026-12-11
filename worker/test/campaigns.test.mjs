@@ -48,6 +48,35 @@ test('campaign template components build media links and text parameters', () =>
   });
 });
 
+test('campaign template components keep coupon codes and carousel card variables', () => {
+  const components = buildTemplateComponentsFromMappings([
+    { kind: 'text', componentType: 'body', parameterIndex: 0, source: 'constant', value: 'Hello' },
+    { kind: 'copy_code', componentType: 'button', buttonIndex: 0, subType: 'copy_code', source: 'constant', value: 'SAVE20' },
+    { kind: 'text', componentType: 'body', cardIndex: 1, parameterIndex: 0, source: 'constant', value: 'Second' },
+    { kind: 'text', componentType: 'body', cardIndex: 0, parameterIndex: 0, source: 'constant', value: 'First' },
+    { kind: 'text', componentType: 'button', cardIndex: 0, buttonIndex: 0, subType: 'url', source: 'constant', value: 'sku-1' }
+  ], {});
+  assert.deepEqual(components[0], {
+    type: 'body',
+    parameters: [{ type: 'text', text: 'Hello' }]
+  });
+  assert.deepEqual(components[1], {
+    type: 'button',
+    sub_type: 'copy_code',
+    index: '0',
+    parameters: [{ type: 'coupon_code', coupon_code: 'SAVE20' }]
+  });
+  assert.equal(components[2].type, 'carousel');
+  assert.deepEqual(components[2].cards.map((card) => card.card_index), [0, 1]);
+  assert.deepEqual(components[2].cards[0].components, [
+    { type: 'body', parameters: [{ type: 'text', text: 'First' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'sku-1' }] }
+  ]);
+  assert.deepEqual(components[2].cards[1].components, [
+    { type: 'body', parameters: [{ type: 'text', text: 'Second' }] }
+  ]);
+});
+
 test('campaign counts and final status aggregate recipient delivery', () => {
   const counts = campaignCountsFromRows([
     { status: 'delivered' },

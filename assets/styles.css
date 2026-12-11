@@ -1359,6 +1359,8 @@ button.message-payment-action.is-action:active {
   display: grid;
   gap: 6px;
   min-width: 200px;
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
   border: 1px solid #d9dfdb;
   border-radius: 12px;
   background: white;
@@ -1390,7 +1392,8 @@ button.message-payment-action.is-action:active {
   font-size: 10px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .delivery-status { font-size: 10px; font-weight: 750; white-space: nowrap; }
 .delivery-status.is-sent, .delivery-status.is-pending { color: #7b8582; }

@@ -143,7 +143,7 @@ export function applyTextVariables(template, variables, context) {
   });
 }
 
-export function buildTemplateComponentsFromMappings(mappings, context) {
+function buildTemplateComponentList(mappings, context) {
   const componentMap = new Map();
   for (const mapping of Array.isArray(mappings) ? mappings : []) {
     const kind = String(mapping?.kind || 'text').toLowerCase();
@@ -183,6 +183,8 @@ export function buildTemplateComponentsFromMappings(mappings, context) {
           ...(address ? { address } : {})
         }
       });
+    } else if (kind === 'copy_code' || String(mapping?.subType || '').toLowerCase() === 'copy_code') {
+      component.parameters.push({ type: 'coupon_code', coupon_code: String(value || '').slice(0, 256) });
     } else {
       const parameter = { type: 'text', text: value };
       if (mapping?.parameterName) parameter.parameter_name = String(mapping.parameterName);
@@ -190,6 +192,30 @@ export function buildTemplateComponentsFromMappings(mappings, context) {
     }
   }
   return [...componentMap.values()];
+}
+
+export function buildTemplateComponentsFromMappings(mappings, context) {
+  const list = Array.isArray(mappings) ? mappings : [];
+  const cardMappings = list.filter((item) => item?.cardIndex != null && item?.cardIndex !== '');
+  const rootMappings = list.filter((item) => item?.cardIndex == null || item?.cardIndex === '');
+  const components = buildTemplateComponentList(rootMappings, context);
+  if (cardMappings.length) {
+    const byCard = new Map();
+    for (const mapping of cardMappings) {
+      const cardIndex = Number(mapping.cardIndex);
+      if (!Number.isInteger(cardIndex) || cardIndex < 0) continue;
+      if (!byCard.has(cardIndex)) byCard.set(cardIndex, []);
+      byCard.get(cardIndex).push(mapping);
+    }
+    components.push({
+      type: 'carousel',
+      cards: [...byCard.entries()].sort((left, right) => left[0] - right[0]).map(([cardIndex, items]) => ({
+        card_index: cardIndex,
+        components: buildTemplateComponentList(items, context)
+      }))
+    });
+  }
+  return components;
 }
 
 export function serializeCampaign(row, counts = null) {

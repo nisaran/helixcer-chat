@@ -455,7 +455,7 @@ test("WhatsApp template library aggregates, previews, searches, and multi-filter
   assert.match(app, /template-preview-button-url/);
   assert.match(styles, /\.template-preview-button-url\s*\{[^}]*font-size:\s*8px/);
   assert.match(app, /templateLibraryComponent\(template, "HEADER"\)/);
-  assert.match(app, /Array\.isArray\(template\?\.variables\) && template\.variables\.length/);
+  assert.match(app, /const variableCount = templateVariableDescriptors\(template\)\.length;/);
   assert.match(app, /templateLibraryComponent\(template, "BODY"\)/);
   assert.match(app, /templateLibraryComponent\(template, "FOOTER"\)/);
   assert.match(app, /templateLibraryButtons\(template\)/);
@@ -627,6 +627,12 @@ test("WhatsApp inbox supports rendered templates, queued attachments, and reply-
   assert.match(app, /message-paid-check/);
   assert.match(app, /message-payment-info/);
   assert.match(app, /function paymentDetailsEntries/);
+  assert.match(app, /\["Order ID", payment\.referenceId\]/);
+  assert.match(app, /\["Gateway order ID", payment\.gatewayOrderId\]/);
+  assert.match(app, /\{ token: "\{\{channel\.name\}\}", label: "Channel name" \}/);
+  assert.match(app, /item\.kind === "text" \|\| item\.kind === "location"/);
+  assert.match(app, /coupon_code: value/);
+  assert.match(app, /buttonKind: copyCode \? "copy_code" : otp \? "otp" : ""/);
   assert.match(app, /function togglePaymentDetails/);
   assert.match(app, /toggle-payment-details/);
   assert.match(app, /Payment details/);

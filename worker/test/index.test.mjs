@@ -1410,6 +1410,56 @@ test('sanitizes Meta template definitions while retaining positional, named, med
   assert.deepEqual(encodedUrlButton.variables.map(item => [item.component, item.key, item.kind, item.example]), [
     ['button', 'order_id', 'url', 'ORD-1001']
   ]);
+
+  const authTemplate = sanitizeWhatsAppTemplateDefinition({
+    id: 'auth-otp', name: 'login_code', language: 'en', status: 'APPROVED', category: 'AUTHENTICATION',
+    components: [
+      { type: 'BODY', text: '{{1}} is your verification code.' },
+      { type: 'BUTTONS', buttons: [{ type: 'OTP', text: 'Copy code' }] }
+    ]
+  });
+  assert.deepEqual(authTemplate.variables.map(item => [item.component, item.key, item.kind]), [
+    ['body', '1', 'text'], ['button', '1', 'otp']
+  ]);
+
+  const couponTemplate = sanitizeWhatsAppTemplateDefinition({
+    id: 'coupon', name: 'coupon_offer', language: 'en', status: 'APPROVED', category: 'MARKETING',
+    components: [
+      { type: 'BODY', text: 'Use the code at checkout.' },
+      { type: 'BUTTONS', buttons: [{ type: 'COPY_CODE', example: ['SAVE20'] }] }
+    ]
+  });
+  assert.deepEqual(couponTemplate.variables.map(item => [item.component, item.key, item.kind, item.example]), [
+    ['button', '1', 'copy_code', 'SAVE20']
+  ]);
+
+  const carouselTemplate = sanitizeWhatsAppTemplateDefinition({
+    id: 'carousel', name: 'product_cards', language: 'en', status: 'APPROVED', category: 'MARKETING',
+    components: [
+      { type: 'BODY', text: 'See {{1}}.' },
+      { type: 'CAROUSEL', cards: [
+        { components: [
+          { type: 'HEADER', format: 'IMAGE' },
+          { type: 'BODY', text: 'Item {{1}}' },
+          { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Buy', url: 'https://shop.example/{{1}}' }] }
+        ] },
+        { components: [
+          { type: 'HEADER', format: 'LOCATION' },
+          { type: 'BODY', text: 'Visit {{place}}' }
+        ] }
+      ] }
+    ]
+  });
+  assert.equal(carouselTemplate.components[1].type, 'carousel');
+  assert.equal(carouselTemplate.components[1].cards.length, 2);
+  assert.deepEqual(carouselTemplate.variables.map(item => [item.cardIndex ?? null, item.component, item.key, item.kind]), [
+    [null, 'body', '1', 'text'],
+    [0, 'header', 'media', 'image'],
+    [0, 'body', '1', 'text'],
+    [0, 'button', '1', 'url'],
+    [1, 'header', 'media', 'location'],
+    [1, 'body', 'place', 'text']
+  ]);
 });
 
 test('encrypts outbound template payloads with workspace and message binding', async () => {

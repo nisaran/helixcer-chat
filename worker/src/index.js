@@ -10801,6 +10801,24 @@ export function sanitizeWhatsAppTemplateDefinition(value) {
 function sanitizeWhatsAppTemplateComponent(value, componentIndex) {
   if (!isPlainObject(value)) return null;
   const type = providerEnum(value.type, 30).toLowerCase();
+  if (type === 'carousel') {
+    const definition = { type, cards: [] };
+    const variables = [];
+    const cards = Array.isArray(value.cards) ? value.cards.slice(0, 10) : [];
+    for (let cardIndex = 0; cardIndex < cards.length; cardIndex++) {
+      const card = cards[cardIndex];
+      const cardComponents = [];
+      const rawComponents = Array.isArray(card?.components) ? card.components.slice(0, 10) : [];
+      for (let innerIndex = 0; innerIndex < rawComponents.length; innerIndex++) {
+        const component = sanitizeWhatsAppTemplateComponent(rawComponents[innerIndex], innerIndex);
+        if (!component) continue;
+        cardComponents.push(component.definition);
+        for (const variable of component.variables) variables.push({ ...variable, cardIndex, componentIndex });
+      }
+      definition.cards.push({ components: cardComponents });
+    }
+    return { definition, variables };
+  }
   if (!['header', 'body', 'footer', 'buttons'].includes(type)) return null;
   const definition = { type };
   const variables = [];
@@ -10854,11 +10872,21 @@ function sanitizeWhatsAppTemplateComponent(value, componentIndex) {
       const button = sanitizeWhatsAppTemplateButton(rawButtons[buttonIndex]);
       if (!button) continue;
       definition.buttons.push(button);
-      if (button.type === 'url') {
-        for (const [buttonParameterIndex, key] of templatePlaceholders(button.url || '').entries()) {
+      if (button.type === 'url' || button.type === 'otp') {
+        const urlKeys = templatePlaceholders(button.url || '');
+        for (const [buttonParameterIndex, key] of urlKeys.entries()) {
           variables.push({ component: 'button', componentIndex, buttonIndex,
-            parameterIndex: buttonParameterIndex, key, kind: 'url', example: button.example?.[buttonParameterIndex] || '' });
+            parameterIndex: buttonParameterIndex, key, kind: button.type === 'otp' ? 'otp' : 'url',
+            example: button.example?.[buttonParameterIndex] || '' });
         }
+        if (button.type === 'otp' && !urlKeys.length) {
+          variables.push({ component: 'button', componentIndex, buttonIndex,
+            parameterIndex: 0, key: '1', kind: 'otp', example: button.example?.[0] || '' });
+        }
+      }
+      if (button.type === 'copy_code') {
+        variables.push({ component: 'button', componentIndex, buttonIndex,
+          parameterIndex: 0, key: '1', kind: 'copy_code', example: button.example?.[0] || '' });
       }
     }
   }
