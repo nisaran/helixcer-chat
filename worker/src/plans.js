@@ -161,8 +161,40 @@ function periodView(row, taxRateBps) {
     discountPercent: planPrice(0, row.discount_bps).taxPercent,
     price: planPrice(base, taxRateBps),
     perMonthAmount: planPrice(perMonth, 0).baseAmount,
-    razorpayPlanId: String(row.razorpay_plan_id || '')
+    razorpayPlanId: String(row.razorpay_plan_id || ''),
+    billingDescription: String(row.billing_description || '').trim()
   };
+}
+
+const PERIOD_DESCRIPTION_FIELDS = {
+  monthly: 'monthlyBillingDescription',
+  quarterly: 'quarterlyBillingDescription',
+  halfyearly: 'halfYearlyBillingDescription',
+  yearly: 'yearlyBillingDescription'
+};
+
+async function existingPeriodDescriptions(env, planId) {
+  try {
+    const result = await env.DB.prepare(`SELECT period_key, billing_description FROM plan_periods WHERE plan_id=?1`)
+      .bind(planId).all();
+    const map = {};
+    for (const row of result.results || []) map[row.period_key] = String(row.billing_description || '');
+    return map;
+  } catch (error) {
+    if (/no such table|no such column|has no column named/i.test(String(error?.message || error))) return {};
+    throw error;
+  }
+}
+
+function periodBillingDescription(payload, key, previous) {
+  const field = PERIOD_DESCRIPTION_FIELDS[key];
+  if (!payload || payload[field] === undefined) return String(previous || '').trim().slice(0, 500);
+  try {
+    return cleanDescription(payload[field]);
+  } catch (error) {
+    if (error?.status === 400) throw planError(400, 'Billing description must be 500 characters or fewer.');
+    throw error;
+  }
 }
 
 function priceFromPayload(payload, current = {}) {
@@ -278,7 +310,7 @@ async function selectPlanRow(env, planId) {
 
 async function periodsByPlan(env) {
   try {
-    const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id
+    const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id,billing_description
       FROM plan_periods ORDER BY sort_order, period_key`).all();
     const grouped = new Map();
     for (const row of result.results || []) {
@@ -290,6 +322,19 @@ async function periodsByPlan(env) {
   } catch (error) {
     if (missingTable(error)) return new Map();
     if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
+    try {
+      const withIds = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id
+        FROM plan_periods ORDER BY sort_order, period_key`).all();
+      const groupedIds = new Map();
+      for (const row of withIds.results || []) {
+        const list = groupedIds.get(row.plan_id) || [];
+        list.push(row);
+        groupedIds.set(row.plan_id, list);
+      }
+      return groupedIds;
+    } catch (inner) {
+      if (!/no such column|has no column named/i.test(String(inner?.message || inner))) throw inner;
+    }
     const result = await env.DB.prepare(`SELECT period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order
       FROM plan_periods ORDER BY sort_order, period_key`).all();
     const grouped = new Map();
@@ -334,6 +379,7 @@ async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
   const keys = selectedPeriodKeys(payload);
   if (!keys) return;
   const preserved = await existingRazorpayPlanIds(env, planId);
+  const previousDescriptions = await existingPeriodDescriptions(env, planId);
   const overrides = payload?.razorpayPlanIds && typeof payload.razorpayPlanIds === 'object'
     ? payload.razorpayPlanIds
     : {};
@@ -361,17 +407,34 @@ async function replacePlanPeriods(env, planId, monthlyPaise, payload) {
     const razorpayPlanId = String(
       overrides[period.key] !== undefined ? overrides[period.key] : (preserved[period.key] || '')
     ).trim();
+    const billingDescription = periodBillingDescription(payload, period.key, previousDescriptions[period.key]);
     try {
       await env.DB.prepare(`INSERT INTO plan_periods
-          (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
-        .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order, razorpayPlanId).run();
+          (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id,billing_description)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`)
+        .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order, razorpayPlanId, billingDescription).run();
     } catch (error) {
       if (!/no such column|has no column named/i.test(String(error?.message || error))) throw error;
-      await env.DB.prepare(`INSERT INTO plan_periods
-          (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order)
-        VALUES (?1,?2,?3,?4,?5,?6,?7)`)
-        .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order).run();
+      try {
+        await env.DB.prepare(`INSERT INTO plan_periods
+            (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,razorpay_plan_id)
+          VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+          .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order, razorpayPlanId).run();
+      } catch (inner) {
+        if (!/no such column|has no column named/i.test(String(inner?.message || inner))) throw inner;
+        try {
+          await env.DB.prepare(`INSERT INTO plan_periods
+              (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order,billing_description)
+            VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+            .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order, billingDescription).run();
+        } catch (legacy) {
+          if (!/no such column|has no column named/i.test(String(legacy?.message || legacy))) throw legacy;
+          await env.DB.prepare(`INSERT INTO plan_periods
+              (period_id,plan_id,period_key,months,discount_bps,base_amount_paise,sort_order)
+            VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+            .bind(crypto.randomUUID(), planId, period.key, period.months, discounts[period.key], base, order).run();
+        }
+      }
     }
     order += 1;
   }
