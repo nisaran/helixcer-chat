@@ -1601,9 +1601,9 @@ function renderBillingInvoicePreview() {
         <p style="margin-top:8px">Place Of Supply: Karnataka</p>
       </div>
       <div class="invoice-doc-dates">
-        <div class="invoice-doc-meta">Invoice No. <strong>${escapeHtml(invoiceNo)}</strong></div>
+        <div class="invoice-doc-meta">Invoice No. ${escapeHtml(invoiceNo)}</div>
         <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
-        <div>Terms : Due On Receipt</div>
+        <div>Service period: 08-Dec-2026 To 07-Jan-2027</div>
       </div>
     </div>
     <table class="invoice-doc-table">

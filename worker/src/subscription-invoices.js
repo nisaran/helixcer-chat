@@ -90,7 +90,7 @@ function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
   const gst = invoiceGstComponents(config, buyer, invoiceRow.tax_amount);
   const periodEnd = servicePeriodThrough(invoiceRow.period_end);
   const periodNote = invoiceRow.period_start && invoiceRow.period_end
-    ? `Service period: ${formatBusinessDate(invoiceRow.period_start)} – ${formatBusinessDate(periodEnd)}`
+    ? `Service period: ${formatBusinessDate(invoiceRow.period_start)} To ${formatBusinessDate(periodEnd)}`
     : '';
   return {
     sellerLines,
@@ -453,11 +453,11 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     .brand strong{font-size:18px}
     .brand p,.block p{white-space:pre-line;color:#475467;margin:8px 0 0;font-size:13px;line-height:1.5}
     h1{margin:0;font-size:28px;text-align:right}
-    .columns{display:grid;grid-template-columns:1fr 220px;gap:24px;margin-bottom:20px}
+    .columns{display:grid;grid-template-columns:1fr auto;gap:24px;margin-bottom:20px}
     .block h4,.notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#667085}
     .block h4.bill-to{text-transform:none;letter-spacing:0;font-size:13px;color:#101828}
-    .dates{font-size:13px;color:#344054;line-height:1.7;text-align:right}
-    .dates .invoice-number{margin-bottom:2px}
+    .dates{font-size:13px;color:#344054;line-height:1.7;text-align:right;font-weight:400}
+    .dates .invoice-number{margin-bottom:2px;font-weight:400}
     table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
     th,td{padding:10px 8px;border-bottom:1px solid #eaecf0;vertical-align:top}
     th{text-align:left;color:#667085;font-weight:600;background:#f9fafb}
@@ -484,12 +484,11 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
   </header>
   <div class="columns">
     <div class="block"><h4 class="bill-to">Bill To:</h4><p>${escapeHtml(doc.buyerLines.join('\n') || 'Customer')}\nGSTIN: ${escapeHtml(doc.buyerGstin)}${doc.buyerStateCode ? `\nState Code: ${escapeHtml(doc.buyerStateCode)}` : ''}</p>
-      ${doc.placeOfSupply ? `<p>Place Of Supply: ${escapeHtml(doc.placeOfSupply)}</p>` : ''}
-      ${doc.periodNote ? `<p>${escapeHtml(doc.periodNote)}</p>` : ''}</div>
+      ${doc.placeOfSupply ? `<p>Place Of Supply: ${escapeHtml(doc.placeOfSupply)}</p>` : ''}</div>
     <div class="dates">
-      <div class="invoice-number">Invoice No. <strong>${escapeHtml(doc.invoiceNumber)}</strong></div>
+      <div class="invoice-number">Invoice No. ${escapeHtml(doc.invoiceNumber)}</div>
       <div>Invoice Date : ${escapeHtml(doc.invoiceDate)}</div>
-      <div>Terms : Due On Receipt</div>
+      ${doc.periodNote ? `<div>${escapeHtml(doc.periodNote)}</div>` : ''}
     </div>
   </div>
   <table><thead><tr>
@@ -611,20 +610,16 @@ export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
     text(`Place Of Supply: ${doc.placeOfSupply}`, margin, 9);
     y -= 12;
   }
-  if (doc.periodNote) {
-    for (const part of wrapPdfText(doc.periodNote, 9, 320)) {
-      text(part, margin, 9);
-      y -= 12;
-    }
-  }
   const leftBottom = y;
 
   y = leftTop;
-  textRight(`Invoice No. ${doc.invoiceNumber}`, 10, true);
+  textRight(`Invoice No. ${doc.invoiceNumber}`, 10);
   y -= 14;
   textRight(`Invoice Date : ${doc.invoiceDate}`, 10);
-  y -= 14;
-  textRight('Terms : Due On Receipt', 10);
+  if (doc.periodNote) {
+    y -= 14;
+    textRight(doc.periodNote, 9);
+  }
   y = Math.min(leftBottom, y - 18) - 10;
 
   const columns = [margin, margin + 28, margin + 250, margin + 330, right];

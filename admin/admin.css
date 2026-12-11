@@ -418,8 +418,7 @@ textarea.input { resize: vertical; }
   letter-spacing: .08em;
   text-transform: uppercase;
 }
-.invoice-doc-meta { margin: 0; color: #344054; }
-.invoice-doc-meta strong { color: #101828; }
+.invoice-doc-meta { margin: 0; color: #344054; font-weight: 400; }
 .invoice-doc-balance-due {
   margin-top: 10px;
   font-size: 12px;
