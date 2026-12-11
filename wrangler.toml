@@ -32,6 +32,10 @@ AMAZON_IN_SELLER_INCOMING_DOMAIN = "marketplace.amazon.in"
 GOOGLE_BUSINESS_REDIRECT_URI = "https://api.chat.helixcer.com/auth/google-business/callback"
 META_INSTAGRAM_OAUTH_REDIRECT_URI = "https://api.chat.helixcer.com/auth/meta/callback"
 META_MESSENGER_OAUTH_REDIRECT_URI = "https://api.chat.helixcer.com/auth/meta/callback"
+# Facebook Login for Business configuration IDs. These are public and are sent
+# to the browser so Login with Instagram and Continue with Facebook can start.
+META_INSTAGRAM_LOGIN_CONFIG_ID = "1191341996753713"
+META_MESSENGER_LOGIN_CONFIG_ID = "1487881436644093"
 
 # Fail deploy when a required production secret is missing, instead of
 # publishing a Worker that cannot sign in, decrypt channel credentials,

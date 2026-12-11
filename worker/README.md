@@ -75,13 +75,13 @@ Optional Meta WhatsApp Embedded Signup (`Login with Facebook` on WhatsApp channe
 Optional Instagram Unified Login (`Login with Instagram` on Instagram channel setup):
 
 - `META_APP_ID` / `META_APP_SECRET`: Meta app credentials used for Facebook Login for Business code exchange and webhook signature verification.
-- `META_INSTAGRAM_LOGIN_CONFIG_ID`: Facebook Login for Business configuration ID from App Dashboard → Instagram → API setup with Unified login (the `config_id` in the Login URL).
+- `META_INSTAGRAM_LOGIN_CONFIG_ID`: Facebook Login for Business configuration ID from App Dashboard → Instagram → API setup with Unified login (the `config_id` in the Login URL). Declared in `wrangler.toml` `[vars]` so deploys keep Login with Instagram enabled.
 - `META_INSTAGRAM_OAUTH_REDIRECT_URI`: optional override for the OAuth callback (defaults to `https://api.chat.helixcer.com/auth/meta/callback`). Register this exact URI under the configuration’s Redirect URL list.
 
 Optional Messenger Login with Facebook (`Continue with Facebook` on Messenger channel setup):
 
 - `META_APP_ID` / `META_APP_SECRET`: Meta app credentials used for Facebook Login for Business code exchange and webhook signature verification.
-- `META_MESSENGER_LOGIN_CONFIG_ID`: Facebook Login for Business configuration ID from App Dashboard → Messenger → API setup (the `config_id` in the Login URL).
+- `META_MESSENGER_LOGIN_CONFIG_ID`: Facebook Login for Business configuration ID from App Dashboard → Messenger → API setup (the `config_id` in the Login URL). Declared in `wrangler.toml` `[vars]` so deploys keep Continue with Facebook enabled.
 - `META_MESSENGER_OAUTH_REDIRECT_URI`: optional override for the OAuth callback (defaults to the shared `https://api.chat.helixcer.com/auth/meta/callback`, same as Instagram). Keep that URI on Meta → Facebook Login → Valid OAuth Redirect URIs so Messenger does not need a second redirect entry.
 - Shared Messenger callback: paste `https://api.chat.helixcer.com/webhooks/facebook-messenger-app` into Meta → Messenger → Webhooks (same `META_WEBHOOK_VERIFY_TOKEN` as WhatsApp/Instagram). Custom Meta apps can still use `/webhooks/facebook-messenger-app/{appId}`. Helixcer stores Page access tokens from `/me/accounts` and calls `subscribed_apps` on connect.
 
