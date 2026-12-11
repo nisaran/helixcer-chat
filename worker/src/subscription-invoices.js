@@ -87,7 +87,8 @@ function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
   const title = config.invoiceTitle || 'Tax Invoice';
   const invoiceDate = formatBusinessDate(invoiceRow.invoice_date);
   const buyerGstin = String(buyer?.gstin || '').trim() || '—';
-  const buyerStateCode = gstStateCode(buyer?.state);
+  const buyerOutsideIndia = Boolean(String(buyer?.country || '').trim()) && !isIndiaCountry(buyer.country);
+  const buyerStateCode = buyerOutsideIndia ? '' : gstStateCode(buyer?.state);
   const gst = invoiceGstComponents(config, buyer, invoiceRow.tax_amount);
   const periodEnd = servicePeriodThrough(invoiceRow.period_end);
   const periodNote = invoiceRow.period_start && invoiceRow.period_end
@@ -107,9 +108,10 @@ function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
     invoiceDate,
     buyerGstin,
     buyerStateCode,
+    buyerOutsideIndia,
     gstLines: applicableGstLines(gst),
     periodNote,
-    placeOfSupply: invoicePlaceOfSupply(buyer),
+    placeOfSupply: buyerOutsideIndia ? '' : invoicePlaceOfSupply(buyer),
     companyName: config.companyName || config.tradeName || 'Helixcer',
     invoiceNumber: String(invoiceRow.invoice_number || ''),
     taxPercent: String(invoiceRow.tax_percent || ''),
@@ -186,7 +188,9 @@ export function invoiceGstComponents(config = {}, buyer = {}, taxAmount) {
   if (!Number.isFinite(tax) || tax <= 0) {
     return { sgst: '0.00', cgst: '0.00', igst: '0.00' };
   }
-  if (isIndiaCountry(config.country) && isIndiaCountry(buyer?.country)) {
+  const buyerCountry = String(buyer?.country || '').trim();
+  const buyerOutsideIndia = Boolean(buyerCountry) && !isIndiaCountry(buyerCountry);
+  if (!buyerOutsideIndia && isIndiaCountry(config.country) && isIndiaCountry(buyer?.country)) {
     const sellerState = findIndianGstState(config.state);
     const buyerState = findIndianGstState(buyer?.state);
     const intrastate = sellerState && buyerState
@@ -496,8 +500,8 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     <div><h1>${escapeHtml(doc.title)}</h1></div>
   </header>
   <div class="columns">
-    <div class="block"><h4 class="bill-to">Bill To:</h4><p>${escapeHtml(doc.buyerLines.join('\n') || 'Customer')}\nGSTIN: ${escapeHtml(doc.buyerGstin)}${doc.buyerStateCode ? `\nState Code: ${escapeHtml(doc.buyerStateCode)}` : ''}</p>
-      ${doc.placeOfSupply ? `<p>Place Of Supply: ${escapeHtml(doc.placeOfSupply)}</p>` : ''}</div>
+    <div class="block"><h4 class="bill-to">Bill To:</h4><p>${escapeHtml(doc.buyerLines.join('\n') || 'Customer')}\nGSTIN: ${escapeHtml(doc.buyerGstin)}${doc.buyerOutsideIndia ? '\nState Code: ' : (doc.buyerStateCode ? `\nState Code: ${escapeHtml(doc.buyerStateCode)}` : '')}</p>
+      ${doc.buyerOutsideIndia ? '<p>Place Of Supply: </p>' : (doc.placeOfSupply ? `<p>Place Of Supply: ${escapeHtml(doc.placeOfSupply)}</p>` : '')}</div>
     <div class="dates">
       <div class="invoice-number">Invoice No. ${escapeHtml(doc.invoiceNumber)}</div>
       <div>Invoice Date : ${escapeHtml(doc.invoiceDate)}</div>
@@ -608,7 +612,7 @@ export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
   const leftTop = y;
   text('Bill To:', margin, 9, true);
   y -= 14;
-  for (const line of [...doc.buyerLines, `GSTIN: ${doc.buyerGstin}`, ...(doc.buyerStateCode ? [`State Code: ${doc.buyerStateCode}`] : [])]) {
+  for (const line of [...doc.buyerLines, `GSTIN: ${doc.buyerGstin}`, ...(doc.buyerOutsideIndia ? ['State Code:'] : (doc.buyerStateCode ? [`State Code: ${doc.buyerStateCode}`] : []))]) {
     for (const part of wrapPdfText(line, 9, 300)) {
       text(part || ' ', margin, 9);
       y -= 12;
@@ -618,7 +622,11 @@ export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
     text('Customer', margin, 9);
     y -= 12;
   }
-  if (doc.placeOfSupply) {
+  if (doc.buyerOutsideIndia) {
+    y -= 4;
+    text('Place Of Supply:', margin, 9);
+    y -= 12;
+  } else if (doc.placeOfSupply) {
     y -= 4;
     text(`Place Of Supply: ${doc.placeOfSupply}`, margin, 9);
     y -= 12;
