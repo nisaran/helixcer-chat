@@ -208,6 +208,53 @@ test('plan change invoices deduct unused base credit before GST', async () => {
   assert.equal(renewal.totalAmount, plan.item.price.totalAmount);
 });
 
+test('synced invoices use the payment date in India', async () => {
+  const { env, sqlite } = await database();
+  sqlite.exec(await readFile(new URL('../migrations/0047_razorpay_billing.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0048_subscription_cancel_credit.sql', import.meta.url), 'utf8'));
+  const plan = await createPlan(env, {
+    name: 'Basic',
+    baseAmount: '199.00',
+    taxPercent: '18.00',
+    hsnSac: '998314'
+  });
+  sqlite.prepare(`INSERT INTO workspace_subscriptions (
+    subscription_row_id, workspace_id, plan_id, period_key, razorpay_plan_id, razorpay_subscription_id,
+    status, current_start, current_end, last_payment_id, created_at, updated_at
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    'sub-row-1',
+    'ws-1',
+    plan.item.planId,
+    'monthly',
+    'plan_test',
+    'sub_sync_1',
+    'active',
+    '1796737116',
+    '1799346600',
+    'pay_sync_1',
+    '2026-12-08T13:37:47.569Z',
+    '2026-12-08T13:37:47.569Z'
+  );
+
+  const listed = await listWorkspaceInvoices(env, 'ws-1', {
+    sync: true,
+    fetchPayments: async () => ({
+      items: [{ id: 'pay_sync_1', status: 'captured', amount: 23482, created_at: 1796737116 }]
+    })
+  });
+  assert.equal(listed.items.length, 1);
+  assert.equal(listed.items[0].invoiceDate, '2026-12-08');
+  const html = await (await workspaceInvoiceDocument(env, 'ws-1', listed.items[0].invoiceId)).text();
+  assert.match(html, /Invoice Date : 08-Dec-2026/);
+
+  sqlite.exec(`DELETE FROM workspace_invoices`);
+  const fallback = await listWorkspaceInvoices(env, 'ws-1', {
+    sync: true,
+    fetchPayments: async () => { throw new Error('unavailable'); }
+  });
+  assert.equal(fallback.items[0].invoiceDate, '2026-12-08');
+});
+
 test('invoice GST splits intra-state into SGST and CGST', () => {
   const tax = '18.00';
   const intrastate = invoiceGstComponents(

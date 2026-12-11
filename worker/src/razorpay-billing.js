@@ -828,9 +828,11 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
   }
 
   let paidAmountPaise = 0;
+  let invoiceDate = '';
   try {
     const payment = await razorpayRequest(env, 'GET', `/payments/${encodeURIComponent(paymentId)}`);
     paidAmountPaise = Number(payment.amount) || 0;
+    invoiceDate = razorpayUnixToBusinessDate(payment.created_at);
   } catch {
     paidAmountPaise = 0;
   }
@@ -839,6 +841,7 @@ export async function confirmWorkspaceSubscription(env, principal, payload = {})
     paymentId,
     subscriptionRow: { ...row, current_start: remote.current_start, current_end: remote.current_end },
     remoteSubscription: remote,
+    invoiceDate,
     paidAmountPaise
   });
 
@@ -954,6 +957,7 @@ export async function handleRazorpayBillingWebhook(env, request) {
         paymentId,
         subscriptionRow: row,
         remoteSubscription: subscription,
+        invoiceDate: razorpayUnixToBusinessDate(payment?.created_at),
         paidAmountPaise: Number(payment?.amount) || 0
       });
     }
