@@ -12962,21 +12962,18 @@
     syncAddressLocaleForm(key);
   }
 
-  function openAddressLocaleMenu(key, type, query = "") {
+  function openAddressLocaleMenu(key, type, query) {
     const form = addressLocaleFormConfig(key);
     if (!form) return;
+    const needle = query === undefined ? "" : String(query || "");
     if (type === "country" && form.countryInput && form.countryMenu) {
-      const value = form.countryInput.value;
-      const selected = form.countryInput.dataset.selectedLabel || value;
-      const needle = value === selected ? "" : query;
+      const selected = form.countryInput.dataset.selectedLabel || form.countryInput.value;
       searchableComboboxOptions(form.countryMenu, addressLocaleOptionPairs(BILLING_COUNTRIES), needle, selected);
       setSearchableComboboxOpen(form.countryInput, form.countryMenu, true);
       return;
     }
     if (type === "state" && isIndiaCountryClient(form.countryInput?.value) && form.stateInput && form.stateMenu) {
-      const value = form.stateInput.value;
-      const selected = form.stateInput.dataset.selectedLabel || value;
-      const needle = value === selected ? "" : query;
+      const selected = form.stateInput.dataset.selectedLabel || form.stateInput.value;
       searchableComboboxOptions(form.stateMenu, addressLocaleOptionPairs(INDIAN_GST_STATES), needle, selected);
       setSearchableComboboxOpen(form.stateInput, form.stateMenu, true);
     }

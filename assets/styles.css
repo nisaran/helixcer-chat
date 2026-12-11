@@ -4977,6 +4977,10 @@ dialog.attachment-preview-dialog.is-pdf-preview { width: min(1500px, calc(100vw 
 .checkout-card h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.2px; }
 .checkout-card-copy { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .checkout-address-form .form-grid { margin-top: 14px; }
+.checkout-address-form .searchable-combobox { z-index: 2; }
+.checkout-address-form .searchable-combobox:focus-within { z-index: 6; }
+.checkout-address-form .searchable-combobox-menu { z-index: 40; }
+.checkout-card { overflow: visible; }
 .checkout-summary { position: sticky; top: 12px; }
 .checkout-breakup { display: grid; gap: 0; margin: 14px 0 16px; }
 .checkout-breakup-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: #344054; }
