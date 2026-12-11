@@ -221,6 +221,7 @@ import {
   applyBillingGraceToPlan,
   cancelWorkspaceSubscription,
   confirmWorkspaceSubscription,
+  quoteWorkspaceSubscription,
   handleRazorpayBillingWebhook,
   listSubscriptionPayments,
   syncWorkspaceSubscriptionWithRazorpay,
@@ -853,6 +854,9 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       const download = ['1', 'true', 'yes'].includes(String(url.searchParams.get('download') || '').toLowerCase());
       const response = await workspaceInvoiceDocument(env, workspaceId, decodeURIComponent(invoiceMatch[1]), { download });
       return withCors(response, cors);
+    }
+    if (url.pathname === '/api/signup/plan/quote' && request.method === 'POST') {
+      return withCors(json(await quoteWorkspaceSubscription(env, principal, await readJson(request))), cors);
     }
     if (url.pathname === '/api/signup/plan' && request.method === 'POST') {
       return withCors(json(await chooseSignupPlan(env, principal, await readJson(request))), cors);

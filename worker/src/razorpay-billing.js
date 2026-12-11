@@ -8,7 +8,8 @@ import {
   periodValidThrough,
   planPrice
 } from './plans.js';
-import { issueWorkspaceInvoice } from './subscription-invoices.js';
+import { getBillingConfig } from './billing-config.js';
+import { invoiceGstComponents, issueWorkspaceInvoice } from './subscription-invoices.js';
 
 export const BILLING_GRACE_DAYS = 4;
 const RAZORPAY_API = 'https://api.razorpay.com/v1';
@@ -525,6 +526,68 @@ async function cancelRazorpaySubscription(env, razorpaySubscriptionId, { atCycle
     }
     throw error;
   }
+}
+
+export async function quoteWorkspaceSubscription(env, principal, payload = {}) {
+  const workspaceId = principal?.workspace?.workspaceId;
+  if (!workspaceId) throw billingError(401, 'Sign in to review checkout.');
+  const workspace = await env.DB.prepare(`SELECT workspace_id, kind, status FROM workspaces WHERE workspace_id=?1`)
+    .bind(workspaceId).first();
+  if (!workspace || workspace.kind !== 'client') {
+    throw billingError(409, 'Only client workspaces can start a subscription.');
+  }
+  if (workspace.status !== 'active') throw billingError(403, 'This workspace is suspended.');
+
+  const planId = String(payload.planId || '').trim();
+  const periodKey = String(payload.periodKey || '').trim();
+  const { plan, period } = await loadPayablePeriod(env, planId, periodKey);
+  const billingProfile = await loadWorkspaceBillingProfile(env, workspaceId);
+  const catalog = periodCatalog(periodKey);
+  const newBasePaise = Math.max(0, Math.round(Number(period.base_amount_paise) || 0));
+  const credit = await unusedPlanCredit(env, workspaceId);
+  const applied = applyUnusedBaseCredit({
+    basePaise: newBasePaise,
+    taxRateBps: plan.tax_rate_bps,
+    creditBasePaise: credit.creditPaise
+  });
+  let config = { country: 'India', state: '' };
+  try {
+    config = (await getBillingConfig(env)).item || config;
+  } catch {
+    // Seller defaults keep the quote available when billing config cannot be loaded.
+  }
+  const taxAmount = formatPaise(applied.taxPaise);
+  const gst = invoiceGstComponents(config, billingProfile || {}, taxAmount);
+  const rate = Math.max(0, Number(plan.tax_rate_bps) || 0);
+  return {
+    ok: true,
+    plan: {
+      planId,
+      name: plan.name,
+      periodKey,
+      periodLabel: catalog?.label || periodKey,
+      validityDays: catalog?.validityDays || null
+    },
+    billing: billingProfile,
+    seller: {
+      country: config.country || 'India',
+      state: config.state || ''
+    },
+    breakup: {
+      baseAmount: formatPaise(newBasePaise),
+      creditAmount: formatPaise(applied.appliedCreditPaise),
+      unusedCreditAmount: formatPaise(credit.creditPaise),
+      taxableAmount: formatPaise(applied.taxablePaise),
+      taxPercent: `${Math.floor(rate / 100)}.${String(rate % 100).padStart(2, '0')}`,
+      taxAmount,
+      sgst: gst.sgst,
+      cgst: gst.cgst,
+      igst: gst.igst,
+      payableAmount: formatPaise(applied.payablePaise),
+      fullAmount: formatPaise(applied.fullTotalPaise),
+      remainingDays: credit.remainingDays
+    }
+  };
 }
 
 export async function startWorkspaceSubscription(env, principal, payload = {}) {
