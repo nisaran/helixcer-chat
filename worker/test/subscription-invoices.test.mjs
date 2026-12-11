@@ -306,6 +306,57 @@ test('invoice item description uses the billing description for that payment cyc
   assert.match(described, /item-title">Helixcer Chat Basic Plan - Monthly/);
 });
 
+test('clients outside India are billed IGST with blank state code and place of supply', async () => {
+  const { env, sqlite } = await database();
+  sqlite.exec(`UPDATE workspaces SET country='United States', state='Karnataka', city='Austin', postal_code='78701' WHERE workspace_id='ws-1'`);
+  const plan = await createPlan(env, {
+    name: 'Basic',
+    baseAmount: '199.00',
+    taxPercent: '18.00',
+    hsnSac: '998314',
+    billingPeriods: true,
+    monthlyBillingDescription: 'Helixcer Chat Basic Plan - Monthly'
+  });
+  const invoice = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_outside_india',
+    subscriptionRow: {
+      plan_id: plan.item.planId,
+      period_key: 'monthly',
+      razorpay_subscription_id: 'sub_outside_india',
+      current_start: '1733616000',
+      current_end: '1736294400'
+    }
+  });
+  const html = await (await workspaceInvoiceDocument(env, 'ws-1', invoice.invoiceId)).text();
+  assert.match(html, /IGST/);
+  assert.doesNotMatch(html, /SGST/);
+  assert.doesNotMatch(html, /CGST/);
+  assert.match(html, /State Code: <\/p>/);
+  assert.doesNotMatch(html, /State Code: 29/);
+  assert.match(html, /Place Of Supply: <\/p>/);
+  assert.doesNotMatch(html, /Place Of Supply: Karnataka/);
+  assert.match(html, /United States/);
+
+  const download = await workspaceInvoiceDocument(env, 'ws-1', invoice.invoiceId, { download: true });
+  const pdf = Buffer.from(await download.arrayBuffer()).toString('latin1');
+  assert.match(pdf, /IGST/);
+  assert.doesNotMatch(pdf, /SGST/);
+  assert.match(pdf, /Place Of Supply:/);
+  assert.doesNotMatch(pdf, /Place Of Supply: Karnataka/);
+  assert.match(pdf, /State Code:/);
+  assert.doesNotMatch(pdf, /State Code: 29/);
+
+  const outside = invoiceGstComponents(
+    { country: 'India', state: 'Kerala' },
+    { country: 'United States', state: 'Kerala' },
+    '18.00'
+  );
+  assert.equal(outside.igst, '18.00');
+  assert.equal(outside.sgst, '0.00');
+  assert.equal(outside.cgst, '0.00');
+});
+
 test('invoice GST splits intra-state into SGST and CGST', () => {
   const tax = '18.00';
   const intrastate = invoiceGstComponents(
