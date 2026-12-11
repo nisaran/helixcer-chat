@@ -1,5 +1,5 @@
 import { hashPassword, hashToken, normalizeEmail } from './auth.js';
-import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, effectivePlan, listPlans, planPrice } from './plans.js';
+import { BILLING_PERIODS, PLAN_FEATURES, PLAN_LIMITS, assignWorkspacePlan, businessToday, clientTrialRemaining, effectivePlan, listPlans, planPrice } from './plans.js';
 import {
   syncWorkspaceSubscriptionWithRazorpay,
   startWorkspaceSubscription,
@@ -281,7 +281,8 @@ export async function chooseSignupPlan(env, principal, payload = {}) {
     await assignWorkspacePlan(env, principal, workspaceId, {
       planId,
       periodKey: period?.key || '',
-      effectiveFrom: businessToday()
+      effectiveFrom: businessToday(),
+      clientChoice: true
     });
     await env.DB.prepare(`UPDATE workspaces SET plan_choice='', updated_at=?2 WHERE workspace_id=?1`)
       .bind(workspaceId, new Date().toISOString()).run();
@@ -356,9 +357,11 @@ export async function signupBilling(env, workspaceId) {
     };
   }
   let activePeriodLabel = '';
+  let currentBaseAmount = '';
   if (active?.planId) {
     const row = await env.DB.prepare('SELECT base_amount_paise, tax_rate_bps FROM plans WHERE plan_id=?1')
       .bind(active.planId).first();
+    currentBaseAmount = planPrice(row?.base_amount_paise, 0).baseAmount;
     let basePaise = row?.base_amount_paise;
     if (active.periodKey) {
       try {
@@ -388,6 +391,7 @@ export async function signupBilling(env, workspaceId) {
     subscription: {
       status,
       planId: active?.planId || '',
+      currentBaseAmount,
       planName: active?.name || pending?.name || '',
       pendingPlanId: pending?.planId || '',
       pendingPlanName: pending?.name || '',
@@ -412,6 +416,7 @@ export async function signupBilling(env, workspaceId) {
       validThrough: credit.validThrough
     } : null,
     billing: price,
+    trialRemaining: await clientTrialRemaining(env, workspaceId),
     supportUrl: status === 'pending_support' ? PAID_PLAN_SUPPORT_URL : ''
   };
 }

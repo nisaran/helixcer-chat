@@ -19241,7 +19241,13 @@
       || (!knownPlanId && samePlanName(knownPlanName, plan.name))
       || (!subscription.planId && state.currentUser?.plan?.planId === plan.planId)
     );
-    const changing = Boolean(subscription.planId || subscription.status === "active" || subscription.status === "grace");
+    const changing = Boolean(subscription.planId || subscription.status === "active" || subscription.status === "grace" || subscription.status === "cancel_scheduled");
+    const currentStillValid = Boolean(subscription.planId) && ["active", "grace", "cancel_scheduled"].includes(subscription.status);
+    const currentBase = Number(subscription.currentBaseAmount || 0);
+    const targetBase = Number(plan.price?.baseAmount || 0);
+    const downgradeBlocked = currentStillValid && !current && subscription.planId !== plan.planId && targetBase < currentBase;
+    const remainingTrial = state.trialRemaining?.[plan.planId];
+    const trialExhausted = Number(plan.price?.baseAmount || 0) === 0 && Number(plan.validityDays || 0) > 0 && remainingTrial === 0;
     const periods = Array.isArray(plan.periods) ? plan.periods : [];
     let selected = periods.find(item => item.key === "monthly") || periods[0] || null;
     const card = document.createElement("article");
@@ -19266,8 +19272,21 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = current ? "secondary-button is-active-plan" : "primary-button";
-    button.textContent = current ? "Active Plan" : changing ? "Change" : "Subscribe";
-    button.disabled = current;
+    button.textContent = current
+      ? "Active Plan"
+      : downgradeBlocked
+        ? "Cancel current plan first"
+        : trialExhausted
+          ? "No trial days remaining"
+          : changing ? "Change" : "Subscribe";
+    button.disabled = current || downgradeBlocked || trialExhausted;
+    if (downgradeBlocked || trialExhausted) button.className = "secondary-button";
+    const limitNote = document.createElement("p");
+    limitNote.className = "plan-card-meta";
+    limitNote.hidden = !(downgradeBlocked || trialExhausted);
+    limitNote.textContent = downgradeBlocked
+      ? `Cancel the current plan first. After it ends${subscription.validThrough ? ` on ${formatCalendarDate(subscription.validThrough)}` : ""}, you can start any plan.`
+      : "This trial has no remaining days.";
     const offer = () => {
       const priceSource = selected?.price || plan.price || {};
       const base = planAmountLabel(priceSource.baseAmount);
@@ -19285,7 +19304,12 @@
       meta.hidden = priceSource.totalAmount !== "0.00";
       meta.textContent = priceSource.totalAmount === "0.00" ? "Starts immediately" : "";
       const days = selected?.validityDays || plan.validityDays;
-      validity.textContent = days ? `${days} days from the day you start` : "Does not expire";
+      const remaining = Number(state.trialRemaining?.[plan.planId]);
+      validity.textContent = days
+        ? (Number.isFinite(remaining) && remaining > 0 && remaining < Number(plan.validityDays || days)
+          ? `${remaining} days remaining from the day you start`
+          : `${days} days from the day you start`)
+        : "Does not expire";
     };
     periods.forEach(period => {
       const choice = document.createElement("button");
@@ -19315,6 +19339,7 @@
       meta,
       validity,
       planFeatureList(plan.features || [], plan.limits || []),
+      limitNote,
       button,
     );
     return card;
@@ -19345,6 +19370,7 @@
     const subscription = data?.subscription || {};
     state.subscription = subscription;
     state.subscriptionCredit = data?.credit || null;
+    state.trialRemaining = data?.trialRemaining || {};
     pending.hidden = true;
     pending.textContent = "";
     const planName = subscription.planName

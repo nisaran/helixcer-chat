@@ -1,6 +1,7 @@
 import {
   BILLING_PERIODS,
   addCalendarDays,
+  assertClientPlanChangeAllowed,
   assignWorkspacePlan,
   businessToday,
   effectivePlan,
@@ -540,6 +541,7 @@ export async function quoteWorkspaceSubscription(env, principal, payload = {}) {
 
   const planId = String(payload.planId || '').trim();
   const periodKey = String(payload.periodKey || '').trim();
+  await assertClientPlanChangeAllowed(env, workspaceId, planId);
   const { plan, period } = await loadPayablePeriod(env, planId, periodKey);
   const billingProfile = await loadWorkspaceBillingProfile(env, workspaceId);
   const catalog = periodCatalog(periodKey);
@@ -604,6 +606,7 @@ export async function startWorkspaceSubscription(env, principal, payload = {}) {
 
   const planId = String(payload.planId || '').trim();
   const periodKey = String(payload.periodKey || '').trim();
+  await assertClientPlanChangeAllowed(env, workspaceId, planId);
   const { plan, period, razorpayPlanId } = await loadPayablePeriod(env, planId, periodKey);
   const billingProfile = await loadWorkspaceBillingProfile(env, workspaceId);
   if (!workspaceBillingComplete(billingProfile)) {

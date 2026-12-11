@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, renewDueAutoRenewals, updatePlan, workspacePlanState
+  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, remainingTrialDays, renewDueAutoRenewals, updatePlan, workspacePlanState
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -468,6 +468,124 @@ test('each billing period keeps its own invoice billing description', async () =
       monthlyBillingDescription: 'x'.repeat(501)
     }),
     /Billing description must be 500 characters or fewer/
+  );
+});
+
+test('a client cannot downgrade while the current plan is still valid', async () => {
+  const env = await database();
+  const today = businessToday();
+  const basic = await createPlan(env, { name: 'Basic', baseAmount: '199', taxPercent: '18', billingPeriods: true });
+  const growth = await createPlan(env, { name: 'Growth', baseAmount: '499', taxPercent: '18', billingPeriods: true });
+  const trial = await createPlan(env, { name: 'Free trial', validityDays: 7, baseAmount: '0', taxPercent: '0' });
+  await assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+    planId: growth.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today,
+    clientChoice: true
+  });
+  await assert.rejects(
+    () => assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+      planId: basic.item.planId,
+      periodKey: 'monthly',
+      effectiveFrom: today,
+      clientChoice: true
+    }),
+    /Cancel the current plan first/
+  );
+  await assert.rejects(
+    () => assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+      planId: trial.item.planId,
+      effectiveFrom: today,
+      clientChoice: true
+    }),
+    /Cancel the current plan first/
+  );
+  assert.equal((await effectivePlan(env, 'client-1')).name, 'Growth');
+
+  const upgraded = await assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+    planId: growth.item.planId,
+    periodKey: 'yearly',
+    effectiveFrom: today,
+    clientChoice: true
+  });
+  assert.equal(upgraded.current.periodKey, 'yearly');
+
+  const adminLower = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today
+  });
+  assert.equal(adminLower.current.name, 'Basic');
+
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: growth.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today
+  });
+  const start = addCalendarDays(today, -40);
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+    VALUES ('ended-growth','client-1',?1,?2,'2020-01-01T00:00:00.000Z','owner@example.com','monthly',?3)`)
+    .bind(growth.item.planId, start, inclusiveDayCount(start, periodValidThrough(start, 1))).run();
+  await env.DB.prepare(`DELETE FROM workspace_plans WHERE workspace_id='client-1' AND assignment_id<>'ended-growth'`).run();
+  assert.equal(await effectivePlan(env, 'client-1'), null);
+  const later = await assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today,
+    clientChoice: true
+  });
+  assert.equal(later.current.name, 'Basic');
+});
+
+test('a returning trial receives only the unused remainder of its days', async () => {
+  const env = await database();
+  const today = businessToday();
+  const trial = await createPlan(env, { name: 'Free trial', validityDays: 7, baseAmount: '0', taxPercent: '0' });
+  const paid = await createPlan(env, { name: 'Growth', baseAmount: '499', taxPercent: '18', billingPeriods: true });
+  const first = await assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: today,
+    clientChoice: true
+  });
+  assert.equal(first.current.validityDays, 7);
+  assert.equal(first.current.validThrough, addCalendarDays(today, 6));
+
+  const trialStart = addCalendarDays(today, -10);
+  const paidStart = addCalendarDays(today, -7);
+  await env.DB.prepare(`DELETE FROM workspace_plans WHERE workspace_id='client-1'`).run();
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+    VALUES ('trial-used','client-1',?1,?2,'2020-01-01T00:00:00.000Z','client@example.com','',7)`)
+    .bind(trial.item.planId, trialStart).run();
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+    VALUES ('paid-ended','client-1',?1,?2,'2020-01-02T00:00:00.000Z','client@example.com','monthly',2)`)
+    .bind(paid.item.planId, paidStart).run();
+  assert.equal(await remainingTrialDays(env, 'client-1', trial.item.planId), 4);
+  assert.equal(await effectivePlan(env, 'client-1'), null);
+
+  const again = await assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: today,
+    clientChoice: true
+  });
+  assert.equal(again.current.validityDays, 4);
+  assert.equal(again.current.validThrough, addCalendarDays(today, 3));
+
+  await env.DB.prepare(`DELETE FROM workspace_plans WHERE workspace_id='client-1'`).run();
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days)
+    VALUES ('trial-full','client-1',?1,?2,'2020-01-01T00:00:00.000Z','client@example.com','',7)`)
+    .bind(trial.item.planId, addCalendarDays(today, -8)).run();
+  assert.equal(await remainingTrialDays(env, 'client-1', trial.item.planId), 0);
+  await assert.rejects(
+    () => assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+      planId: trial.item.planId,
+      effectiveFrom: today,
+      clientChoice: true
+    }),
+    /no remaining days/
   );
 });
 
