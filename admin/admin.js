@@ -1536,7 +1536,8 @@ function sellerAddressLines(config) {
   const cityLine = [config.city, config.state, config.postalCode].filter(Boolean).join(', ');
   if (cityLine) lines.push(cityLine);
   if (config.country) lines.push(config.country);
-  if (config.showGstin && config.gstin) lines.push(`GSTIN ${config.gstin}`);
+  if (config.showGstin && config.gstin) lines.push(`GSTIN: ${config.gstin}`);
+  if (config.stateCode) lines.push(`State Code: ${config.stateCode}`);
   return lines;
 }
 
@@ -1577,9 +1578,10 @@ function renderBillingInvoicePreview() {
   const hsnValue = config.showHsn ? (plan.hsnSac || '—') : '—';
   const taxLabel = config.taxLabel || 'GST';
   const today = new Date();
-  const invoiceDate = today.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const invoiceMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const invoiceDate = `${String(today.getDate()).padStart(2, '0')}-${invoiceMonths[today.getMonth()]}-${today.getFullYear()}`;
   const sellerLines = sellerAddressLines(config);
-  const buyerGstin = config.showBuyerGstin ? '29AABCU9603R1ZM' : '';
+  const buyerGstin = '—';
   const previewBuyerState = 'Karnataka';
   const gst = invoiceGstComponentsPreview(config, previewBuyerState, 'India', amounts.taxAmount);
   mount.innerHTML = `
@@ -1594,12 +1596,12 @@ function renderBillingInvoicePreview() {
     </header>
     <div class="invoice-doc-columns">
       <div class="invoice-doc-block">
-        <h4>Bill To</h4>
-        <p>${escapeHtml('Sample Customer Pvt Ltd\n12 MG Road\nBengaluru, Karnataka 560001\nIndia')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
+        <h4 class="invoice-doc-bill-to">Bill To:</h4>
+        <p>${escapeHtml('Sample Customer Pvt Ltd\n12 MG Road\nBengaluru, Karnataka 560001\nIndia')}\nGSTIN: ${escapeHtml(buyerGstin)}\nState Code: 29</p>
         <p style="margin-top:8px">Place Of Supply: Karnataka</p>
       </div>
       <div class="invoice-doc-dates">
-        <div class="invoice-doc-meta">Invoice# <strong>${escapeHtml(invoiceNo)}</strong></div>
+        <div class="invoice-doc-meta">Invoice No. <strong>${escapeHtml(invoiceNo)}</strong></div>
         <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
         <div>Terms : Due On Receipt</div>
       </div>
@@ -1623,7 +1625,7 @@ function renderBillingInvoicePreview() {
           </td>
           <td class="num">${escapeHtml(amounts.taxPercent)}%</td>
           <td class="num">${escapeHtml(hsnValue)}</td>
-          <td class="num">${currency} ${escapeHtml(amounts.totalAmount)}</td>
+          <td class="num">${currency} ${escapeHtml(amounts.baseAmount)}</td>
         </tr>
       </tbody>
     </table>

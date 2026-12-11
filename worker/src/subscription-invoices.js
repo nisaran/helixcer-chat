@@ -38,12 +38,21 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+const INVOICE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function formatBusinessDate(isoOrDate) {
   const raw = String(isoOrDate || '').trim();
   if (!raw) return '';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00Z`) : new Date(raw);
   if (!Number.isFinite(date.getTime())) return raw;
-  return date.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${day}-${INVOICE_MONTHS[date.getUTCMonth()]}-${date.getUTCFullYear()}`;
+}
+
+function gstStateCode(state, storedCode = '') {
+  const stored = String(storedCode || '').trim();
+  if (stored) return stored;
+  return findIndianGstState(state)?.code || '';
 }
 
 /** Stored period end is the renewal date. The service period ends the day before. */
@@ -76,7 +85,8 @@ function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
   const hsnValue = config.showHsn ? (invoiceHsnSac(config, plan || {}) || '—') : '—';
   const title = config.invoiceTitle || 'Tax Invoice';
   const invoiceDate = formatBusinessDate(invoiceRow.invoice_date);
-  const buyerGstin = config.showBuyerGstin && buyer?.gstin ? buyer.gstin : '';
+  const buyerGstin = String(buyer?.gstin || '').trim() || '—';
+  const buyerStateCode = gstStateCode(buyer?.state);
   const gst = invoiceGstComponents(config, buyer, invoiceRow.tax_amount);
   const periodEnd = servicePeriodThrough(invoiceRow.period_end);
   const periodNote = invoiceRow.period_start && invoiceRow.period_end
@@ -95,6 +105,7 @@ function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
     title,
     invoiceDate,
     buyerGstin,
+    buyerStateCode,
     gstLines: applicableGstLines(gst),
     periodNote,
     placeOfSupply: invoicePlaceOfSupply(buyer),
@@ -157,7 +168,9 @@ function sellerAddressLines(config = {}) {
   const cityLine = [config.city, config.state, config.postalCode].filter(Boolean).join(', ');
   if (cityLine) lines.push(cityLine);
   if (config.country) lines.push(config.country);
-  if (config.showGstin && config.gstin) lines.push(`GSTIN ${config.gstin}`);
+  if (config.showGstin && config.gstin) lines.push(`GSTIN: ${config.gstin}`);
+  const stateCode = gstStateCode(config.state, config.stateCode);
+  if (stateCode) lines.push(`State Code: ${stateCode}`);
   return lines;
 }
 
@@ -442,6 +455,7 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     h1{margin:0;font-size:28px;text-align:right}
     .columns{display:grid;grid-template-columns:1fr 220px;gap:24px;margin-bottom:20px}
     .block h4,.notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#667085}
+    .block h4.bill-to{text-transform:none;letter-spacing:0;font-size:13px;color:#101828}
     .dates{font-size:13px;color:#344054;line-height:1.7;text-align:right}
     .dates .invoice-number{margin-bottom:2px}
     table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
@@ -469,11 +483,11 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
     <div><h1>${escapeHtml(doc.title)}</h1></div>
   </header>
   <div class="columns">
-    <div class="block"><h4>Bill To</h4><p>${escapeHtml(doc.buyerLines.join('\n') || 'Customer')}${doc.buyerGstin ? `\nGSTIN ${escapeHtml(doc.buyerGstin)}` : ''}</p>
+    <div class="block"><h4 class="bill-to">Bill To:</h4><p>${escapeHtml(doc.buyerLines.join('\n') || 'Customer')}\nGSTIN: ${escapeHtml(doc.buyerGstin)}${doc.buyerStateCode ? `\nState Code: ${escapeHtml(doc.buyerStateCode)}` : ''}</p>
       ${doc.placeOfSupply ? `<p>Place Of Supply: ${escapeHtml(doc.placeOfSupply)}</p>` : ''}
       ${doc.periodNote ? `<p>${escapeHtml(doc.periodNote)}</p>` : ''}</div>
     <div class="dates">
-      <div class="invoice-number">Invoice# <strong>${escapeHtml(doc.invoiceNumber)}</strong></div>
+      <div class="invoice-number">Invoice No. <strong>${escapeHtml(doc.invoiceNumber)}</strong></div>
       <div>Invoice Date : ${escapeHtml(doc.invoiceDate)}</div>
       <div>Terms : Due On Receipt</div>
     </div>
@@ -484,7 +498,7 @@ export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buye
   <tbody><tr>
     <td>1</td><td><div class="item-title">${escapeHtml(doc.lineTitle)}</div>${doc.showSubtitle ? `<div class="item-desc">${escapeHtml(doc.subtitle)}</div>` : ''}</td>
     <td class="num">${escapeHtml(doc.taxPercent)}%</td><td class="num">${escapeHtml(doc.hsnValue)}</td>
-    <td class="num">${escapeHtml(doc.currency)} ${escapeHtml(doc.totalAmount)}</td></tr></tbody></table>
+    <td class="num">${escapeHtml(doc.currency)} ${escapeHtml(doc.baseAmount)}</td></tr></tbody></table>
   <div class="totals">
     <div><span>Sub Total</span><span>${escapeHtml(doc.currency)} ${escapeHtml(doc.baseAmount)}</span></div>
     ${gstHtml}
@@ -580,9 +594,9 @@ export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
 
   y -= 18;
   const leftTop = y;
-  text('BILL TO', margin, 9, true);
+  text('Bill To:', margin, 9, true);
   y -= 14;
-  for (const line of [...doc.buyerLines, ...(doc.buyerGstin ? [`GSTIN ${doc.buyerGstin}`] : [])]) {
+  for (const line of [...doc.buyerLines, `GSTIN: ${doc.buyerGstin}`, ...(doc.buyerStateCode ? [`State Code: ${doc.buyerStateCode}`] : [])]) {
     for (const part of wrapPdfText(line, 9, 300)) {
       text(part || ' ', margin, 9);
       y -= 12;
@@ -606,7 +620,7 @@ export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
   const leftBottom = y;
 
   y = leftTop;
-  textRight(`Invoice# ${doc.invoiceNumber}`, 10, true);
+  textRight(`Invoice No. ${doc.invoiceNumber}`, 10, true);
   y -= 14;
   textRight(`Invoice Date : ${doc.invoiceDate}`, 10);
   y -= 14;
@@ -626,7 +640,7 @@ export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
   text(doc.lineTitle, columns[1], 9, true);
   text(`${doc.taxPercent}%`, columns[2], 9);
   text(doc.hsnValue, columns[3], 9);
-  textRight(`${doc.currency} ${doc.totalAmount}`, 9);
+  textRight(`${doc.currency} ${doc.baseAmount}`, 9);
   if (doc.showSubtitle) {
     y -= 12;
     text(doc.subtitle, columns[1], 8);
