@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261211-billing-locale">
-  <script src="/admin.js?v=20261211-invoice-gst" defer></script>
+  <link rel="stylesheet" href="/admin.css?v=20261211-billing-dates">
+  <script src="/admin.js?v=20261211-billing-dates" defer></script>
   <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-billing-locale" type="image/png">
 </head>
 <body>
@@ -255,24 +255,24 @@
               <label class="field">Preview<span class="input readonly-preview" id="invoiceNumberPreview">HC0001</span></label>
               <label class="field">Financial year starts
                 <span class="day-month-fields">
-                  <input class="input" name="financialYearStartDay" type="number" min="1" max="31" step="1" value="1" aria-label="Financial year start day">
-                  <input class="input" name="financialYearStartMonth" type="number" min="1" max="12" step="1" value="4" aria-label="Financial year start month">
+                  <select class="input select" name="financialYearStartMonth" aria-label="Financial year start month"></select>
+                  <select class="input select" name="financialYearStartDay" aria-label="Financial year start day"></select>
                 </span>
-                <span class="hint">Day and month only (e.g. 1 April).</span>
+                <span class="hint">Choose the month and date. 29 February uses 28 February in years that are not leap years.</span>
               </label>
               <label class="field">Financial year ends
                 <span class="day-month-fields">
-                  <input class="input" name="financialYearEndDay" type="number" min="1" max="31" step="1" value="31" aria-label="Financial year end day">
-                  <input class="input" name="financialYearEndMonth" type="number" min="1" max="12" step="1" value="3" aria-label="Financial year end month">
+                  <select class="input select" name="financialYearEndMonth" aria-label="Financial year end month"></select>
+                  <select class="input select" name="financialYearEndDay" aria-label="Financial year end day"></select>
                 </span>
-                <span class="hint">Day and month only (e.g. 31 March).</span>
+                <span class="hint">Choose the month and date. 29 February uses 28 February in years that are not leap years.</span>
               </label>
               <label class="field form-span">Invoice number resets on
                 <span class="day-month-fields">
-                  <input class="input" name="invoiceResetDay" type="number" min="0" max="31" step="1" value="0" aria-label="Invoice reset day">
-                  <input class="input" name="invoiceResetMonth" type="number" min="0" max="12" step="1" value="0" aria-label="Invoice reset month">
+                  <select class="input select" name="invoiceResetMonth" aria-label="Invoice reset month"></select>
+                  <select class="input select" name="invoiceResetDay" aria-label="Invoice reset day"></select>
                 </span>
-                <span class="hint">Optional. Use 0 / 0 to disable auto reset. Otherwise the sequence returns to 1 on this date each year.</span>
+                <span class="hint">Optional. Choose Off to disable auto reset. Otherwise the sequence returns to 1 on this date each year. 29 February uses 28 February in years that are not leap years.</span>
               </label>
               <label class="field">Tax label<input class="input" name="taxLabel" maxlength="20" value="GST"></label>
               <label class="field">HSN / SAC label

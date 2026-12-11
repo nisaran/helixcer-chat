@@ -27,11 +27,33 @@ function compareMonthDay(month, day, refMonth, refDay) {
   return 0;
 }
 
+export function isLeapYear(year) {
+  const value = Number(year);
+  return (value % 4 === 0 && value % 100 !== 0) || value % 400 === 0;
+}
+
+/** February 29 falls on 28 February when the year is not a leap year. */
+export function effectiveCalendarDay(month, day, year) {
+  const monthNumber = Number(month) || 0;
+  const dayNumber = Number(day) || 0;
+  if (monthNumber === 2 && dayNumber === 29 && !isLeapYear(year)) return 28;
+  return dayNumber;
+}
+
+export function daysInMonth(month) {
+  const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return days[Number(month) - 1] || 31;
+}
+
 /** @param {{ financialYearStartMonth?: number, financialYearStartDay?: number }} config */
 export function financialYearStartYear(config, date) {
   const { year, month, day } = calendarParts(date);
   const startMonth = Math.min(12, Math.max(1, Number(config.financialYearStartMonth) || 4));
-  const startDay = Math.min(31, Math.max(1, Number(config.financialYearStartDay) || 1));
+  const startDay = effectiveCalendarDay(
+    startMonth,
+    Math.min(31, Math.max(1, Number(config.financialYearStartDay) || 1)),
+    year
+  );
   const onOrAfterStart = compareMonthDay(month, day, startMonth, startDay) >= 0;
   return onOrAfterStart ? year : year - 1;
 }
@@ -54,13 +76,15 @@ export function invoiceSequencePeriodKey(config, dateText = businessToday()) {
   const resetDay = Number(config.invoiceResetDay) || 0;
   if (resetMonth < 1 || resetDay < 1) return 'all';
   const date = parseBusinessDate(dateText) || new Date();
+  const parts = calendarParts(date);
+  const effectiveResetDay = effectiveCalendarDay(resetMonth, resetDay, parts.year);
   const resetOnOrAfterStart = compareMonthDay(
-    calendarParts(date).month,
-    calendarParts(date).day,
+    parts.month,
+    parts.day,
     resetMonth,
-    resetDay
+    effectiveResetDay
   ) >= 0;
-  const year = calendarParts(date).year;
+  const year = parts.year;
   const periodYear = resetOnOrAfterStart ? year : year - 1;
   return `${periodYear}-${pad2(resetMonth)}-${pad2(resetDay)}`;
 }
@@ -121,6 +145,15 @@ export function cleanDayMonth(value, label, { allowZero = false } = {}) {
     throw Object.assign(new Error(`${label} must be between 1 and ${max}.`), { status: 400 });
   }
   return number;
+}
+
+export function assertDayFitsMonth(day, month, label) {
+  const dayNumber = Number(day) || 0;
+  const monthNumber = Number(month) || 0;
+  if (dayNumber < 1 || monthNumber < 1) return;
+  if (dayNumber > daysInMonth(monthNumber)) {
+    throw Object.assign(new Error(`${label} is not valid for the selected month.`), { status: 400 });
+  }
 }
 
 export function cleanInvoiceTemplate(value, label, max = 80) {

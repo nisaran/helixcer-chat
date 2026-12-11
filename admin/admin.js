@@ -1336,12 +1336,124 @@ function pad2Invoice(value) {
   return String(Math.max(0, Number(value) || 0)).padStart(2, '0');
 }
 
+function isLeapYearClient(year) {
+  const value = Number(year);
+  return (value % 4 === 0 && value % 100 !== 0) || value % 400 === 0;
+}
+
+function effectiveCalendarDayClient(month, day, year) {
+  const monthNumber = Number(month) || 0;
+  const dayNumber = Number(day) || 0;
+  if (monthNumber === 2 && dayNumber === 29 && !isLeapYearClient(year)) return 28;
+  return dayNumber;
+}
+
+function daysInMonthClient(month) {
+  const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return days[Number(month) - 1] || 31;
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function billingField(form, name) {
+  return form?.elements?.namedItem(name) || form?.querySelector(`[name="${name}"]`);
+}
+
+function fillMonthSelect(select, allowOff) {
+  if (!select) return;
+  const current = select.value;
+  select.replaceChildren();
+  if (allowOff) select.add(new Option('Off', '0'));
+  MONTH_NAMES.forEach((label, index) => select.add(new Option(label, String(index + 1))));
+  if ([...select.options].some(option => option.value === current)) select.value = current;
+}
+
+function fillDaySelect(select, month, allowOff, selected) {
+  if (!select) return;
+  const wanted = selected === undefined ? select.value : String(selected);
+  const monthNumber = Number(month) || 0;
+  const max = monthNumber >= 1 ? daysInMonthClient(monthNumber) : 31;
+  select.replaceChildren();
+  if (allowOff) select.add(new Option('Off', '0'));
+  for (let day = 1; day <= max; day += 1) select.add(new Option(String(day), String(day)));
+  if (allowOff && (wanted === '0' || wanted === '')) select.value = '0';
+  else if (Number(wanted) >= 1) select.value = String(Math.min(Number(wanted), max));
+  else select.value = allowOff ? '0' : '1';
+}
+
+function syncDayMonthPair(form, monthName, dayName, allowOff) {
+  const monthSelect = billingField(form, monthName);
+  const daySelect = billingField(form, dayName);
+  if (!monthSelect || !daySelect) return;
+  if (!monthSelect.options.length) fillMonthSelect(monthSelect, allowOff);
+  fillDaySelect(daySelect, monthSelect.value, allowOff);
+}
+
+function setDayMonthPair(form, monthName, dayName, month, day, allowOff) {
+  const monthSelect = billingField(form, monthName);
+  const daySelect = billingField(form, dayName);
+  if (!monthSelect || !daySelect) return;
+  fillMonthSelect(monthSelect, allowOff);
+  const monthValue = String(Number(month) || (allowOff ? 0 : 1));
+  monthSelect.value = [...monthSelect.options].some(option => option.value === monthValue)
+    ? monthValue
+    : (allowOff ? '0' : '1');
+  fillDaySelect(daySelect, monthSelect.value, allowOff, Number(day) || (allowOff ? 0 : 1));
+}
+
+function initBillingDateDropdowns() {
+  const form = $('billingConfigForm');
+  if (!form) return;
+  setDayMonthPair(form, 'financialYearStartMonth', 'financialYearStartDay', 4, 1, false);
+  setDayMonthPair(form, 'financialYearEndMonth', 'financialYearEndDay', 3, 31, false);
+  setDayMonthPair(form, 'invoiceResetMonth', 'invoiceResetDay', 0, 0, true);
+}
+
+function onBillingDateChange(event) {
+  const form = $('billingConfigForm');
+  const name = event.target?.name;
+  if (!form || !name) return;
+  const pairs = [
+    ['financialYearStartMonth', 'financialYearStartDay', false],
+    ['financialYearEndMonth', 'financialYearEndDay', false],
+    ['invoiceResetMonth', 'invoiceResetDay', true]
+  ];
+  const pair = pairs.find(([monthName, dayName]) => monthName === name || dayName === name);
+  if (!pair) return;
+  const [monthName, dayName, allowOff] = pair;
+  const monthSelect = billingField(form, monthName);
+  const daySelect = billingField(form, dayName);
+  if (allowOff && name === monthName && monthSelect.value === '0') {
+    fillDaySelect(daySelect, 0, true, 0);
+    return;
+  }
+  if (allowOff && name === dayName && daySelect.value === '0') {
+    monthSelect.value = '0';
+    fillDaySelect(daySelect, 0, true, 0);
+    return;
+  }
+  if (allowOff && name === monthName && daySelect.value === '0') {
+    fillDaySelect(daySelect, monthSelect.value, true, 1);
+    return;
+  }
+  if (allowOff && name === dayName && monthSelect.value === '0') {
+    monthSelect.value = '1';
+    fillDaySelect(daySelect, 1, true, daySelect.value === '0' ? 1 : daySelect.value);
+    return;
+  }
+  if (name === monthName) fillDaySelect(daySelect, monthSelect.value, allowOff, daySelect.value === '0' ? 1 : daySelect.value);
+}
+
 function financialYearStartYearClient(config, date) {
   const year = date.getFullYear();
   const month = date.getMonth() + 1;
   const day = date.getDate();
   const startMonth = Math.min(12, Math.max(1, Number(config.financialYearStartMonth) || 4));
-  const startDay = Math.min(31, Math.max(1, Number(config.financialYearStartDay) || 1));
+  const startDay = effectiveCalendarDayClient(
+    startMonth,
+    Math.min(31, Math.max(1, Number(config.financialYearStartDay) || 1)),
+    year
+  );
   const onOrAfter = month > startMonth || (month === startMonth && day >= startDay);
   return onOrAfter ? year : year - 1;
 }
@@ -1572,8 +1684,8 @@ function fillBillingConfigForm(item = {}) {
     financialYearStartMonth: item.financialYearStartMonth || 4,
     financialYearEndDay: item.financialYearEndDay || 31,
     financialYearEndMonth: item.financialYearEndMonth || 3,
-    invoiceResetDay: item.invoiceResetDay || 0,
-    invoiceResetMonth: item.invoiceResetMonth || 0,
+    invoiceResetDay: Number(item.invoiceResetDay) || 0,
+    invoiceResetMonth: Number(item.invoiceResetMonth) || 0,
     taxLabel: item.taxLabel || 'GST',
     hsnSacLabel: item.hsnSacLabel || 'SAC',
     invoiceItemSource: item.invoiceItemSource || 'plan_name',
@@ -1581,10 +1693,17 @@ function fillBillingConfigForm(item = {}) {
     footerNote: item.footerNote || '',
     terms: item.terms || ''
   };
+  setDayMonthPair(form, 'financialYearStartMonth', 'financialYearStartDay', values.financialYearStartMonth, values.financialYearStartDay, false);
+  setDayMonthPair(form, 'financialYearEndMonth', 'financialYearEndDay', values.financialYearEndMonth, values.financialYearEndDay, false);
+  setDayMonthPair(form, 'invoiceResetMonth', 'invoiceResetDay', values.invoiceResetMonth, values.invoiceResetDay, true);
   Object.entries(values).forEach(([name, value]) => {
     if (name === 'state') fillBillingStateValue(value);
     else if (name === 'country' && form.country) form.country.value = value;
-    else if (form[name] !== undefined) form[name].value = value;
+    else if (name.startsWith('financialYear') || name.startsWith('invoiceReset')) return;
+    else {
+      const field = billingField(form, name);
+      if (field) field.value = value;
+    }
   });
   syncBillingLocaleFields();
   form.showGstin.checked = item.showGstin !== false;
@@ -1630,12 +1749,12 @@ function readBillingConfigForm() {
     invoiceSuffix: form.invoiceSuffix.value.trim(),
     invoiceNextNumber: Number(form.invoiceNextNumber.value) || 1,
     invoiceNumberPadding: Number(form.invoiceNumberPadding.value) || 4,
-    financialYearStartDay: Number(form.financialYearStartDay.value) || 1,
-    financialYearStartMonth: Number(form.financialYearStartMonth.value) || 4,
-    financialYearEndDay: Number(form.financialYearEndDay.value) || 31,
-    financialYearEndMonth: Number(form.financialYearEndMonth.value) || 3,
-    invoiceResetDay: Number(form.invoiceResetDay.value) || 0,
-    invoiceResetMonth: Number(form.invoiceResetMonth.value) || 0,
+    financialYearStartDay: Number(billingField(form, 'financialYearStartDay')?.value) || 1,
+    financialYearStartMonth: Number(billingField(form, 'financialYearStartMonth')?.value) || 4,
+    financialYearEndDay: Number(billingField(form, 'financialYearEndDay')?.value) || 31,
+    financialYearEndMonth: Number(billingField(form, 'financialYearEndMonth')?.value) || 3,
+    invoiceResetDay: Number(billingField(form, 'invoiceResetDay')?.value) || 0,
+    invoiceResetMonth: Number(billingField(form, 'invoiceResetMonth')?.value) || 0,
     taxLabel: form.taxLabel.value.trim() || 'GST',
     hsnSacLabel: form.hsnSacLabel.value,
     invoiceItemSource: form.invoiceItemSource.value,
@@ -1650,6 +1769,7 @@ function readBillingConfigForm() {
 }
 
 initBillingLocaleComboboxes();
+initBillingDateDropdowns();
 
 const billingConfigForm = $('billingConfigForm');
 ['invoicePrefix', 'invoiceSuffix', 'invoiceNextNumber', 'invoiceNumberPadding',
@@ -1660,21 +1780,30 @@ const billingConfigForm = $('billingConfigForm');
 billingConfigForm?.addEventListener('input', () => {
   refreshInvoiceNumberPreview();
 });
-billingConfigForm?.addEventListener('change', () => {
+billingConfigForm?.addEventListener('change', event => {
+  onBillingDateChange(event);
   syncInvoiceItemCustomField();
-  renderBillingInvoicePreview();
+  refreshInvoiceNumberPreview();
 });
 $('invoiceItemSource')?.addEventListener('change', syncInvoiceItemCustomField);
 $('billingConfigForm')?.addEventListener('submit', async event => {
   event.preventDefault();
   const button = $('billingConfigSave');
+  if (button) button.disabled = false;
   await withBusy(button, async () => {
     try {
+      const payload = readBillingConfigForm();
       const data = await api('/api/platform/billing-config', {
         method: 'PUT',
-        body: readBillingConfigForm()
+        body: payload
       });
-      fillBillingConfigForm(data.item || {});
+      const saved = data.item || {};
+      fillBillingConfigForm(saved);
+      if (Number(saved.invoiceResetDay) !== Number(payload.invoiceResetDay)
+        || Number(saved.invoiceResetMonth) !== Number(payload.invoiceResetMonth)) {
+        toast('Invoice number reset date was not saved.', true);
+        return;
+      }
       toast('Billing config saved.');
     } catch (error) {
       handleError(error);

@@ -1,4 +1,5 @@
 import {
+  assertDayFitsMonth,
   cleanDayMonth,
   cleanInvoiceTemplate,
   formatInvoiceNumber as buildInvoiceNumber
@@ -258,6 +259,17 @@ export async function updateBillingConfig(env, payload = {}, principal = null) {
   };
   if (next.invoiceItemSource === 'custom' && !next.invoiceItemCustom) {
     throw configError(400, 'Enter a custom invoice item label, or choose plan name / description.');
+  }
+  assertDayFitsMonth(next.financialYearStartDay, next.financialYearStartMonth, 'Financial year start day');
+  assertDayFitsMonth(next.financialYearEndDay, next.financialYearEndMonth, 'Financial year end day');
+  if (next.invoiceResetDay > 0 || next.invoiceResetMonth > 0) {
+    if (next.invoiceResetDay < 1 || next.invoiceResetMonth < 1) {
+      throw configError(400, 'Choose both a month and a date for the invoice number reset, or turn reset off.');
+    }
+    assertDayFitsMonth(next.invoiceResetDay, next.invoiceResetMonth, 'Invoice reset day');
+  } else {
+    next.invoiceResetDay = 0;
+    next.invoiceResetMonth = 0;
   }
   if (isIndiaCountry(next.country)) {
     const stateText = String(next.state || '').trim();
