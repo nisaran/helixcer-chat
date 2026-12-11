@@ -4971,3 +4971,22 @@ dialog.attachment-preview-dialog.is-pdf-preview { width: min(1500px, calc(100vw 
 @media (max-width:540px) { .roles-overview { gap:7px; } .roles-overview > div { padding:11px 8px; gap:7px; } .roles-stat-icon { display:none; } .roles-overview small { font-size:10px; } .roles-route .roles-editor-form { padding:15px; } .roles-editor-toolbar { padding:15px; } .roles-editor-actions { width:100%; justify-content:flex-end; } .roles-save-state { margin-right:auto; } .roles-editor-identity { grid-template-columns:1fr; gap:12px; } .roles-permissions-head { align-items:stretch; flex-direction:column; gap:10px; } .roles-permissions-head .text-field { max-width:none; } .roles-route .role-permission-row { gap:8px; } .roles-route .role-permission-control .compact-select { width:136px; } }
 
 .roles-route .roles-editor-identity .form-span { grid-column: auto; }
+
+.checkout-page { display: grid; max-width: 1080px; margin: 0 auto; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); gap: 18px; align-items: start; }
+.checkout-card { border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-sm); padding: 18px 20px; }
+.checkout-card h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.2px; }
+.checkout-card-copy { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.checkout-address-form .form-grid { margin-top: 14px; }
+.checkout-summary { position: sticky; top: 12px; }
+.checkout-breakup { display: grid; gap: 0; margin: 14px 0 16px; }
+.checkout-breakup-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: #344054; }
+.checkout-breakup-row span:last-child { font-weight: 650; color: #101828; white-space: nowrap; }
+.checkout-breakup-row.is-total { border-bottom: 0; padding-top: 12px; font-size: 16px; font-weight: 700; color: #101828; }
+.checkout-pay-button { width: 100%; min-height: 44px; font-family: Arial, sans-serif; font-weight: 700; }
+.checkout-summary .checkout-card-copy + .checkout-breakup { margin-top: 12px; }
+#checkoutPayNote { margin-top: 10px; }
+@media (max-width: 860px) {
+  .checkout-page { grid-template-columns: 1fr; }
+  .checkout-summary { position: static; }
+  .checkout-address-form .form-grid { grid-template-columns: 1fr; }
+}

@@ -2247,6 +2247,10 @@
       return this.request("/api/signup/plan", { method: "POST", body: JSON.stringify({ planId, periodKey: periodKey || "" }) });
     }
 
+    quotePlanCheckout(planId, periodKey) {
+      return this.request("/api/signup/plan/quote", { method: "POST", body: JSON.stringify({ planId, periodKey: periodKey || "" }) });
+    }
+
     confirmRazorpaySubscription(payload) {
       return this.request("/api/signup/razorpay/confirm", { method: "POST", body: JSON.stringify(payload || {}) });
     }
@@ -12839,6 +12843,14 @@
       stateMenuId: "billingDetailsStateMenu",
       stateManualId: "billingDetailsStateManualInput",
     },
+    checkoutAddress: {
+      countryInputId: "checkoutAddressCountryInput",
+      countryMenuId: "checkoutAddressCountryMenu",
+      stateComboId: "checkoutAddressStateCombobox",
+      stateInputId: "checkoutAddressStateInput",
+      stateMenuId: "checkoutAddressStateMenu",
+      stateManualId: "checkoutAddressStateManualInput",
+    },
   };
 
   function isIndiaCountryClient(country) {
@@ -15478,7 +15490,7 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
 
-  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "bills"];
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "checkout", "bills"];
   const INTEGRATION_DETAILS = {
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
@@ -15748,7 +15760,7 @@
       if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
       if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
       if (chatPermissionScope("view") === "none" && route === "inbox") route = permissionFallbackRoute();
-      if (workspaceNeedsPlan() && route !== "subscription" && route !== "support" && route !== "bills") route = "subscription";
+      if (workspaceNeedsPlan() && route !== "subscription" && route !== "checkout" && route !== "support" && route !== "bills") route = "subscription";
     }
     if (!preserveLocation) {
       state.pendingConversationId = null;
@@ -15772,6 +15784,7 @@
     document.querySelectorAll("[data-route]").forEach((button) => {
       const buttonRoute = button.dataset.route;
       const active = buttonRoute === route
+        || (buttonRoute === "subscription" && route === "checkout")
         || (buttonRoute === "integrations" && integrationSectionActive && button.classList.contains("nav-button"));
       button.classList.toggle("is-active", active);
       if (active) button.setAttribute("aria-current", "page");
@@ -15794,13 +15807,14 @@
       "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
       integrations: "Integration",
       developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
-      settings: "Settings", support: "Support", subscription: "Subscription", bills: "Bills and Payment",
+      settings: "Settings", support: "Support", subscription: "Subscription", checkout: "Checkout", bills: "Bills and Payment",
     };
     const pageLabel = labels[route] || INTEGRATION_DETAILS[integrationSlug]?.label || "Helixcer Chat";
     $("pageTitle").textContent = pageLabel;
     updateBrowserTitle(pageLabel);
     if (route === "settings") renderNotificationSetting();
     if (route === "subscription") renderSubscriptionPage().catch(() => {});
+    if (route === "checkout") renderCheckoutPage().catch(() => {});
     if (route === "bills") renderBillsPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
     if (route === "automation") loadAutomationSettings().catch(() => {});
@@ -19668,6 +19682,317 @@
     finishBillingDetails(payload, { close: false });
   }
 
+  const CHECKOUT_SELECTION_KEY = "helixcer.checkout";
+  let checkoutPageRender = 0;
+
+  function checkoutMoney(amount) {
+    const value = Number(amount);
+    return `₹${Number.isFinite(value) ? value.toFixed(2) : "0.00"}`;
+  }
+
+  function readCheckoutSelection() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(CHECKOUT_SELECTION_KEY) || "null");
+      if (!saved?.planId) return null;
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCheckoutSelection(value) {
+    try {
+      if (!value) sessionStorage.removeItem(CHECKOUT_SELECTION_KEY);
+      else sessionStorage.setItem(CHECKOUT_SELECTION_KEY, JSON.stringify(value));
+    } catch {
+      // Checkout can still continue from the in-memory selection.
+    }
+    state.checkoutSelection = value || null;
+  }
+
+  function fillCheckoutAddressForm(profile = {}) {
+    const values = {
+      checkoutAddressName: profile.billingName || state.currentUser?.displayName || "",
+      checkoutAddressCompany: profile.registeredName || profile.displayName || "",
+      checkoutAddressPhone: profile.phone || state.currentUser?.phone || "",
+      checkoutAddressLine1: profile.addressLine1 || "",
+      checkoutAddressLine2: profile.addressLine2 || "",
+      checkoutAddressCity: profile.city || "",
+      checkoutAddressPostalCode: profile.postalCode || "",
+      checkoutAddressGstin: profile.gstin || "",
+    };
+    Object.entries(values).forEach(([id, value]) => {
+      const field = $(id);
+      if (field) field.value = value || "";
+    });
+    fillAddressLocaleFields("checkoutAddress", profile.country || "India", profile.state || "");
+    const canEdit = hasPermission("workspace.edit");
+    $("checkoutAddressForm")?.querySelectorAll("input").forEach((field) => {
+      field.readOnly = !canEdit;
+      field.disabled = !canEdit && field.type !== "hidden";
+    });
+    const hint = $("checkoutAddressHint");
+    if (hint) {
+      hint.textContent = canEdit
+        ? "These details are used on your invoice. Update them here if needed."
+        : "These details are used on your invoice.";
+    }
+  }
+
+  function readCheckoutAddressForm() {
+    const form = $("checkoutAddressForm");
+    if (!form) return null;
+    const data = new FormData(form);
+    const gstin = String(data.get("gstin") || "").trim().toUpperCase();
+    const gstinField = $("checkoutAddressGstin");
+    if (gstinField) {
+      gstinField.value = gstin;
+      gstinField.setCustomValidity(gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)
+        ? "Enter a valid 15-character GSTIN." : "");
+    }
+    const phone = String(data.get("phone") || "").trim();
+    $("checkoutAddressPhone")?.setCustomValidity(phone && !/^\+?[0-9()\s.-]{8,32}$/.test(phone)
+      ? "Enter a valid phone number with country code." : "");
+    syncAddressLocaleForm("checkoutAddress");
+    validateAddressLocaleStateField("checkoutAddress");
+    if (!form.reportValidity()) return null;
+    return {
+      billingName: String(data.get("billingName") || "").trim(),
+      registeredName: String(data.get("registeredName") || "").trim(),
+      phone,
+      addressLine1: String(data.get("addressLine1") || "").trim(),
+      addressLine2: String(data.get("addressLine2") || "").trim(),
+      city: String(data.get("city") || "").trim(),
+      state: readAddressLocaleState("checkoutAddress"),
+      postalCode: String(data.get("postalCode") || "").trim(),
+      country: readAddressLocaleCountry("checkoutAddress") || "India",
+      gstin,
+    };
+  }
+
+  function checkoutBuyerAddress() {
+    return {
+      country: readAddressLocaleCountry("checkoutAddress") || state.workspaceProfile?.country || "",
+      state: readAddressLocaleState("checkoutAddress") || state.workspaceProfile?.state || "",
+    };
+  }
+
+  function checkoutGstRows(breakup, seller, buyer) {
+    const tax = Number(breakup?.taxAmount || 0);
+    if (!(tax > 0)) return [];
+    const buyerCountry = String(buyer?.country || "").trim();
+    const outside = Boolean(buyerCountry) && !isIndiaCountryClient(buyerCountry);
+    const indiaSeller = isIndiaCountryClient(seller?.country || "India");
+    const indiaBuyer = isIndiaCountryClient(buyer?.country || "India");
+    if (!outside && indiaSeller && indiaBuyer) {
+      const sellerState = findIndianStateClient(seller?.state);
+      const buyerState = findIndianStateClient(buyer?.state);
+      const same = sellerState && buyerState
+        ? sellerState === buyerState
+        : String(seller?.state || "").trim().toLowerCase() === String(buyer?.state || "").trim().toLowerCase();
+      if (same) {
+        const half = (tax / 2).toFixed(2);
+        return [["CGST", half], ["SGST", half]];
+      }
+    }
+    return [["IGST", tax.toFixed(2)]];
+  }
+
+  function renderCheckoutBreakup() {
+    const target = $("checkoutBreakup");
+    const quote = state.checkoutQuote;
+    if (!target) return;
+    target.replaceChildren();
+    if (!quote?.breakup) return;
+    const breakup = quote.breakup;
+    const rows = [
+      ["Plan", quote.plan?.name || "Plan"],
+      ["Billing period", quote.plan?.periodLabel || quote.plan?.periodKey || "—"],
+      ["Base amount", checkoutMoney(breakup.baseAmount)],
+    ];
+    if (Number(breakup.creditAmount) > 0) {
+      rows.push(["Unused balance", `−${checkoutMoney(breakup.creditAmount)}`]);
+      rows.push(["Taxable amount", checkoutMoney(breakup.taxableAmount)]);
+    }
+    checkoutGstRows(breakup, quote.seller, checkoutBuyerAddress()).forEach(([label, amount]) => {
+      const rate = Number(breakup.taxPercent || 0);
+      const suffix = label === "IGST" && rate > 0
+        ? ` (${planAmountLabel(breakup.taxPercent)}%)`
+        : label !== "IGST" && rate > 0
+          ? ` (${planAmountLabel((rate / 2).toFixed(2))}%)`
+          : "";
+      rows.push([`${label}${suffix}`, checkoutMoney(amount)]);
+    });
+    rows.push(["Amount payable", checkoutMoney(breakup.payableAmount)]);
+    rows.forEach(([label, value], index) => {
+      const row = document.createElement("div");
+      row.className = index === rows.length - 1 ? "checkout-breakup-row is-total" : "checkout-breakup-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const amount = document.createElement("span");
+      amount.textContent = value;
+      row.append(name, amount);
+      target.append(row);
+    });
+    const pay = $("checkoutPayButton");
+    if (pay && !pay.classList.contains("is-busy")) {
+      const payable = Number(breakup.payableAmount || 0);
+      pay.disabled = false;
+      pay.textContent = payable > 0 ? `Pay ${checkoutMoney(breakup.payableAmount)}` : "Activate plan";
+    }
+    const note = $("checkoutPayNote");
+    if (note) {
+      note.textContent = Number(breakup.payableAmount || 0) > 0
+        ? "Payment is completed with Razorpay after you confirm this amount."
+        : "Unused balance covers this plan, so nothing is payable.";
+    }
+  }
+
+  function setCheckoutError(message) {
+    const error = $("checkoutPageError");
+    if (!error) return;
+    error.hidden = !message;
+    error.textContent = message || "";
+  }
+
+  async function renderCheckoutPage() {
+    const selection = state.checkoutSelection?.planId ? state.checkoutSelection : readCheckoutSelection();
+    if (!selection?.planId) {
+      setRoute("subscription");
+      return;
+    }
+    state.checkoutSelection = selection;
+    const renderId = ++checkoutPageRender;
+    setCheckoutError("");
+    const label = $("checkoutPlanLabel");
+    if (label) label.textContent = "Loading payment details…";
+    const pay = $("checkoutPayButton");
+    if (pay) {
+      pay.disabled = true;
+      pay.textContent = "Pay";
+    }
+    $("checkoutBreakup")?.replaceChildren();
+    try {
+      if (!state.workspaceProfileLoaded) await loadWorkspaceBillingProfile();
+      else await loadWorkspaceBillingProfile();
+      if (renderId !== checkoutPageRender || state.route !== "checkout") return;
+      fillCheckoutAddressForm(state.workspaceProfile || {});
+      const quote = await state.api.quotePlanCheckout(selection.planId, selection.periodKey || "");
+      if (renderId !== checkoutPageRender || state.route !== "checkout") return;
+      state.checkoutQuote = quote;
+      if (label) {
+        const days = quote.plan?.validityDays;
+        label.textContent = `${quote.plan?.name || selection.planName || "Plan"}${quote.plan?.periodLabel ? ` · ${quote.plan.periodLabel}` : ""}${days ? ` · ${days} days` : ""}`;
+      }
+      renderCheckoutBreakup();
+    } catch (error) {
+      if (renderId !== checkoutPageRender) return;
+      state.checkoutQuote = null;
+      setCheckoutError(error.message || "Checkout details could not be loaded.");
+      if (label) label.textContent = "Payment details unavailable";
+    }
+  }
+
+  function openCheckoutPage(plan, period, { wasRequired = false } = {}) {
+    writeCheckoutSelection({
+      planId: plan.planId,
+      periodKey: period?.key || "",
+      wasRequired: Boolean(wasRequired),
+      planName: plan.name || "",
+    });
+    setRoute("checkout");
+  }
+
+  async function finishCheckoutSuccess({ plan, confirmedPayment = null, result = null, wasRequired = false } = {}) {
+    writeCheckoutSelection(null);
+    state.checkoutQuote = null;
+    if (state.currentUser) {
+      state.currentUser.needsPlan = false;
+      if (confirmedPayment?.activated || result?.activated) state.currentUser.planBlocked = false;
+    }
+    if (confirmedPayment) {
+      const refundNote = confirmedPayment.creditRefunded && Number(confirmedPayment.creditRefunded) > 0
+        ? ` ₹${planAmountLabel(confirmedPayment.creditRefunded)} unused balance was credited.`
+        : "";
+      showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
+    } else {
+      const appliedCreditNote = result?.credit?.creditAmount && Number(result.credit.creditAmount) > 0
+        ? ` Unused balance ₹${planAmountLabel(result.credit.creditAmount)} was applied.`
+        : "";
+      showToast("Plan updated", `${plan.name} is active.${appliedCreditNote}`);
+    }
+    if (wasRequired) {
+      setRoute("inbox");
+      replaceAppHash("#inbox");
+      await loadAll({ preserveSelection: false });
+      return;
+    }
+    setRoute("subscription");
+  }
+
+  async function payCheckout() {
+    const selection = state.checkoutSelection?.planId ? state.checkoutSelection : readCheckoutSelection();
+    const pay = $("checkoutPayButton");
+    if (!selection?.planId || !state.api || pay?.classList.contains("is-busy")) return;
+    setCheckoutError("");
+    let address = null;
+    if (hasPermission("workspace.edit")) {
+      address = readCheckoutAddressForm();
+      if (!address) return;
+      if (!workspaceBillingComplete(address)) {
+        setCheckoutError("Enter name, company, phone, and full address before paying.");
+        return;
+      }
+    } else if (!workspaceBillingComplete(state.workspaceProfile || {})) {
+      setCheckoutError("Ask a workspace owner or admin to add billing details before starting a paid plan.");
+      return;
+    }
+    setActionButtonBusy(pay, true, "Saving…");
+    try {
+      if (address) {
+        const response = await state.api.updateWorkspace(address);
+        state.workspaceProfile = normalizeWorkspaceProfile(response?.item || response?.workspace || { ...state.workspaceProfile, ...address });
+        state.workspaceProfileLoaded = true;
+        updateWorkspaceIdentity(state.workspaceProfile);
+        if (!workspaceBillingComplete(state.workspaceProfile)) {
+          throw new Error("Enter name, company, phone, and full address, then save.");
+        }
+        renderCheckoutBreakup();
+      }
+      setActionButtonBusy(pay, true, "Starting payment…");
+      const plan = { planId: selection.planId, name: selection.planName || state.checkoutQuote?.plan?.name || "Plan" };
+      const result = await state.api.choosePlan(selection.planId, selection.periodKey || "");
+      if (result.checkout) {
+        setActionButtonBusy(pay, true, "Waiting for payment…");
+        const payment = await openRazorpayCheckout(result.checkout);
+        const confirmedPayment = await state.api.confirmRazorpaySubscription(payment);
+        await finishCheckoutSuccess({
+          plan,
+          confirmedPayment,
+          wasRequired: selection.wasRequired === true,
+        });
+        return;
+      }
+      if (result.redirect) {
+        location.assign(result.redirect);
+        return;
+      }
+      await finishCheckoutSuccess({
+        plan,
+        result,
+        wasRequired: selection.wasRequired === true,
+      });
+    } catch (error) {
+      setCheckoutError(error.message || "The plan could not be started.");
+      showToast("Plan not started", error.message || "The plan could not be started.", true);
+    } finally {
+      if (pay?.classList.contains("is-busy")) {
+        setActionButtonBusy(pay, false);
+        renderCheckoutBreakup();
+      }
+    }
+  }
+
   async function startChosenPlanCheckout(plan, period, { wasRequired = false } = {}) {
     const result = await state.api.choosePlan(plan.planId, period?.key || "");
     if (result.checkout) {
@@ -19720,6 +20045,11 @@
     const changing = Boolean(state.subscription?.planId || state.subscription?.pendingPlanId || state.subscription?.status === "active");
     const wasRequired = state.currentUser?.needsPlan === true;
     const paid = priceSource?.totalAmount !== "0.00";
+    if (paid && period?.key) {
+      if (triggerButton?.classList.contains("is-busy")) return;
+      openCheckoutPage(plan, period, { wasRequired });
+      return;
+    }
     const credit = state.subscriptionCredit;
     const creditNote = paid && credit?.creditAmount && Number(credit.creditAmount) > 0
       ? ` Unused balance of ₹${planAmountLabel(credit.creditAmount)} from your current plan will be deducted from this subscription.`
@@ -23260,6 +23590,23 @@
       saveProfile(event.currentTarget);
     });
     $("billingDetailsForm")?.addEventListener("submit", submitBillingDetailsForm);
+    $("checkoutPayButton")?.addEventListener("click", () => {
+      payCheckout().catch((error) => {
+        setCheckoutError(error?.message || "The plan could not be started.");
+      });
+    });
+    $("checkoutBackButton")?.addEventListener("click", () => setRoute("subscription"));
+    $("checkoutAddressForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      payCheckout().catch((error) => {
+        setCheckoutError(error?.message || "The plan could not be started.");
+      });
+    });
+    $("checkoutAddressForm")?.addEventListener("input", () => renderCheckoutBreakup());
+    $("checkoutAddressForm")?.addEventListener("change", () => renderCheckoutBreakup());
+    $("checkoutAddressForm")?.addEventListener("click", () => {
+      window.setTimeout(() => renderCheckoutBreakup(), 0);
+    });
     $("billingDetailsDialog")?.addEventListener("cancel", (event) => {
       event.preventDefault();
       if ($("billingDetailsSaveButton")?.classList.contains("is-busy")) return;

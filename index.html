@@ -14,9 +14,9 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="./assets/styles.css?v=20261211-bills-page-size">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261211-checkout-page">
   <script src="./assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="./assets/app.js?v=20261211-bills-page-size" defer></script>
+  <script src="./assets/app.js?v=20261211-checkout-page" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1620,6 +1620,56 @@
         <h3 class="plans-section-title">Plans</h3>
         <p class="auth-alert" id="plansPageError" hidden></p>
         <div class="plans-page-grid" id="plansPageGrid"></div>
+      </section>
+
+      <section class="route content-route checkout-route" id="checkoutRoute" data-route-panel="checkout" aria-labelledby="checkoutPageTitle" hidden>
+        <div class="route-heading">
+          <div>
+            <p class="eyebrow">Account</p>
+            <h2 id="checkoutPageTitle">Checkout</h2>
+          </div>
+          <button class="secondary-button" type="button" id="checkoutBackButton">Back to plans</button>
+        </div>
+        <p class="auth-alert" id="checkoutPageError" hidden></p>
+        <div class="checkout-page">
+          <section class="checkout-card" aria-labelledby="checkoutAddressTitle">
+            <h3 id="checkoutAddressTitle">Billing address</h3>
+            <p class="checkout-card-copy" id="checkoutAddressHint">These details are used on your invoice.</p>
+            <form class="checkout-address-form" id="checkoutAddressForm" autocomplete="on">
+              <div class="form-grid">
+                <label class="field-label form-span">Billing contact name<input class="text-field" id="checkoutAddressName" name="billingName" required maxlength="120" autocomplete="name" placeholder="Name on invoices"></label>
+                <label class="field-label form-span">Phone<input class="text-field" id="checkoutAddressPhone" name="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
+                <label class="field-label form-span">Company name<input class="text-field" id="checkoutAddressCompany" name="registeredName" required maxlength="180" autocomplete="organization" placeholder="Legal registered name"></label>
+                <label class="field-label form-span">Address line 1<input class="text-field" id="checkoutAddressLine1" name="addressLine1" required maxlength="180" autocomplete="address-line1" placeholder="Building, street or area"></label>
+                <label class="field-label form-span"><span>Address line 2 <span class="field-optional">Optional</span></span><input class="text-field" id="checkoutAddressLine2" name="addressLine2" maxlength="180" autocomplete="address-line2" placeholder="Suite, floor or landmark"></label>
+                <label class="field-label">City<input class="text-field" id="checkoutAddressCity" name="city" required maxlength="100" autocomplete="address-level2"></label>
+                <label class="field-label">Postal code<input class="text-field" id="checkoutAddressPostalCode" name="postalCode" required maxlength="24" autocomplete="postal-code"></label>
+                <label class="field-label">Country
+                  <span class="searchable-combobox" id="checkoutAddressCountryCombobox" data-address-locale="checkoutAddress">
+                    <input class="text-field searchable-combobox-input" id="checkoutAddressCountryInput" name="country" required maxlength="100" value="India" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="checkoutAddressCountryMenu">
+                    <span class="searchable-combobox-menu" id="checkoutAddressCountryMenu" role="listbox" hidden></span>
+                  </span>
+                </label>
+                <label class="field-label" id="checkoutAddressStateField">
+                  <span>State / region</span>
+                  <span class="searchable-combobox" id="checkoutAddressStateCombobox" data-address-locale="checkoutAddress">
+                    <input class="text-field searchable-combobox-input" id="checkoutAddressStateInput" name="state" required maxlength="100" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="checkoutAddressStateMenu">
+                    <span class="searchable-combobox-menu" id="checkoutAddressStateMenu" role="listbox" hidden></span>
+                  </span>
+                  <input class="text-field" id="checkoutAddressStateManualInput" maxlength="100" hidden>
+                </label>
+                <label class="field-label form-span"><span>GSTIN <span class="field-optional">Optional</span></span><input class="text-field text-uppercase" id="checkoutAddressGstin" name="gstin" maxlength="15" inputmode="text" autocomplete="off" placeholder="22AAAAA0000A1Z5"></label>
+              </div>
+            </form>
+          </section>
+          <aside class="checkout-card checkout-summary" aria-labelledby="checkoutSummaryTitle">
+            <h3 id="checkoutSummaryTitle">Payment breakup</h3>
+            <p class="checkout-card-copy" id="checkoutPlanLabel">Loading payment details…</p>
+            <div class="checkout-breakup" id="checkoutBreakup"></div>
+            <button class="primary-button checkout-pay-button" type="button" id="checkoutPayButton" disabled>Pay</button>
+            <p class="checkout-card-copy" id="checkoutPayNote">Review the address and amount, then pay.</p>
+          </aside>
+        </div>
       </section>
 
       <section class="route content-route bills-route" id="billsRoute" data-route-panel="bills" aria-labelledby="billsPageTitle" hidden>
