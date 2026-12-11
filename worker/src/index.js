@@ -200,6 +200,7 @@ import {
   enforceWorkspacePlan,
   listPlans,
   movePlan,
+  renewDueAutoRenewals,
   updatePlan
 } from './plans.js';
 import {
@@ -367,7 +368,8 @@ export default {
       cleanupExpiredAuth(env),
       cleanupExpiredExternalRequests(env),
       syncDueGoogleReviewsChannels(env),
-      suspendExpiredBillingGrace(env)
+      suspendExpiredBillingGrace(env),
+      renewDueAutoRenewals(env)
     ]));
   }
 };
@@ -796,7 +798,12 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       }
       const clientPlanMatch = url.pathname.match(/^\/api\/platform\/clients\/([^/]+)\/plan$/);
       if (clientPlanMatch && request.method === 'POST') {
-        return withCors(json(await assignWorkspacePlan(env, principal, decodeURIComponent(clientPlanMatch[1]), await readJson(request))), cors);
+        const planPayload = await readJson(request);
+        return withCors(json(await assignWorkspacePlan(env, principal, decodeURIComponent(clientPlanMatch[1]), {
+          ...planPayload,
+          allowAutoRenew: true,
+          autoRenew: planPayload?.autoRenew === true
+        })), cors);
       }
       if (url.pathname === '/api/platform/billing-config') {
         if (request.method === 'GET') return withCors(json(await getBillingConfig(env)), cors);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, updatePlan, workspacePlanState
+  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, renewDueAutoRenewals, updatePlan, workspacePlanState
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -28,6 +28,7 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0041_plan_order.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0043_plan_history.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0054_plan_auto_renew.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -305,6 +306,92 @@ test('applying another plan keeps the earlier plan in the client history', async
   assert.equal(replaced.history.length, 3);
   assert.equal(replaced.history.find(item => item.name === 'Basic').status, 'replaced');
   assert.equal((await effectivePlan(env, 'client-1')).name, 'Free trial');
+});
+
+test('a manually applied plan expires on its normal date counted from the start date', async () => {
+  const env = await database();
+  const today = businessToday();
+  const start = addCalendarDays(today, 1);
+  const basic = await createPlan(env, {
+    name: 'Basic',
+    baseAmount: '199',
+    taxPercent: '18',
+    billingPeriods: true
+  });
+  const applied = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: start
+  });
+  assert.equal(applied.scheduled.effectiveFrom, start);
+  assert.equal(applied.scheduled.validThrough, periodValidThrough(start, 1));
+  assert.equal(applied.scheduled.autoRenew, false);
+
+  const defaulted = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    effectiveFrom: start
+  });
+  assert.equal(defaulted.scheduled.periodKey, 'monthly');
+  assert.equal(defaulted.scheduled.validThrough, periodValidThrough(start, 1));
+
+  const trial = await createPlan(env, { name: 'Free trial', validityDays: 7, baseAmount: '0', taxPercent: '0' });
+  const trialApplied = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: trial.item.planId,
+    effectiveFrom: today
+  });
+  assert.equal(trialApplied.current.validThrough, addCalendarDays(today, 6));
+  assert.equal(trialApplied.current.autoRenew, false);
+});
+
+test('auto renew without payment applies only when an admin enables it', async () => {
+  const env = await database();
+  const today = businessToday();
+  const basic = await createPlan(env, {
+    name: 'Basic',
+    baseAmount: '199',
+    taxPercent: '18',
+    billingPeriods: true
+  });
+  const ignored = await assignWorkspacePlan(env, { user: { email: 'client@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today,
+    autoRenew: true
+  });
+  assert.equal(ignored.current.autoRenew, false);
+
+  const special = await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: basic.item.planId,
+    periodKey: 'monthly',
+    effectiveFrom: today,
+    allowAutoRenew: true,
+    autoRenew: true
+  });
+  assert.equal(special.current.autoRenew, true);
+  assert.equal(special.current.validThrough, periodValidThrough(today, 1));
+
+  const start = addCalendarDays(today, -40);
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days,auto_renew)
+    VALUES ('renew-1','client-1',?1,?2,'2020-01-01T00:00:00.000Z','owner@example.com','monthly',?3,1)`)
+    .bind(basic.item.planId, start, inclusiveDayCount(start, periodValidThrough(start, 1))).run();
+  const renewed = await effectivePlan(env, 'client-1');
+  assert.equal(renewed.name, 'Basic');
+  assert.equal(renewed.autoRenew, true);
+  assert.ok(renewed.effectiveFrom <= today);
+  assert.ok(renewed.validThrough >= today);
+  assert.equal(renewed.validThrough, periodValidThrough(renewed.effectiveFrom, 1));
+
+  await env.DB.prepare(`DELETE FROM workspace_plans WHERE workspace_id='client-1'`).run();
+  await env.DB.prepare(`INSERT INTO workspace_plans
+      (assignment_id,workspace_id,plan_id,effective_from,created_at,created_by_email,period_key,validity_days,auto_renew)
+    VALUES ('normal-1','client-1',?1,?2,'2020-01-01T00:00:00.000Z','client@example.com','monthly',?3,0)`)
+    .bind(basic.item.planId, start, inclusiveDayCount(start, periodValidThrough(start, 1))).run();
+  assert.equal(await effectivePlan(env, 'client-1'), null);
+  const state = await workspacePlanState(env, 'client-1');
+  assert.equal(state.history.length, 1);
+  assert.equal(state.expired?.autoRenew, false);
+  assert.equal((await renewDueAutoRenewals(env, 'client-1')).renewed, 0);
 });
 
 test('plan migration creates the catalog tables', async () => {
