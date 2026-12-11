@@ -5,7 +5,7 @@ import {
 } from './billing-config.js';
 import { allocateInvoiceNumber } from './invoice-sequence.js';
 import { findIndianGstState, invoicePlaceOfSupply, isIndiaCountry } from './india-gst-states.js';
-import { businessToday, planPrice } from './plans.js';
+import { BILLING_PERIODS, businessToday, periodValidThrough, planPrice } from './plans.js';
 
 function razorpayUnixToBusinessDate(value) {
   const seconds = Number(value);
@@ -327,11 +327,18 @@ export async function issueWorkspaceInvoice(env, {
     }
   }
 
-  const { cycleStart, cycleEnd } = razorpaySubscriptionCycleDates(remoteSubscription || {
+  let { cycleStart, cycleEnd } = razorpaySubscriptionCycleDates(remoteSubscription || {
     current_start: subscriptionRow.current_start,
     current_end: subscriptionRow.current_end
   });
   const issuedOn = invoiceDate || businessToday();
+  const periodMonths = BILLING_PERIODS.find(item => item.key === periodKey)?.months || 0;
+  if (!cycleStart || cycleStart > issuedOn) {
+    cycleStart = issuedOn;
+    if (periodMonths) cycleEnd = periodValidThrough(cycleStart, periodMonths);
+  } else if (!cycleEnd && periodMonths) {
+    cycleEnd = periodValidThrough(cycleStart, periodMonths);
+  }
   const invoiceId = crypto.randomUUID();
   const invoiceNumber = await allocateInvoiceNumber(env, { invoiceDate: issuedOn });
   const now = new Date().toISOString();
