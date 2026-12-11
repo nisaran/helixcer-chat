@@ -36,6 +36,9 @@ META_MESSENGER_OAUTH_REDIRECT_URI = "https://api.chat.helixcer.com/auth/meta/cal
 # to the browser so Login with Instagram and Continue with Facebook can start.
 META_INSTAGRAM_LOGIN_CONFIG_ID = "1191341996753713"
 META_MESSENGER_LOGIN_CONFIG_ID = "1487881436644093"
+# Google Reviews realtime notifications. The topic name is not secret.
+# GOOGLE_REVIEWS_WEBHOOK_TOKEN stays a Worker secret and is never committed.
+GOOGLE_BUSINESS_PUBSUB_TOPIC = "projects/helixcer-395e5/topics/helixcer-google-reviews"
 
 # Fail deploy when a required production secret is missing, instead of
 # publishing a Worker that cannot sign in, decrypt channel credentials,

@@ -392,6 +392,65 @@ test('google review outbound rejects a second successful reply', async () => {
   }
 });
 
+test('sync registers Google review notifications when the topic was missing at connect', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB, { GOOGLE_BUSINESS_PUBSUB_TOPIC: '' });
+  const previousFetch = globalThis.fetch;
+  const patches = [];
+  const inner = mockGoogleBusinessFetch();
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    const method = String(init.method || 'GET').toUpperCase();
+    if (url.startsWith('https://mybusinessnotifications.googleapis.com/') && method === 'PATCH') {
+      patches.push(url);
+    }
+    return inner(input, init);
+  };
+  try {
+    const body = await connectGoogleReviewsChannel(env);
+    const channelId = body.channelId;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const config = JSON.parse(database.prepare('SELECT config_json FROM channels WHERE channel_id=?').get(channelId).config_json);
+      if (config.reviewsSync?.lastSyncAt) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(patches.length, 0);
+    env.GOOGLE_BUSINESS_PUBSUB_TOPIC = 'projects/demo/topics/helixcer-google-reviews';
+    const synced = await handleRequest(new Request(
+      `https://api.chat.helixcer.com/api/channels/${encodeURIComponent(channelId)}/sync-reviews`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer recovery-secret',
+          Origin: 'https://chat.helixcer.com'
+        }
+      }
+    ), env);
+    assert.equal(synced.status, 200, await synced.clone().text());
+    assert.equal(patches.length, 1);
+    const config = JSON.parse(database.prepare('SELECT config_json FROM channels WHERE channel_id=?').get(channelId).config_json);
+    assert.equal(config.reviewsSync.pubsubTopic, 'projects/demo/topics/helixcer-google-reviews');
+    assert.ok(config.reviewsSync.notificationsRegisteredAt);
+    assert.equal(config.reviewsSync.status, 'idle');
+
+    const again = await handleRequest(new Request(
+      `https://api.chat.helixcer.com/api/channels/${encodeURIComponent(channelId)}/sync-reviews`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer recovery-secret',
+          Origin: 'https://chat.helixcer.com'
+        }
+      }
+    ), env);
+    assert.equal(again.status, 200, await again.clone().text());
+    assert.equal(patches.length, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    database.close();
+  }
+});
+
 test('google-reviews-pubsub webhook imports NEW_REVIEW events', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);

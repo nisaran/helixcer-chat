@@ -5148,6 +5148,32 @@ async function ingestGoogleReview(env, channel, review, { rawPayload = review, q
   return { imported: false, updated: true, stored };
 }
 
+async function ensureGoogleReviewsNotifications(env, channel, fetchImpl = fetch) {
+  const topic = String(env.GOOGLE_BUSINESS_PUBSUB_TOPIC || '').trim();
+  if (!topic || !channel) return;
+  const reviewsSync = channel.config?.reviewsSync || {};
+  if (String(reviewsSync.pubsubTopic || '').trim() === topic && reviewsSync.notificationsRegisteredAt) return;
+  const attemptedAt = Date.parse(String(reviewsSync.notificationAttemptedAt || ''));
+  if (Number.isFinite(attemptedAt) && Date.now() - attemptedAt < 15 * 60 * 1000) return;
+  try {
+    await registerGoogleReviewsNotifications(env, channel, fetchImpl);
+    if (channel.config?.reviewsSync?.notificationError || channel.config?.reviewsSync?.notificationAttemptedAt) {
+      const next = { ...(channel.config.reviewsSync || {}) };
+      delete next.notificationError;
+      delete next.notificationAttemptedAt;
+      await updateChannelRuntimeConfig(env, channel, { reviewsSync: next });
+    }
+  } catch (error) {
+    await updateChannelRuntimeConfig(env, channel, {
+      reviewsSync: {
+        ...(channel.config?.reviewsSync || {}),
+        notificationError: String(error.message || 'Notification registration failed.').slice(0, 240),
+        notificationAttemptedAt: new Date().toISOString()
+      }
+    }).catch(() => {});
+  }
+}
+
 async function registerGoogleReviewsNotifications(env, channel, fetchImpl = fetch) {
   const topic = String(env.GOOGLE_BUSINESS_PUBSUB_TOPIC || '').trim();
   if (!topic) {
@@ -5249,6 +5275,9 @@ async function syncGoogleReviewsChannel(env, workspaceId, channelId, {
       webhookVerifiedAt: channel.config?.webhookVerifiedAt || now,
       reviewsSync
     });
+    // Existing channels connected while the Pub/Sub topic was unset never registered
+    // notifications. Register after the sync write so the stored topic is kept.
+    await ensureGoogleReviewsNotifications(env, channel, fetchImpl);
     return {
       ok: true,
       channelId: channel.channelId,
@@ -5265,6 +5294,7 @@ async function syncGoogleReviewsChannel(env, workspaceId, channelId, {
         error: String(error.message || 'Google Reviews sync failed.').slice(0, 240)
       }
     }).catch(() => {});
+    await ensureGoogleReviewsNotifications(env, channel, fetchImpl);
     throw error;
   }
 }
