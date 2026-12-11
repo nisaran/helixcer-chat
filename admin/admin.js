@@ -909,9 +909,13 @@ function refreshPlanPrice() {
   form.taxAmount.value = price.taxAmount;
   form.totalAmount.value = price.totalAmount;
   const preview = $('planPeriodPreview');
+  if (form.monthlyBillingDescription) form.monthlyBillingDescription.disabled = !form.offerMonthly?.checked;
   if (form.quarterlyDiscount) form.quarterlyDiscount.disabled = !form.offerQuarterly?.checked;
+  if (form.quarterlyBillingDescription) form.quarterlyBillingDescription.disabled = !form.offerQuarterly?.checked;
   if (form.halfYearlyDiscount) form.halfYearlyDiscount.disabled = !form.offerHalfYearly?.checked;
+  if (form.halfYearlyBillingDescription) form.halfYearlyBillingDescription.disabled = !form.offerHalfYearly?.checked;
   if (form.yearlyDiscount) form.yearlyDiscount.disabled = !form.offerYearly?.checked;
+  if (form.yearlyBillingDescription) form.yearlyBillingDescription.disabled = !form.offerYearly?.checked;
   if (!preview) return;
   const parts = [];
   if (form.offerMonthly?.checked) parts.push(`Monthly ₹${form.baseAmount.value || '0'} for 30 days`);
@@ -957,6 +961,10 @@ function readPlanForm() {
     quarterlyDiscount: form.quarterlyDiscount.value,
     halfYearlyDiscount: form.halfYearlyDiscount.value,
     yearlyDiscount: form.yearlyDiscount.value,
+    monthlyBillingDescription: form.monthlyBillingDescription.value.trim(),
+    quarterlyBillingDescription: form.quarterlyBillingDescription.value.trim(),
+    halfYearlyBillingDescription: form.halfYearlyBillingDescription.value.trim(),
+    yearlyBillingDescription: form.yearlyBillingDescription.value.trim(),
     features,
     limits
   };
@@ -980,10 +988,15 @@ function fillPlanForm(plan) {
   form.taxPercent.value = plan?.price?.taxPercent || '0.00';
   form.validityDays.value = plan?.validityDays ? String(plan.validityDays) : '';
   const periods = plan?.periods || [];
+  const monthly = periods.find(item => item.key === 'monthly');
   const quarterly = periods.find(item => item.key === 'quarterly');
   const halfYearly = periods.find(item => item.key === 'halfyearly');
   const yearly = periods.find(item => item.key === 'yearly');
   form.offerMonthly.checked = periods.some(item => item.key === 'monthly');
+  form.monthlyBillingDescription.value = monthly?.billingDescription || '';
+  form.quarterlyBillingDescription.value = quarterly?.billingDescription || '';
+  form.halfYearlyBillingDescription.value = halfYearly?.billingDescription || '';
+  form.yearlyBillingDescription.value = yearly?.billingDescription || '';
   form.offerQuarterly.checked = Boolean(quarterly);
   form.offerHalfYearly.checked = Boolean(halfYearly);
   form.offerYearly.checked = Boolean(yearly);
@@ -1509,7 +1522,7 @@ function formatInvoiceNumberClient(config, date = new Date()) {
 function invoiceItemLabelClient(config, plan = {}) {
   const source = config.invoiceItemSource || 'plan_name';
   if (source === 'plan_description') {
-    return String(plan.description || plan.name || '').trim() || 'Subscription';
+    return String(plan.billingDescription || plan.description || plan.name || '').trim() || 'Subscription';
   }
   if (source === 'custom') {
     return String(config.invoiceItemCustom || plan.name || 'Subscription').trim() || 'Subscription';
@@ -1561,7 +1574,9 @@ function renderBillingInvoicePreview() {
   const form = $('billingConfigForm');
   if (!mount || !form) return;
   const config = readBillingConfigForm();
-  const plan = samplePlanForInvoicePreview();
+  const sample = samplePlanForInvoicePreview();
+  const previewPeriod = (sample.periods || []).find(item => item.key === 'monthly') || (sample.periods || [])[0];
+  const plan = { ...sample, billingDescription: String(previewPeriod?.billingDescription || sample.billingDescription || '').trim() };
   const invoiceNo = formatInvoiceNumberClient(config);
   const title = config.invoiceTitle || 'Tax Invoice';
   const currency = config.currency || 'INR';
@@ -1572,7 +1587,7 @@ function renderBillingInvoicePreview() {
     totalAmount: plan.price?.totalAmount || '234.82'
   };
   const lineTitle = invoiceItemLabelClient(config, plan);
-  const subtitle = String(plan.description || '').trim();
+  const subtitle = String(plan.billingDescription || plan.description || '').trim();
   const showSubtitle = subtitle && subtitle !== lineTitle;
   const hsnLabel = config.hsnSacLabel || 'SAC';
   const hsnValue = config.showHsn ? (plan.hsnSac || '—') : '—';

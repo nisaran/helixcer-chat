@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261211-plan-auto-renew">
-  <script src="/admin.js?v=20261211-plan-auto-renew" defer></script>
+  <link rel="stylesheet" href="/admin.css?v=20261211-period-billing-description">
+  <script src="/admin.js?v=20261211-period-billing-description" defer></script>
   <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-billing-locale" type="image/png">
 </head>
 <body>
@@ -141,8 +141,8 @@
                   <option value="inactive">Inactive</option>
                 </select>
               </label>
-              <label class="field form-span">Plan description <span class="hint">Optional invoice line item text. Billing Config can use name or this description.</span>
-                <textarea class="input" name="description" maxlength="500" rows="2" placeholder="Helixcer Chat Basic subscription"></textarea>
+              <label class="field form-span">Plan description <span class="hint">Optional plan description.</span>
+                <textarea class="input" name="description" maxlength="500" rows="2" placeholder="Optional plan description"></textarea>
               </label>
               <label class="field">SAC / HSN code <span class="hint">Shown on tax invoices for this plan (e.g. 998314).</span>
                 <input class="input" name="hsnSac" maxlength="16" placeholder="998314" inputmode="numeric">
@@ -163,20 +163,26 @@
               <label class="field">Tax amount (₹)<input class="input" name="taxAmount" readonly tabindex="-1" value="0.00"></label>
               <label class="field">Total amount (₹)<input class="input" name="totalAmount" readonly tabindex="-1" value="0.00"></label>
             </div>
-            <p class="field-label">Billing periods <span class="hint">Turn on only the periods this plan should offer.</span></p>
+            <p class="field-label">Billing periods <span class="hint">Turn on only the periods this plan should offer. Each period can have its own billing description for the invoice item.</span></p>
             <div class="period-offers" id="planPeriodFields">
-              <label class="plan-check"><input type="checkbox" name="offerMonthly"> Monthly</label>
+              <div class="period-offer period-offer-monthly">
+                <label class="plan-check"><input type="checkbox" name="offerMonthly"> Monthly</label>
+                <label class="field period-billing-description">Billing description<input class="input" name="monthlyBillingDescription" maxlength="500" placeholder="Invoice item description for monthly"></label>
+              </div>
               <div class="period-offer">
                 <label class="plan-check"><input type="checkbox" name="offerQuarterly"> Quarterly</label>
                 <label class="field">Discount %<input class="input" name="quarterlyDiscount" type="number" min="0" max="100" step="0.01" value="0"></label>
+                <label class="field period-billing-description">Billing description<input class="input" name="quarterlyBillingDescription" maxlength="500" placeholder="Invoice item description for quarterly"></label>
               </div>
               <div class="period-offer">
                 <label class="plan-check"><input type="checkbox" name="offerHalfYearly"> Half yearly</label>
                 <label class="field">Discount %<input class="input" name="halfYearlyDiscount" type="number" min="0" max="100" step="0.01" value="0"></label>
+                <label class="field period-billing-description">Billing description<input class="input" name="halfYearlyBillingDescription" maxlength="500" placeholder="Invoice item description for half yearly"></label>
               </div>
               <div class="period-offer">
                 <label class="plan-check"><input type="checkbox" name="offerYearly"> Yearly</label>
                 <label class="field">Discount %<input class="input" name="yearlyDiscount" type="number" min="0" max="100" step="0.01" value="0"></label>
+                <label class="field period-billing-description">Billing description<input class="input" name="yearlyBillingDescription" maxlength="500" placeholder="Invoice item description for yearly"></label>
               </div>
             </div>
             <p class="hint" id="planPeriodPreview" hidden></p>
@@ -288,7 +294,7 @@
               <label class="field">Invoice item text
                 <select class="input select" name="invoiceItemSource" id="invoiceItemSource">
                   <option value="plan_name">Plan name</option>
-                  <option value="plan_description">Plan description</option>
+                  <option value="plan_description">Billing description</option>
                   <option value="custom">Custom text</option>
                 </select>
               </label>

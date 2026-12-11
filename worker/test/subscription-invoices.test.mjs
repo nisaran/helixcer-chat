@@ -35,7 +35,8 @@ async function database() {
     '../migrations/0050_billing_config_and_plan_description.sql',
     '../migrations/0051_plans_hsn_sac.sql',
     '../migrations/0052_workspace_invoices.sql',
-    '../migrations/0053_invoice_number_format.sql'
+    '../migrations/0053_invoice_number_format.sql',
+    '../migrations/0055_plan_period_billing_description.sql'
   ]) {
     sqlite.exec(await readFile(new URL(file, import.meta.url), 'utf8'));
   }
@@ -253,6 +254,56 @@ test('synced invoices use the payment date in India', async () => {
     fetchPayments: async () => { throw new Error('unavailable'); }
   });
   assert.equal(fallback.items[0].invoiceDate, '2026-12-08');
+});
+
+test('invoice item description uses the billing description for that payment cycle', async () => {
+  const { env, sqlite } = await database();
+  const plan = await createPlan(env, {
+    name: 'Basic',
+    description: 'Optional plan note',
+    baseAmount: '199.00',
+    taxPercent: '18.00',
+    hsnSac: '998314',
+    billingPeriods: true,
+    quarterlyDiscount: '0',
+    monthlyBillingDescription: 'Helixcer Chat Basic Plan - Monthly',
+    quarterlyBillingDescription: 'Helixcer Chat Basic Plan - Quarterly'
+  });
+  sqlite.exec(`UPDATE billing_config SET invoice_item_source='plan_name' WHERE config_id='default'`);
+  const monthly = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_cycle_monthly',
+    subscriptionRow: {
+      plan_id: plan.item.planId,
+      period_key: 'monthly',
+      razorpay_subscription_id: 'sub_cycle_monthly',
+      current_start: '1733616000',
+      current_end: '1736294400'
+    }
+  });
+  const monthlyHtml = await (await workspaceInvoiceDocument(env, 'ws-1', monthly.invoiceId)).text();
+  assert.match(monthlyHtml, /Helixcer Chat Basic Plan - Monthly/);
+  assert.doesNotMatch(monthlyHtml, /Helixcer Chat Basic Plan - Quarterly/);
+  assert.doesNotMatch(monthlyHtml, /Optional plan note/);
+
+  const quarterly = await issueWorkspaceInvoice(env, {
+    workspaceId: 'ws-1',
+    paymentId: 'pay_cycle_quarterly',
+    subscriptionRow: {
+      plan_id: plan.item.planId,
+      period_key: 'quarterly',
+      razorpay_subscription_id: 'sub_cycle_quarterly',
+      current_start: '1733616000',
+      current_end: '1741392000'
+    }
+  });
+  const quarterlyHtml = await (await workspaceInvoiceDocument(env, 'ws-1', quarterly.invoiceId)).text();
+  assert.match(quarterlyHtml, /Helixcer Chat Basic Plan - Quarterly/);
+  assert.doesNotMatch(quarterlyHtml, /Helixcer Chat Basic Plan - Monthly/);
+
+  sqlite.exec(`UPDATE billing_config SET invoice_item_source='plan_description' WHERE config_id='default'`);
+  const described = await (await workspaceInvoiceDocument(env, 'ws-1', monthly.invoiceId)).text();
+  assert.match(described, /item-title">Helixcer Chat Basic Plan - Monthly/);
 });
 
 test('invoice GST splits intra-state into SGST and CGST', () => {

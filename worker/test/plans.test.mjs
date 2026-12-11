@@ -28,7 +28,11 @@ async function database() {
   sqlite.exec(await readFile(new URL('../migrations/0041_plan_order.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0042_plan_periods.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0043_plan_history.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0047_razorpay_billing.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0050_billing_config_and_plan_description.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0051_plans_hsn_sac.sql', import.meta.url), 'utf8'));
   sqlite.exec(await readFile(new URL('../migrations/0054_plan_auto_renew.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../migrations/0055_plan_period_billing_description.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE workspaces (
       workspace_id TEXT PRIMARY KEY,
@@ -419,6 +423,52 @@ test('an earlier manual plan without a period still ends on the normal date from
     .bind(basic.item.planId, start).run();
   assert.equal(await effectivePlan(env, 'client-1'), null);
   assert.equal((await workspacePlanState(env, 'client-1')).expired.validThrough, periodValidThrough(start, 1));
+});
+
+test('each billing period keeps its own invoice billing description', async () => {
+  const env = await database();
+  const created = await createPlan(env, {
+    name: 'Basic',
+    description: 'Optional plan note',
+    baseAmount: '199',
+    taxPercent: '18',
+    billingPeriods: true,
+    monthlyBillingDescription: 'Helixcer Chat Basic Plan - Monthly',
+    quarterlyBillingDescription: 'Helixcer Chat Basic Plan - Quarterly',
+    halfYearlyBillingDescription: 'Helixcer Chat Basic Plan - Half yearly',
+    yearlyBillingDescription: 'Helixcer Chat Basic Plan - Yearly'
+  });
+  assert.equal(created.item.description, 'Optional plan note');
+  assert.deepEqual(created.item.periods.map(item => item.billingDescription), [
+    'Helixcer Chat Basic Plan - Monthly',
+    'Helixcer Chat Basic Plan - Quarterly',
+    'Helixcer Chat Basic Plan - Half yearly',
+    'Helixcer Chat Basic Plan - Yearly'
+  ]);
+  const kept = await updatePlan(env, created.item.planId, {
+    offerMonthly: true,
+    offerQuarterly: true,
+    offerHalfYearly: true,
+    offerYearly: true,
+    quarterlyDiscount: '0',
+    halfYearlyDiscount: '0',
+    yearlyDiscount: '0',
+    monthlyBillingDescription: 'Monthly subscription'
+  });
+  assert.equal(kept.item.periods.find(item => item.key === 'monthly').billingDescription, 'Monthly subscription');
+  assert.equal(kept.item.periods.find(item => item.key === 'quarterly').billingDescription, 'Helixcer Chat Basic Plan - Quarterly');
+  const listed = await listPlans(env);
+  assert.equal(listed.items[0].periods.find(item => item.key === 'yearly').billingDescription, 'Helixcer Chat Basic Plan - Yearly');
+  await assert.rejects(
+    () => updatePlan(env, created.item.planId, {
+      offerMonthly: true,
+      offerQuarterly: true,
+      offerHalfYearly: true,
+      offerYearly: true,
+      monthlyBillingDescription: 'x'.repeat(501)
+    }),
+    /Billing description must be 500 characters or fewer/
+  );
 });
 
 test('plan migration creates the catalog tables', async () => {

@@ -156,7 +156,7 @@ export function invoiceHsnSac(_config, plan = {}) {
 export function invoiceItemLabel(config, plan = {}) {
   const source = config.invoiceItemSource || 'plan_name';
   if (source === 'plan_description') {
-    return String(plan.description || plan.name || '').trim() || 'Subscription';
+    return String(plan.billingDescription || plan.description || plan.name || '').trim() || 'Subscription';
   }
   if (source === 'custom') {
     return String(config.invoiceItemCustom || plan.name || 'Subscription').trim() || 'Subscription';

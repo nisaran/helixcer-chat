@@ -77,7 +77,8 @@ function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
   const sellerLines = sellerAddressLines(config);
   const buyerLines = buyerAddressLines(buyer);
   const lineTitle = invoiceItemLabel(config, plan || { name: 'Subscription', description: '' });
-  const subtitle = String(plan?.description || '').trim();
+  const cycleDescription = String(plan?.billingDescription || '').trim();
+  const subtitle = cycleDescription || String(plan?.description || '').trim();
   const showSubtitle = Boolean(subtitle && subtitle !== lineTitle);
   const currency = invoiceRow.currency || config.currency || 'INR';
   const taxLabel = config.taxLabel || 'GST';
@@ -205,13 +206,24 @@ async function loadPlanForInvoice(env, planId, periodKey) {
     FROM plans WHERE plan_id=?1`).bind(planId).first();
   if (!row) return null;
   let basePaise = Number(row.base_amount_paise) || 0;
+  let billingDescription = '';
   if (periodKey) {
     try {
-      const period = await env.DB.prepare(`SELECT base_amount_paise FROM plan_periods
+      const period = await env.DB.prepare(`SELECT base_amount_paise, billing_description FROM plan_periods
         WHERE plan_id=?1 AND period_key=?2`).bind(planId, periodKey).first();
-      if (period) basePaise = Number(period.base_amount_paise) || basePaise;
+      if (period) {
+        basePaise = Number(period.base_amount_paise) || basePaise;
+        billingDescription = String(period.billing_description || '').trim();
+      }
     } catch (error) {
       if (!missingTable(error)) throw error;
+      try {
+        const period = await env.DB.prepare(`SELECT base_amount_paise FROM plan_periods
+          WHERE plan_id=?1 AND period_key=?2`).bind(planId, periodKey).first();
+        if (period) basePaise = Number(period.base_amount_paise) || basePaise;
+      } catch (inner) {
+        if (!missingTable(inner)) throw inner;
+      }
     }
   }
   const price = planPrice(basePaise, row.tax_rate_bps);
@@ -219,6 +231,7 @@ async function loadPlanForInvoice(env, planId, periodKey) {
     planId: String(row.plan_id || ''),
     name: String(row.name || ''),
     description: String(row.description || ''),
+    billingDescription,
     hsnSac: String(row.hsn_sac || ''),
     basePaise,
     taxRateBps: Number(row.tax_rate_bps) || 0,
