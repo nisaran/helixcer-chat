@@ -439,6 +439,12 @@ textarea.input { resize: vertical; }
   letter-spacing: .06em;
   color: #667085;
 }
+.invoice-doc-block h4.invoice-doc-bill-to {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: #101828;
+}
 .invoice-doc-block p { margin: 0; color: #344054; white-space: pre-line; }
 .invoice-doc-dates {
   display: grid;

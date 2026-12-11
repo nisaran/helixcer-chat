@@ -111,9 +111,15 @@ test('subscription invoices are issued once per payment and can be listed', asyn
   assert.doesNotMatch(html, /CGST/);
   assert.match(html, /Place Of Supply: Karnataka/);
   assert.doesNotMatch(html, /<strong>Place Of Supply:/);
-  assert.match(html, /Invoice# <strong>[\s\S]*Invoice Date :/);
+  assert.match(html, /Invoice No\. <strong>[\s\S]*Invoice Date :/);
+  assert.match(html, /Bill To:/);
+  assert.match(html, /GSTIN: —/);
+  assert.match(html, /GSTIN: /);
+  assert.match(html, /State Code: 29/);
+  assert.match(html, /State Code: 32/);
   assert.match(html, /@page\{size:A4;margin:18mm\}/);
-  assert.match(html, /08\/12\/2024 – 07\/01\/2025/);
+  assert.match(html, /08-Dec-2024 – 07-Jan-2025/);
+  assert.match(html, new RegExp(`INR ${plan.item.price.baseAmount.replace('.', '\\.')}`));
   assert.match(html, new RegExp(plan.item.price.taxAmount.replace('.', '\\.')));
 
   const download = await workspaceInvoiceDocument(env, 'ws-1', first.invoiceId, { download: true });
@@ -124,7 +130,10 @@ test('subscription invoices are issued once per payment and can be listed', asyn
   assert.match(pdf, new RegExp(first.invoiceNumber));
   assert.match(pdf, /IGST/);
   assert.doesNotMatch(pdf, /SGST/);
-  assert.match(pdf, /07\/01\/2025/);
+  assert.match(pdf, /07-Jan-2025/);
+  assert.match(pdf, /Invoice No\./);
+  assert.match(pdf, /Bill To:/);
+  assert.match(pdf, /GSTIN/);
 });
 
 test('intra-state invoices show SGST and CGST and omit IGST', async () => {
