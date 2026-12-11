@@ -46,6 +46,68 @@ function formatBusinessDate(isoOrDate) {
   return date.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** Stored period end is the renewal date. The service period ends the day before. */
+export function servicePeriodThrough(periodEnd) {
+  const raw = String(periodEnd || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const [year, month, day] = raw.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+}
+
+function applicableGstLines(gst) {
+  const lines = [];
+  if (Number(gst.igst) > 0) lines.push(['IGST', gst.igst]);
+  else {
+    if (Number(gst.sgst) > 0) lines.push(['SGST', gst.sgst]);
+    if (Number(gst.cgst) > 0) lines.push(['CGST', gst.cgst]);
+  }
+  return lines;
+}
+
+function invoiceDocumentModel(invoiceRow, { config, plan, buyer }) {
+  const sellerLines = sellerAddressLines(config);
+  const buyerLines = buyerAddressLines(buyer);
+  const lineTitle = invoiceItemLabel(config, plan || { name: 'Subscription', description: '' });
+  const subtitle = String(plan?.description || '').trim();
+  const showSubtitle = Boolean(subtitle && subtitle !== lineTitle);
+  const currency = invoiceRow.currency || config.currency || 'INR';
+  const taxLabel = config.taxLabel || 'GST';
+  const hsnLabel = config.hsnSacLabel || 'SAC';
+  const hsnValue = config.showHsn ? (invoiceHsnSac(config, plan || {}) || '—') : '—';
+  const title = config.invoiceTitle || 'Tax Invoice';
+  const invoiceDate = formatBusinessDate(invoiceRow.invoice_date);
+  const buyerGstin = config.showBuyerGstin && buyer?.gstin ? buyer.gstin : '';
+  const gst = invoiceGstComponents(config, buyer, invoiceRow.tax_amount);
+  const periodEnd = servicePeriodThrough(invoiceRow.period_end);
+  const periodNote = invoiceRow.period_start && invoiceRow.period_end
+    ? `Service period: ${formatBusinessDate(invoiceRow.period_start)} – ${formatBusinessDate(periodEnd)}`
+    : '';
+  return {
+    sellerLines,
+    buyerLines,
+    lineTitle,
+    subtitle,
+    showSubtitle,
+    currency,
+    taxLabel,
+    hsnLabel,
+    hsnValue,
+    title,
+    invoiceDate,
+    buyerGstin,
+    gstLines: applicableGstLines(gst),
+    periodNote,
+    placeOfSupply: invoicePlaceOfSupply(buyer),
+    companyName: config.companyName || config.tradeName || 'Helixcer',
+    invoiceNumber: String(invoiceRow.invoice_number || ''),
+    taxPercent: String(invoiceRow.tax_percent || ''),
+    baseAmount: String(invoiceRow.base_amount || '0.00'),
+    totalAmount: String(invoiceRow.total_amount || '0.00'),
+    footerNote: String(config.footerNote || ''),
+    terms: String(config.terms || '')
+  };
+}
+
 async function workspaceBuyerProfile(env, workspaceId) {
   let row;
   try {
@@ -368,80 +430,271 @@ async function loadInvoiceForWorkspace(env, workspaceId, invoiceId) {
 }
 
 export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buyer }) {
-  const sellerLines = sellerAddressLines(config);
-  const buyerLines = buyerAddressLines(buyer);
-  const lineTitle = invoiceItemLabel(config, plan || { name: 'Subscription', description: '' });
-  const subtitle = String(plan?.description || '').trim();
-  const showSubtitle = subtitle && subtitle !== lineTitle;
-  const currency = invoiceRow.currency || config.currency || 'INR';
-  const taxLabel = config.taxLabel || 'GST';
-  const hsnLabel = config.hsnSacLabel || 'SAC';
-  const hsnValue = config.showHsn ? (invoiceHsnSac(config, plan || {}) || '—') : '—';
-  const title = config.invoiceTitle || 'Tax Invoice';
-  const invoiceDate = formatBusinessDate(invoiceRow.invoice_date);
-  const buyerGstin = config.showBuyerGstin && buyer?.gstin ? buyer.gstin : '';
-  const gst = invoiceGstComponents(config, buyer, invoiceRow.tax_amount);
-  const periodNote = invoiceRow.period_start && invoiceRow.period_end
-    ? `Service period: ${formatBusinessDate(invoiceRow.period_start)} – ${formatBusinessDate(invoiceRow.period_end)}`
-    : '';
+  const doc = invoiceDocumentModel(invoiceRow, { config, plan, buyer });
   const styles = `
-    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#101828;margin:0;padding:24px;background:#fff}
+    @page{size:A4;margin:18mm}
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#101828;margin:0;padding:18mm;background:#fff}
     .invoice{max-width:860px;margin:0 auto}
     .header{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;margin-bottom:24px}
     .brand strong{font-size:18px}
     .brand p,.block p{white-space:pre-line;color:#475467;margin:8px 0 0;font-size:13px;line-height:1.5}
-  h1{margin:0;font-size:28px}
-  .meta{font-size:13px;color:#475467;margin-top:8px}
-  .columns{display:grid;grid-template-columns:1fr 220px;gap:24px;margin-bottom:20px}
-  .block h4,.notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#667085}
-  .dates{font-size:13px;color:#344054;line-height:1.7;text-align:right}
-  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
-  th,td{padding:10px 8px;border-bottom:1px solid #eaecf0;vertical-align:top}
-  th{text-align:left;color:#667085;font-weight:600;background:#f9fafb}
-  .num{text-align:right;white-space:nowrap}
-  .item-title{font-weight:600;color:#101828}
-  .item-desc{color:#667085;margin-top:4px}
-  .totals{margin-top:16px;margin-left:auto;width:min(280px,100%);font-size:13px}
-  .totals div{display:flex;justify-content:space-between;gap:16px;padding:6px 0}
-  .grand{font-weight:700;font-size:15px;border-top:1px solid #d0d5dd;margin-top:4px;padding-top:10px}
-  .notes{margin-top:20px;font-size:13px;color:#475467}
-  @media print{body{padding:0}}
+    h1{margin:0;font-size:28px;text-align:right}
+    .columns{display:grid;grid-template-columns:1fr 220px;gap:24px;margin-bottom:20px}
+    .block h4,.notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#667085}
+    .dates{font-size:13px;color:#344054;line-height:1.7;text-align:right}
+    .dates .invoice-number{margin-bottom:2px}
+    table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+    th,td{padding:10px 8px;border-bottom:1px solid #eaecf0;vertical-align:top}
+    th{text-align:left;color:#667085;font-weight:600;background:#f9fafb}
+    .num{text-align:right;white-space:nowrap}
+    .item-title{font-weight:600;color:#101828}
+    .item-desc{color:#667085;margin-top:4px}
+    .totals{margin-top:16px;margin-left:auto;width:min(280px,100%);font-size:13px}
+    .totals div{display:flex;justify-content:space-between;gap:16px;padding:6px 0}
+    .grand{font-weight:700;font-size:15px;border-top:1px solid #d0d5dd;margin-top:4px;padding-top:10px}
+    .notes{margin-top:20px;font-size:13px;color:#475467}
+    @media print{body{padding:0}}
   `;
+  const gstHtml = doc.gstLines.map(([label, amount]) =>
+    `<div><span>${escapeHtml(label)}</span><span>${escapeHtml(doc.currency)} ${escapeHtml(amount)}</span></div>`
+  ).join('');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(title)} ${escapeHtml(invoiceRow.invoice_number)}</title><style>${styles}</style></head>
+<title>${escapeHtml(doc.title)} ${escapeHtml(doc.invoiceNumber)}</title><style>${styles}</style></head>
 <body><article class="invoice">
   <header class="header">
-    <div class="brand"><strong>${escapeHtml(config.companyName || config.tradeName || 'Helixcer')}</strong>
-      <p>${escapeHtml(sellerLines.join('\n') || ' ')}</p></div>
-    <div><h1>${escapeHtml(title)}</h1>
-      <div class="meta">Invoice# <strong>${escapeHtml(invoiceRow.invoice_number)}</strong></div></div>
+    <div class="brand"><strong>${escapeHtml(doc.companyName)}</strong>
+      <p>${escapeHtml(doc.sellerLines.join('\n') || ' ')}</p></div>
+    <div><h1>${escapeHtml(doc.title)}</h1></div>
   </header>
   <div class="columns">
-    <div class="block"><h4>Bill To</h4><p>${escapeHtml(buyerLines.join('\n') || 'Customer')}${buyerGstin ? `\nGSTIN ${escapeHtml(buyerGstin)}` : ''}</p>
-      ${invoicePlaceOfSupply(buyer) ? `<p><strong>Place Of Supply:</strong> ${escapeHtml(invoicePlaceOfSupply(buyer))}</p>` : ''}
-      ${periodNote ? `<p>${escapeHtml(periodNote)}</p>` : ''}</div>
+    <div class="block"><h4>Bill To</h4><p>${escapeHtml(doc.buyerLines.join('\n') || 'Customer')}${doc.buyerGstin ? `\nGSTIN ${escapeHtml(doc.buyerGstin)}` : ''}</p>
+      ${doc.placeOfSupply ? `<p>Place Of Supply: ${escapeHtml(doc.placeOfSupply)}</p>` : ''}
+      ${doc.periodNote ? `<p>${escapeHtml(doc.periodNote)}</p>` : ''}</div>
     <div class="dates">
-      <div>Invoice Date : ${escapeHtml(invoiceDate)}</div>
+      <div class="invoice-number">Invoice# <strong>${escapeHtml(doc.invoiceNumber)}</strong></div>
+      <div>Invoice Date : ${escapeHtml(doc.invoiceDate)}</div>
       <div>Terms : Due On Receipt</div>
     </div>
   </div>
   <table><thead><tr>
-    <th>#</th><th>Item &amp; Description</th><th class="num">${escapeHtml(taxLabel)} %</th>
-    <th class="num">${escapeHtml(hsnLabel)}</th><th class="num">Amount</th></tr></thead>
+    <th>#</th><th>Item &amp; Description</th><th class="num">${escapeHtml(doc.taxLabel)} %</th>
+    <th class="num">${escapeHtml(doc.hsnLabel)}</th><th class="num">Amount</th></tr></thead>
   <tbody><tr>
-    <td>1</td><td><div class="item-title">${escapeHtml(lineTitle)}</div>${showSubtitle ? `<div class="item-desc">${escapeHtml(subtitle)}</div>` : ''}</td>
-    <td class="num">${escapeHtml(invoiceRow.tax_percent)}%</td><td class="num">${escapeHtml(hsnValue)}</td>
-    <td class="num">${escapeHtml(currency)} ${escapeHtml(invoiceRow.total_amount)}</td></tr></tbody></table>
+    <td>1</td><td><div class="item-title">${escapeHtml(doc.lineTitle)}</div>${doc.showSubtitle ? `<div class="item-desc">${escapeHtml(doc.subtitle)}</div>` : ''}</td>
+    <td class="num">${escapeHtml(doc.taxPercent)}%</td><td class="num">${escapeHtml(doc.hsnValue)}</td>
+    <td class="num">${escapeHtml(doc.currency)} ${escapeHtml(doc.totalAmount)}</td></tr></tbody></table>
   <div class="totals">
-    <div><span>Sub Total</span><span>${escapeHtml(currency)} ${escapeHtml(invoiceRow.base_amount)}</span></div>
-    <div><span>SGST</span><span>${escapeHtml(currency)} ${escapeHtml(gst.sgst)}</span></div>
-    <div><span>CGST</span><span>${escapeHtml(currency)} ${escapeHtml(gst.cgst)}</span></div>
-    <div><span>IGST</span><span>${escapeHtml(currency)} ${escapeHtml(gst.igst)}</span></div>
-    <div class="grand"><span>Total</span><span>${escapeHtml(currency)} ${escapeHtml(invoiceRow.total_amount)}</span></div>
+    <div><span>Sub Total</span><span>${escapeHtml(doc.currency)} ${escapeHtml(doc.baseAmount)}</span></div>
+    ${gstHtml}
+    <div class="grand"><span>Total</span><span>${escapeHtml(doc.currency)} ${escapeHtml(doc.totalAmount)}</span></div>
   </div>
-  ${config.footerNote || config.terms ? `<div class="notes">${config.footerNote ? `<h4>Notes</h4><p>${escapeHtml(config.footerNote)}</p>` : ''}${config.terms ? `<h4>Terms &amp; Conditions</h4><p>${escapeHtml(config.terms)}</p>` : ''}</div>` : ''}
+  ${doc.footerNote || doc.terms ? `<div class="notes">${doc.footerNote ? `<h4>Notes</h4><p>${escapeHtml(doc.footerNote)}</p>` : ''}${doc.terms ? `<h4>Terms &amp; Conditions</h4><p>${escapeHtml(doc.terms)}</p>` : ''}</div>` : ''}
 </article></body></html>`;
+}
+
+const HELVETICA_WIDTHS = [
+  278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,
+  1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,
+  333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,
+  556,556,333,500,278,556,500,722,500,500,500,334,260,334,584
+];
+const HELVETICA_BOLD_WIDTHS = [
+  278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,
+  975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,
+  333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,
+  611,611,389,556,333,611,556,778,556,556,500,389,280,389,584
+];
+
+function pdfSafe(value) {
+  return String(value ?? '')
+    .replace(/[–—]/g, '-')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/₹/g, 'INR ')
+    .replace(/[^\x20-\x7E]/g, '?');
+}
+
+function pdfEscape(value) {
+  return pdfSafe(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function pdfTextWidth(value, size, bold = false) {
+  const widths = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+  let width = 0;
+  for (const char of pdfSafe(value)) {
+    const code = char.charCodeAt(0);
+    width += (code >= 32 && code <= 126 ? widths[code - 32] : 500) * size / 1000;
+  }
+  return width;
+}
+
+function wrapPdfText(value, size, maxWidth, bold = false) {
+  const words = pdfSafe(value).split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (current && pdfTextWidth(next, size, bold) > maxWidth) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+export function renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer }) {
+  const doc = invoiceDocumentModel(invoiceRow, { config, plan, buyer });
+  const pageWidth = 595.28;
+  const pageHeight = 841.89;
+  const margin = 54;
+  const right = pageWidth - margin;
+  const commands = [];
+  let y = pageHeight - margin;
+
+  const text = (value, x, size, bold = false) => {
+    commands.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfEscape(value)}) Tj ET`);
+  };
+  const textRight = (value, size, bold = false) => {
+    text(value, right - pdfTextWidth(value, size, bold), size, bold);
+  };
+
+  text(doc.companyName, margin, 14, true);
+  textRight(doc.title, 20, true);
+  y -= 16;
+  for (const line of doc.sellerLines) {
+    for (const part of wrapPdfText(line, 9, 280)) {
+      text(part, margin, 9);
+      y -= 12;
+    }
+  }
+
+  y -= 18;
+  const leftTop = y;
+  text('BILL TO', margin, 9, true);
+  y -= 14;
+  for (const line of [...doc.buyerLines, ...(doc.buyerGstin ? [`GSTIN ${doc.buyerGstin}`] : [])]) {
+    for (const part of wrapPdfText(line, 9, 300)) {
+      text(part || ' ', margin, 9);
+      y -= 12;
+    }
+  }
+  if (!doc.buyerLines.length) {
+    text('Customer', margin, 9);
+    y -= 12;
+  }
+  if (doc.placeOfSupply) {
+    y -= 4;
+    text(`Place Of Supply: ${doc.placeOfSupply}`, margin, 9);
+    y -= 12;
+  }
+  if (doc.periodNote) {
+    for (const part of wrapPdfText(doc.periodNote, 9, 320)) {
+      text(part, margin, 9);
+      y -= 12;
+    }
+  }
+  const leftBottom = y;
+
+  y = leftTop;
+  textRight(`Invoice# ${doc.invoiceNumber}`, 10, true);
+  y -= 14;
+  textRight(`Invoice Date : ${doc.invoiceDate}`, 10);
+  y -= 14;
+  textRight('Terms : Due On Receipt', 10);
+  y = Math.min(leftBottom, y - 18) - 10;
+
+  const columns = [margin, margin + 28, margin + 250, margin + 330, right];
+  commands.push(`0.6 w 0.92 0.93 0.95 rg ${margin.toFixed(2)} ${(y - 6).toFixed(2)} ${(right - margin).toFixed(2)} 18 re f`);
+  commands.push('0 0 0 rg');
+  text('#', columns[0], 9, true);
+  text('Item & Description', columns[1], 9, true);
+  text(`${doc.taxLabel} %`, columns[2], 9, true);
+  text(doc.hsnLabel, columns[3], 9, true);
+  textRight('Amount', 9, true);
+  y -= 20;
+  text('1', columns[0], 9);
+  text(doc.lineTitle, columns[1], 9, true);
+  text(`${doc.taxPercent}%`, columns[2], 9);
+  text(doc.hsnValue, columns[3], 9);
+  textRight(`${doc.currency} ${doc.totalAmount}`, 9);
+  if (doc.showSubtitle) {
+    y -= 12;
+    text(doc.subtitle, columns[1], 8);
+  }
+  y -= 10;
+  commands.push(`0.85 0.87 0.9 RG ${margin.toFixed(2)} ${y.toFixed(2)} m ${right.toFixed(2)} ${y.toFixed(2)} l S`);
+  commands.push('0 0 0 RG');
+
+  y -= 22;
+  const totalLabelX = right - 180;
+  const drawTotal = (label, amount, bold = false) => {
+    text(label, totalLabelX, bold ? 11 : 9, bold);
+    textRight(`${doc.currency} ${amount}`, bold ? 11 : 9, bold);
+    y -= bold ? 16 : 14;
+  };
+  drawTotal('Sub Total', doc.baseAmount);
+  for (const [label, amount] of doc.gstLines) drawTotal(label, amount);
+  commands.push(`0.75 0.78 0.82 RG ${totalLabelX.toFixed(2)} ${(y + 8).toFixed(2)} m ${right.toFixed(2)} ${(y + 8).toFixed(2)} l S`);
+  commands.push('0 0 0 RG');
+  y -= 4;
+  drawTotal('Total', doc.totalAmount, true);
+
+  if (doc.footerNote || doc.terms) {
+    y -= 12;
+    if (doc.footerNote) {
+      text('Notes', margin, 9, true);
+      y -= 12;
+      for (const line of String(doc.footerNote).split(/\n/)) {
+        for (const part of wrapPdfText(line, 9, right - margin)) {
+          text(part, margin, 9);
+          y -= 12;
+        }
+      }
+    }
+    if (doc.terms) {
+      text('Terms & Conditions', margin, 9, true);
+      y -= 12;
+      for (const line of String(doc.terms).split(/\n/)) {
+        for (const part of wrapPdfText(line, 9, right - margin)) {
+          text(part, margin, 9);
+          y -= 12;
+        }
+      }
+    }
+  }
+
+  const stream = commands.join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((body, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let index = 1; index <= objects.length; index += 1) {
+    pdf += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
 }
 
 export async function workspaceInvoiceDocument(env, workspaceId, invoiceId, { download = false } = {}) {
@@ -451,16 +704,26 @@ export async function workspaceInvoiceDocument(env, workspaceId, invoiceId, { do
     ? await loadPlanForInvoice(env, invoiceRow.plan_id, invoiceRow.period_key)
     : { name: 'Subscription', description: '' };
   const buyer = await workspaceBuyerProfile(env, workspaceId);
+  if (download) {
+    const pdf = renderWorkspaceInvoicePdf(invoiceRow, { config, plan, buyer });
+    const filename = `${invoiceRow.invoice_number || 'invoice'}.pdf`.replace(/[^\w.-]+/g, '_');
+    return new Response(pdf, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'private, no-store'
+      }
+    });
+  }
   const html = renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buyer });
   const filename = `${invoiceRow.invoice_number || 'invoice'}.html`.replace(/[^\w.-]+/g, '_');
-  const headers = new Headers({
-    'Content-Type': 'text/html; charset=utf-8',
-    'Cache-Control': 'private, no-store'
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Disposition': `inline; filename="${filename}"`,
+      'Cache-Control': 'private, no-store'
+    }
   });
-  if (download) {
-    headers.set('Content-Disposition', `attachment; filename="${filename}"`);
-  } else {
-    headers.set('Content-Disposition', `inline; filename="${filename}"`);
-  }
-  return new Response(html, { status: 200, headers });
 }
