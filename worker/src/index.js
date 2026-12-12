@@ -6940,7 +6940,11 @@ async function conversationRouteOptionsByContact(env, workspaceId, options = {})
     ? [...new Set(options.contactIds.map(id => String(id || '').trim()).filter(Boolean))]
     : null;
   if (contactIds && !contactIds.length) return new Map();
-  const refreshFromMessages = Boolean(contactIds);
+  // Chat-open reply-window checks can reuse binding timestamps. Inbox pages may
+  // still opt into message MAX(...) refresh for fresher multi-route windows.
+  const refreshFromMessages = Object.prototype.hasOwnProperty.call(options, 'refreshFromMessages')
+    ? Boolean(options.refreshFromMessages)
+    : Boolean(contactIds);
   const result = await env.DB.prepare(`SELECT ci.contact_id,b.identity_id,b.channel_id,
       b.scoped_profile_id,
       ${refreshFromMessages ? `COALESCE((SELECT MAX(inbound.timestamp) FROM messages inbound
@@ -7014,17 +7018,25 @@ function withConversationRoutes(item, routeOptions) {
 }
 
 async function getConversationReplyWindow(env, workspaceId, conversationId) {
-  const item = await getConversationItem(env, workspaceId, conversationId);
-  if (!item) throw httpError(404, 'Conversation not found.');
-  const route = item.defaultRoute;
-  if (!route) {
-    return { freeformAllowed: false, replyWindowExpiresAt: '', replyWindowReason: 'No active channel route is available.' };
+  // Chat-open only needs this conversation's channel + latest inbound — not the
+  // full contact route graph with per-binding MAX(timestamp) scans.
+  const row = await env.DB.prepare(`SELECT ch.connector_type, ch.provider_type, ch.enabled,
+      (SELECT MAX(m.timestamp) FROM messages m
+        WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.conversation_id
+          AND m.direction='inbound') AS last_inbound_at
+    FROM conversations c
+    JOIN channels ch ON ch.workspace_id=c.workspace_id AND ch.channel_id=c.channel_id
+    WHERE c.workspace_id=?1 AND c.conversation_id=?2
+    LIMIT 1`).bind(workspaceId, conversationId).first();
+  if (!row) throw httpError(404, 'Conversation not found.');
+  if (!row.enabled) {
+    return {
+      freeformAllowed: false,
+      replyWindowExpiresAt: '',
+      replyWindowReason: 'The selected channel is disabled.'
+    };
   }
-  return {
-    freeformAllowed: Boolean(route.enabled) && Boolean(route.freeformAllowed),
-    replyWindowExpiresAt: route.replyWindowExpiresAt || '',
-    replyWindowReason: route.enabled ? (route.replyWindowReason || '') : 'The selected channel is disabled.'
-  };
+  return whatsappReplyWindowState(logicalConnectorType(row), row.last_inbound_at || '');
 }
 
 export function whatsappReplyWindowState(connectorType, lastInboundAt, now = Date.now()) {
@@ -8699,7 +8711,7 @@ async function deleteContact(env, workspaceId, contactId, principal) {
 async function listMessages(env, workspaceId, conversationId, url) {
   const limit = clampInt(url.searchParams.get('limit'), 1, 200, 100);
   const before = url.searchParams.get('before') || '';
-  if (!await env.DB.prepare('SELECT 1 FROM conversations WHERE conversation_id=?1 AND workspace_id=?2').bind(conversationId, workspaceId).first()) throw httpError(404, 'Conversation not found.');
+  // Caller already verified conversation access/existence for the chat-open path.
   const result = await env.DB.prepare(`SELECT m.message_id,m.identity_id,m.direction,m.text,m.message_type,m.status,m.timestamp,
       m.channel_id,m.provider_message_id,m.error,m.payload_json,m.sender_login,m.sender_name,
       COALESCE(NULLIF(m.route_channel_name,''),ch.name) AS channel_name,
