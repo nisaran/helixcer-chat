@@ -211,6 +211,7 @@ test('a zero-amount plan starts immediately and a paid plan goes to support', as
   assert.equal(billing.subscription.status, 'active');
   assert.equal(billing.subscription.planId, free.item.planId);
   assert.equal(billing.subscription.planName, 'Free trial');
+  assert.equal(billing.subscription.autoRenew, false);
   assert.equal(billing.billing.totalAmount, '0.00');
   assert.ok(billing.subscription.validThrough);
 

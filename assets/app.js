@@ -19402,10 +19402,21 @@
     return through ? formatCalendarDate(through) : "—";
   }
 
+  function subscriptionPeriodHeading(subscription = {}) {
+    if (subscription.autoRenew) return "Next renewal";
+    // Paid Razorpay subscriptions renew even when workspace auto_renew is off.
+    const razorpayRenews = ["active", "authenticated"].includes(String(subscription.razorpayStatus || ""))
+      && !subscription.cancelAtPeriodEnd
+      && subscription.status !== "cancel_scheduled";
+    if (razorpayRenews) return "Next renewal";
+    return "Plan Ends on";
+  }
+
   function renderCurrentSubscription(data) {
     const statusEl = $("currentSubscriptionStatus");
     const planEl = $("currentSubscriptionPlan");
     const renewalEl = $("currentSubscriptionRenewal");
+    const renewalLabelEl = $("currentSubscriptionRenewalLabel");
     const pending = $("currentSubscriptionPending");
     const cancelButton = $("cancelSubscriptionButton");
     if (!statusEl || !planEl || !renewalEl || !pending) return;
@@ -19415,6 +19426,7 @@
     state.trialRemaining = data?.trialRemaining || {};
     pending.hidden = true;
     pending.textContent = "";
+    if (renewalLabelEl) renewalLabelEl.textContent = subscriptionPeriodHeading(subscription);
     const planName = subscription.planName
       || state.currentUser?.plan?.name
       || "—";
