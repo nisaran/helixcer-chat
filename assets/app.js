@@ -20176,11 +20176,13 @@
       viewButton.textContent = "View";
       viewButton.dataset.action = "view-invoice";
       viewButton.dataset.invoiceId = invoice.invoiceId;
-      const downloadButton = document.createElement("a");
+      const downloadButton = document.createElement("button");
+      downloadButton.type = "button";
       downloadButton.className = "secondary-button compact-button";
       downloadButton.textContent = "Download";
-      downloadButton.href = state.api.subscriptionInvoiceUrl(invoice.invoiceId, { download: true });
-      downloadButton.setAttribute("download", "");
+      downloadButton.dataset.action = "download-invoice";
+      downloadButton.dataset.invoiceId = invoice.invoiceId;
+      downloadButton.dataset.invoiceNumber = invoice.invoiceNumber || "invoice";
       actions.append(viewButton, downloadButton);
       actionsCell.append(actions);
       row.append(numberCell, dateCell, amountCell, actionsCell);
@@ -20254,6 +20256,58 @@
     const url = state.api?.subscriptionInvoiceUrl?.(invoiceId);
     if (!url) return;
     window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function invoiceDownloadFilename(response, fallback = "invoice") {
+    const disposition = String(response?.headers?.get?.("Content-Disposition") || "");
+    const utfMatch = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    if (utfMatch?.[1]) {
+      try { return decodeURIComponent(utfMatch[1].trim()); } catch { /* keep looking */ }
+    }
+    const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+    if (plainMatch?.[1]) return plainMatch[1].trim();
+    const base = String(fallback || "invoice").replace(/[^\w.-]+/g, "_") || "invoice";
+    return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
+  }
+
+  async function downloadSubscriptionInvoice(invoiceId, button) {
+    if (!invoiceId || !state.api || button?.classList.contains("is-busy")) return;
+    const url = state.api.subscriptionInvoiceUrl(invoiceId, { download: true });
+    if (!url) return;
+    const label = button?.dataset?.idleLabel || button?.textContent || "Download";
+    setActionButtonBusy(button, true, "Downloading…");
+    try {
+      const response = await fetch(url, {
+        credentials: "include",
+        headers: { Accept: "application/pdf" }
+      });
+      if (!response.ok) {
+        let message = `Invoice download failed (${response.status}).`;
+        try {
+          const payload = await response.clone().json();
+          message = payload?.error?.message || payload?.error || payload?.message || message;
+        } catch {
+          try {
+            const text = await response.text();
+            if (text) message = text.slice(0, 180);
+          } catch { /* keep status message */ }
+        }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = invoiceDownloadFilename(response, button?.dataset?.invoiceNumber || "invoice");
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (error) {
+      showToast("Invoice download failed", error.message || "The invoice could not be downloaded.", true);
+    } finally {
+      setActionButtonBusy(button, false, label);
+    }
   }
 
   function openProfileDialog() {
@@ -23217,6 +23271,7 @@
           "open-subscription": () => { toggleUserMenu(false); setRoute("subscription"); },
           "open-bills": () => { toggleUserMenu(false); setRoute("bills"); },
           "view-invoice": () => openSubscriptionInvoice(actionButton.dataset.invoiceId),
+          "download-invoice": () => { downloadSubscriptionInvoice(actionButton.dataset.invoiceId, actionButton).catch(() => {}); },
           "cancel-subscription": () => { cancelCurrentSubscription().catch(() => {}); },
           "show-signup": () => {
             setAuthPanel("signup");
