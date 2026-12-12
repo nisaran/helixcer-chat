@@ -401,6 +401,7 @@ export async function signupBilling(env, workspaceId) {
       effectiveFrom: active?.effectiveFrom || '',
       validThrough: active?.validThrough || '',
       validityDays: active?.validityDays || pending?.validityDays || null,
+      autoRenew: Boolean(active?.autoRenew),
       graceUntil: razorpay?.graceUntil || '',
       razorpayStatus: razorpay?.status || '',
       cancelAtPeriodEnd: Boolean(razorpay?.cancelAtPeriodEnd),
