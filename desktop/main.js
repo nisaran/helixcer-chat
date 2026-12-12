@@ -9,7 +9,7 @@ const {
 } = require('electron');
 const path = require('path');
 
-const APP_URL = String(process.env.HELIXCER_APP_URL || 'https://chat.helixcer.com').replace(/\/$/, '');
+const APP_URL = String(process.env.HELIXCER_APP_URL || 'https://app.chat.helixcer.com').replace(/\/$/, '');
 const START_PATH = '/inbox';
 const isWindows = process.platform === 'win32';
 
