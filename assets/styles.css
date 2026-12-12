@@ -235,8 +235,7 @@ html.vv-keyboard-open .composer {
 .nav-subitem { min-height: 36px; border-radius: 9px; padding-block: 5px; font-size: 11px; }
 .nav-subitem .nav-icon svg { width: 16px; height: 16px; }
 .nav-provider-icon img { display: block; width: 17px; height: 17px; object-fit: contain; }
-.nav-section-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 30px; border: 0; border-radius: 8px; background: transparent; color: #7f918f; padding: 5px 8px 4px 13px; text-align: left; font-size: 9px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
-.nav-section-toggle:hover { background: rgba(255,255,255,.045); color: #cbd5d3; }
+.nav-section-toggle { text-transform: none; letter-spacing: normal; font-weight: inherit; }
 .nav-count {
   min-width: 23px;
   border-radius: 999px;
@@ -4223,8 +4222,7 @@ html.vv-keyboard-open .viewport-fit-modal {
   .brand { justify-content: flex-start; margin-inline: 7px; }
   .brand-copy, .nav-button > span:not(.nav-icon):not(.nav-count), .workspace-card div { display: initial; }
   .nav-button { grid-template-columns: 30px minmax(0,1fr) auto; justify-items: initial; padding-inline: 10px; }
-  .nav-group-toggle { display: grid; }
-  .nav-section-toggle { display: flex; }
+  .nav-group-toggle, .nav-section-toggle { display: grid; }
   .nav-submenu { border-left: 1px solid rgba(255,255,255,.11); margin: 1px 0 3px 19px; padding-left: 8px; }
   .nav-submenu-nested { margin: 1px 0 2px 13px; }
   .nav-count { position: static; margin: 0; }
