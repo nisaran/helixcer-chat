@@ -142,7 +142,7 @@ test('extractMetaPaymentDetails reads payment id and method from Meta payloads',
 test('lookupWhatsAppPaymentStatus calls Meta payments endpoint', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
-    calls.push({ url: String(url), auth: init?.headers?.Authorization || '' });
+    calls.push({ url: String(url), auth: init?.headers?.Authorization || '', hasSignal: Boolean(init?.signal) });
     return {
       ok: true,
       json: async () => ({
@@ -179,6 +179,7 @@ test('lookupWhatsAppPaymentStatus calls Meta payments endpoint', async () => {
     'https://graph.facebook.com/v26.0/pn-1/payments/Razorpay_Helixcer/pay-mxhpw4hq1fd76432'
   );
   assert.equal(calls[0].auth, 'Bearer token-1');
+  assert.equal(calls[0].hasSignal, typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function');
 });
 
 test('UPI VPA configs use payment_type and payment_configuration', () => {

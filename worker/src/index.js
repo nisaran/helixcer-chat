@@ -1381,11 +1381,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       await assertConversationChannelAccess(env, workspaceId, id, principal);
       const existing = await getConversation(env, workspaceId, id);
       assertChatAccess(principal, existing, 'view');
-      const [items, replyWindow] = await Promise.all([
+      const [listed, replyWindow] = await Promise.all([
         listMessages(env, workspaceId, id, url),
         getConversationReplyWindow(env, workspaceId, id)
       ]);
-      return withCors(json({ items, ...replyWindow }), cors);
+      // Meta payment lookups must not block chat open — run after the response.
+      if (typeof ctx?.waitUntil === 'function' && listed.paymentLookupRows?.length) {
+        ctx.waitUntil(
+          reconcileWhatsAppPaymentLookups(env, workspaceId, listed.paymentLookupRows).catch(() => {})
+        );
+      }
+      return withCors(json({ items: listed.items, ...replyWindow }), cors);
     }
     if (messagesMatch && request.method === 'POST') {
       const id = decodeURIComponent(messagesMatch[1]);
@@ -8709,9 +8715,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
     ORDER BY m.timestamp DESC,m.message_id DESC LIMIT ?4`)
     .bind(workspaceId, conversationId, before, limit).all();
   const rows = result.results.reverse();
-  // Meta: do not rely only on payment webhooks — confirm via payment lookup API.
-  await reconcileWhatsAppPaymentLookups(env, workspaceId, rows).catch(() => {});
-  return rows.map(row => {
+  const items = rows.map(row => {
     const payload = safeJsonParse(row.payload_json, {});
     const template = row.message_type === 'template' ? templateMessageView(payload) : null;
     const paymentRequest = row.message_type === 'payment_request' ? paymentRequestMessageView(payload) : null;
@@ -8749,6 +8753,8 @@ async function listMessages(env, workspaceId, conversationId, url) {
       reply: messageReplyView(payload)
     };
   });
+  // Caller schedules Meta payment lookups with waitUntil so chat open stays fast.
+  return { items, paymentLookupRows: rows };
 }
 
 function messageSenderNameView(row, payload) {
@@ -14088,6 +14094,7 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
   if (!candidates.length) return;
 
   const channelCache = new Map();
+  const changes = [];
   for (const candidate of candidates) {
     const channelId = String(candidate.row.channel_id || '');
     if (!channelId) continue;
@@ -14108,6 +14115,7 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
     if (!channelCtx) continue;
 
     const lookedUpAt = new Date().toISOString();
+    const beforePayment = paymentRequestMessageView(candidate.payload);
     const lookup = await lookupWhatsAppPaymentStatus(
       env,
       channelCtx.channel,
@@ -14127,6 +14135,10 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
         gatewayOrderId: lookup.gatewayOrderId,
         gatewayType: lookup.gatewayType
       }, lookedUpAt);
+      const afterPayment = paymentRequestMessageView(safeJsonParse(candidate.row.payload_json, {}));
+      if (JSON.stringify(beforePayment) !== JSON.stringify(afterPayment)) {
+        changes.push(realtimeMessageStatus(candidate.row));
+      }
       continue;
     }
 
@@ -14142,6 +14154,7 @@ async function reconcileWhatsAppPaymentLookups(env, workspaceId, rows) {
       .bind(candidate.row.message_id, json).run();
     candidate.row.payload_json = json;
   }
+  if (changes.length) await broadcastMessageStatusChanges(env, workspaceId, changes);
 }
 
 /** Normalize Interakt/live statusHistory timestamps into the shared payload shape. */
