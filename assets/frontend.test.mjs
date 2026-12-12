@@ -932,6 +932,8 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(app, /channel\.setup\?\.verifiedName \|\| channel\.setup\?\.verifiedUsername \|\| "Not available yet"/);
   assert.match(styles, /\.channel-provider-display-name/);
   assert.match(app, /provider-whatsapp\.svg/);
+  assert.match(app, /providerLogoPaths[\s\S]*?whatsapp_cloud:\s*"\/assets\/provider-whatsapp\.svg/);
+  assert.doesNotMatch(app, /providerLogoPaths[\s\S]*?"\.\/assets\//);
   assert.match(app, /provider-telegram\.svg/);
   assert.match(app, /provider-instagram\.svg/);
   assert.match(app, /provider-facebook\.svg/);
@@ -1036,7 +1038,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261212-path-routing/);
+  assert.match(html, /app\.js\?v=20261212-path-assets/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1461,8 +1463,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261212-path-routing/);
-  assert.match(html, /assets\/styles\.css\?v=20261212-path-routing/);
+  assert.match(html, /assets\/app\.js\?v=20261212-path-assets/);
+  assert.match(html, /assets\/styles\.css\?v=20261212-path-assets/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);

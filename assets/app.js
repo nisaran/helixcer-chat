@@ -4,7 +4,7 @@
   const RECOVERY_TOKEN_KEY = "helixcer_recovery_token";
   const NOTIFICATION_PREFERENCE_KEY = "helixcer_browser_notifications";
   const PUSH_DEVICE_KEY = "helixcer_push_device_id";
-  const SERVICE_WORKER_URL = "/sw.js?v=20261212-path-routing";
+  const SERVICE_WORKER_URL = "/sw.js?v=20261212-path-assets";
   const PROVIDER_SETUP_CHOOSERS = new Set(["whatsapp_cloud", "instagram", "facebook_messenger"]);
   const CAMPAIGN_CONTACT_PAGE_SIZE = 100;
   const CAMPAIGN_CATALOGUE_PAGE_SIZE = 200;
@@ -247,20 +247,20 @@
   };
 
   const providerLogoPaths = {
-    whatsapp_cloud: "./assets/provider-whatsapp.svg?v=20261204-integration-logos",
-    whatsapp: "./assets/provider-whatsapp.svg?v=20261204-integration-logos",
-    telegram: "./assets/provider-telegram.svg",
-    telegram_bot: "./assets/provider-telegram.svg",
-    instagram: "./assets/provider-instagram.svg",
-    instagram_messaging: "./assets/provider-instagram.svg",
-    facebook_messenger: "./assets/provider-facebook.svg",
-    facebook: "./assets/provider-facebook.svg",
-    messenger: "./assets/provider-facebook.svg",
-    google_reviews: "./assets/provider-google.svg",
-    google: "./assets/provider-google.svg",
-    amazon_in_seller: "./assets/provider-amazon.png",
-    amazon_seller: "./assets/provider-amazon.png",
-    amazon: "./assets/provider-amazon.png",
+    whatsapp_cloud: "/assets/provider-whatsapp.svg?v=20261204-integration-logos",
+    whatsapp: "/assets/provider-whatsapp.svg?v=20261204-integration-logos",
+    telegram: "/assets/provider-telegram.svg",
+    telegram_bot: "/assets/provider-telegram.svg",
+    instagram: "/assets/provider-instagram.svg",
+    instagram_messaging: "/assets/provider-instagram.svg",
+    facebook_messenger: "/assets/provider-facebook.svg",
+    facebook: "/assets/provider-facebook.svg",
+    messenger: "/assets/provider-facebook.svg",
+    google_reviews: "/assets/provider-google.svg",
+    google: "/assets/provider-google.svg",
+    amazon_in_seller: "/assets/provider-amazon.png",
+    amazon_seller: "/assets/provider-amazon.png",
+    amazon: "/assets/provider-amazon.png",
   };
 
   function whatsAppManagerUrl(channel) {
@@ -15653,7 +15653,7 @@
       return;
     }
     const previewScreen = websiteWidgetPreviewMode();
-    const scriptUrl = new URL("./assets/whatsapp-widget.js", location.href).href;
+    const scriptUrl = new URL("/assets/whatsapp-widget.js", location.origin).href;
     const previewAttrs = [
       `data-phone="${phone}"`,
       ...websiteWidgetSharedAttrs({ title, label, prefill }),
