@@ -695,14 +695,29 @@ test('message list returns before Meta payment lookups and schedules them with w
   const listFn = source.slice(source.indexOf('async function listMessages'), source.indexOf('function messageSenderNameView'));
   assert.match(listFn, /paymentLookupRows:\s*rows/);
   assert.doesNotMatch(listFn, /await reconcileWhatsAppPaymentLookups/);
+  assert.doesNotMatch(listFn, /SELECT 1 FROM conversations WHERE conversation_id/);
   const getMessages = source.slice(
     source.indexOf("const messagesMatch = url.pathname.match(/^\\/api\\/conversations\\/([^/]+)\\/messages$/);"),
     source.indexOf("if (messagesMatch && request.method === 'POST')")
   );
   assert.match(getMessages, /ctx\.waitUntil\(/);
   assert.match(getMessages, /reconcileWhatsAppPaymentLookups\(env, workspaceId, listed\.paymentLookupRows\)/);
+  assert.match(getMessages, /getConversationReplyWindow\(env, workspaceId, id\)/);
   const reconcile = source.slice(source.indexOf('async function reconcileWhatsAppPaymentLookups'), source.indexOf('function normalizeStoredStatusHistory'));
   assert.match(reconcile, /broadcastMessageStatusChanges\(env, workspaceId, changes\)/);
+});
+
+test('chat-open reply window uses a conversation-scoped inbound lookup', async () => {
+  const source = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+  const replyWindow = source.slice(
+    source.indexOf('async function getConversationReplyWindow'),
+    source.indexOf('export function whatsappReplyWindowState')
+  );
+  assert.doesNotMatch(replyWindow, /getConversationItem\(/);
+  assert.doesNotMatch(replyWindow, /listConversationRouteOptions\(/);
+  assert.doesNotMatch(replyWindow, /conversationRouteOptionsByContact\(/);
+  assert.match(replyWindow, /m\.conversation_id=c\.conversation_id/);
+  assert.match(replyWindow, /whatsappReplyWindowState\(logicalConnectorType\(row\), row\.last_inbound_at/);
 });
 
 test('normalizes WhatsApp recipients and classifies retryable provider failures', () => {
