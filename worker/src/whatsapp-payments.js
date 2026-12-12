@@ -415,8 +415,13 @@ export async function lookupWhatsAppPaymentStatus(
   if (!token || !phoneNumberId || !configuration || !reference) return null;
   const version = String(channel?.config?.apiVersion || env?.META_GRAPH_API_VERSION || 'v26.0').trim() || 'v26.0';
   const endpoint = `https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/payments/${encodeURIComponent(configuration)}/${encodeURIComponent(reference)}`;
+  // Keep lookups short so a slow Graph response cannot hang Workers background work.
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(2500)
+    : undefined;
   const response = await fetchImpl(endpoint, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers: { Authorization: `Bearer ${token}` },
+    ...(signal ? { signal } : {})
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) return null;

@@ -690,6 +690,21 @@ test('dashboard applies granular webhooks without flashing or clearing selected 
   assert.doesNotMatch(handler, /await loadAll\(\)/);
 });
 
+test('message list returns before Meta payment lookups and schedules them with waitUntil', async () => {
+  const source = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+  const listFn = source.slice(source.indexOf('async function listMessages'), source.indexOf('function messageSenderNameView'));
+  assert.match(listFn, /paymentLookupRows:\s*rows/);
+  assert.doesNotMatch(listFn, /await reconcileWhatsAppPaymentLookups/);
+  const getMessages = source.slice(
+    source.indexOf("const messagesMatch = url.pathname.match(/^\\/api\\/conversations\\/([^/]+)\\/messages$/);"),
+    source.indexOf("if (messagesMatch && request.method === 'POST')")
+  );
+  assert.match(getMessages, /ctx\.waitUntil\(/);
+  assert.match(getMessages, /reconcileWhatsAppPaymentLookups\(env, workspaceId, listed\.paymentLookupRows\)/);
+  const reconcile = source.slice(source.indexOf('async function reconcileWhatsAppPaymentLookups'), source.indexOf('function normalizeStoredStatusHistory'));
+  assert.match(reconcile, /broadcastMessageStatusChanges\(env, workspaceId, changes\)/);
+});
+
 test('normalizes WhatsApp recipients and classifies retryable provider failures', () => {
   assert.equal(normalizeWhatsAppRecipient('+91 98765-43210'), '919876543210');
   assert.equal(normalizeWhatsAppRecipient('0091 (98765) 43210'), '919876543210');
