@@ -4,7 +4,7 @@
   const RECOVERY_TOKEN_KEY = "helixcer_recovery_token";
   const NOTIFICATION_PREFERENCE_KEY = "helixcer_browser_notifications";
   const PUSH_DEVICE_KEY = "helixcer_push_device_id";
-  const SERVICE_WORKER_URL = "/sw.js?v=20261212-path-assets";
+  const SERVICE_WORKER_URL = "/sw.js?v=20261212-hash-guard";
   const PROVIDER_SETUP_CHOOSERS = new Set(["whatsapp_cloud", "instagram", "facebook_messenger"]);
   const CAMPAIGN_CONTACT_PAGE_SIZE = 100;
   const CAMPAIGN_CATALOGUE_PAGE_SIZE = 200;
@@ -5738,7 +5738,7 @@
       closeComposerMoreMenu();
       state.unreadMarker = markRead && unreadCount > 0 ? { conversationId, count: unreadCount } : null;
     }
-    // In-app navigation leaves deep-link solo-list mode; hash-driven opens keep it.
+    // In-app navigation leaves deep-link solo-list mode; path deep-links keep it.
     if (updateUrl && state.inboxFocusConversationId && state.inboxFocusConversationId !== conversationId) {
       clearDeepLinkedConversationList();
     }
@@ -15719,9 +15719,19 @@
     return { route, conversationId: validConversationId(conversationId) ? conversationId : "" };
   }
 
+  function isLegacyAppHash(value) {
+    const raw = String(value || "").replace(/^#/, "").replace(/^\/+|\/+$/g, "");
+    if (!raw) return false;
+    if (/^integration(?:-|\/)[a-z0-9-]+/i.test(raw)) return true;
+    const requestedRoute = raw.split("/")[0];
+    return requestedRoute === "plans" || APP_ROUTES.includes(requestedRoute);
+  }
+
   function parseAppLocation() {
     const hashRaw = String(location.hash || "").replace(/^#/, "");
-    if (hashRaw) {
+    // Only treat known app hashes as legacy routes. Ignore OAuth leftovers like
+    // Facebook's `#_=_` so they do not force a redirect to /inbox.
+    if (hashRaw && isLegacyAppHash(hashRaw)) {
       const fromHash = parseAppRouteString(hashRaw);
       if (fromHash.route) return { ...fromHash, legacyHash: true };
     }

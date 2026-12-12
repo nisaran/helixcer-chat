@@ -17,7 +17,7 @@ npm install
 npm start
 ```
 
-Optional start URL (defaults to `https://chat.helixcer.com`):
+Optional start URL (defaults to `https://app.chat.helixcer.com`):
 
 ```sh
 # PowerShell

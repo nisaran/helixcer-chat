@@ -1038,7 +1038,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261212-path-assets/);
+  assert.match(html, /app\.js\?v=20261212-hash-guard/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1463,8 +1463,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261212-path-assets/);
-  assert.match(html, /assets\/styles\.css\?v=20261212-path-assets/);
+  assert.match(html, /assets\/app\.js\?v=20261212-hash-guard/);
+  assert.match(html, /assets\/styles\.css\?v=20261212-hash-guard/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
@@ -1661,6 +1661,8 @@ test("conversation URLs deep-link safely without auto-selecting plain inbox", ()
   assert.match(app, /function conversationPath\(conversationId\)/);
   assert.match(app, /`\/inbox\/\$\{encodeURIComponent\(conversationId\)\}`/);
   assert.match(app, /function parseAppLocation\(/);
+  assert.match(app, /function isLegacyAppHash\(/);
+  assert.match(app, /Facebook's `#_=_`/);
   assert.match(app, /\^\[A-Za-z0-9_-\]\{1,100\}\$/);
   assert.match(app, /await applyLocationRoute\(\)/);
   assert.match(app, /selectConversation\(conversationId, \{ updateUrl: false \}\)/);
