@@ -36,7 +36,7 @@ test("normal authentication uses a top-level link and cookie credentials", () =>
   assert.doesNotMatch(html, /Sign in with your approved Google account/);
   assert.doesNotMatch(html, /Only workspace members can sign in/);
   assert.match(html, /name="helixcer-api-base" content="https:\/\/api\.chat\.helixcer\.com"/);
-  assert.match(app, /returnTo\.hash = location\.hash \|\| "#inbox"/);
+  assert.match(app, /if \(!returnTo\.pathname \|\| returnTo\.pathname === "\/"\) returnTo\.pathname = "\/inbox"/);
   assert.match(app, /searchParams\.set\("return_to", returnTo\.toString\(\)\)/);
   assert.match(app, /credentials:\s*"include"/);
   assert.match(app, /request\("\/api\/me"\)/);
@@ -290,7 +290,7 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(channelNav, /id="channelNavToggle"[^>]*aria-expanded="false"/);
   assert.match(channelNav, /id="channelNavChildren" hidden/);
   assert.match(channelNav, /data-route="channels"[\s\S]*?>Channels<\/span>/);
-  assert.match(channelNav, />Channel Data<\/span>/);
+  assert.match(channelNav, />Channel Tools<\/span>/);
   assert.match(channelNav, /id="channelDataNavToggle"[^>]*aria-expanded="false"/);
   assert.match(channelNav, /id="channelDataNavChildren" hidden/);
   assert.match(channelNav, /data-route="whatsapp-templates"[\s\S]*?>WhatsApp Templates<\/span>/);
@@ -1036,7 +1036,7 @@ test("the unified inbox is person-first while route identity stays on messages a
   assert.match(html, /data-action="bulk-close-conversations"/);
   assert.match(html, /data-action="bulk-delete-conversations"/);
   assert.match(html, /data-action="bulk-delete-contacts"/);
-  assert.match(html, /app\.js\?v=20261130-overflow-menu/);
+  assert.match(html, /app\.js\?v=20261212-path-routing/);
   assert.match(html, /id="chatCompany"/);
   assert.match(app, /\$\("chatCompany"\)/);
   assert.match(styles, /\.chat-company\s*\{/);
@@ -1461,8 +1461,8 @@ test("attachment-only conversation previews use a human media type", () => {
   assert.match(app, /awaitingPreview \? "Media is uploading"/);
   assert.match(styles, /\.message-media-spinner\s*\{/);
   assert.match(styles, /\.message-media-loading\s*\{/);
-  assert.match(html, /assets\/app\.js\?v=20261130-overflow-menu/);
-  assert.match(html, /assets\/styles\.css\?v=20261130-overflow-menu/);
+  assert.match(html, /assets\/app\.js\?v=20261212-path-routing/);
+  assert.match(html, /assets\/styles\.css\?v=20261212-path-routing/);
   assert.match(html, /connect\.facebook\.net/);
   assert.match(html, /frame-src[^"]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(html, /Bulk messaging/);
@@ -1656,16 +1656,16 @@ test("the inbox opens on the Open conversation filter without selecting a chat",
 });
 
 test("conversation URLs deep-link safely without auto-selecting plain inbox", () => {
-  assert.match(app, /function conversationHash\(conversationId\)/);
-  assert.match(app, /`#inbox\/\$\{encodeURIComponent\(conversationId\)\}`/);
-  assert.match(app, /function parseAppHash\(value = location\.hash\)/);
+  assert.match(app, /function conversationPath\(conversationId\)/);
+  assert.match(app, /`\/inbox\/\$\{encodeURIComponent\(conversationId\)\}`/);
+  assert.match(app, /function parseAppLocation\(/);
   assert.match(app, /\^\[A-Za-z0-9_-\]\{1,100\}\$/);
   assert.match(app, /await applyLocationRoute\(\)/);
   assert.match(app, /selectConversation\(conversationId, \{ updateUrl: false \}\)/);
   assert.match(app, /data: \{ url: conversationUrl\(conversation\.conversationId\)/);
   assert.match(app, /const title = conversation\.subject/);
   assert.match(app, /markRead: false, updateUrl: false/);
-  assert.match(app, /clearSelectedConversation\(\{ updateUrl: false \}\);[\s\S]*?replaceAppHash\("#inbox"\)/);
+  assert.match(app, /clearSelectedConversation\(\{ updateUrl: false \}\);[\s\S]*?replaceAppPath\("\/inbox"\)/);
   assert.match(app, /mobileBack[\s\S]*?clearSelectedConversation\(\)/);
   const reconcile = app.slice(app.indexOf("async function reconcileWorkspace"), app.indexOf("function renderAll"));
   assert.match(reconcile, /keepUnfetched:\s*true/);
@@ -1705,29 +1705,29 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-channel-access/);
 });
 
-test("roles hash survives reload and stays aligned with setRoute", () => {
-  const parseHash = app.slice(app.indexOf("function parseAppHash"), app.indexOf("async function openPendingConversation"));
-  assert.match(parseHash, /APP_ROUTES\.includes\(requestedRoute\)/);
-  assert.match(parseHash, /integration\\\/\(\[a-z0-9-\]\+\)/);
-  assert.match(parseHash, /integration-\(\[a-z0-9-\]\+\)/);
+test("roles path survives reload and stays aligned with setRoute", () => {
+  const parseRoute = app.slice(app.indexOf("function parseAppRouteString"), app.indexOf("async function openPendingConversation"));
+  assert.match(parseRoute, /APP_ROUTES\.includes\(requestedRoute\)/);
+  assert.match(parseRoute, /integration\\\/\(\[a-z0-9-\]\+\)/);
+  assert.match(parseRoute, /integration-\(\[a-z0-9-\]\+\)/);
   const setRouteFn = app.slice(app.indexOf("function setRoute"), app.indexOf("function whatsappImportChannels"));
   assert.match(setRouteFn, /if \(!isAppRoute\(route\)\) route = "inbox"/);
   assert.match(setRouteFn, /if \(!hasPermission\("roles\.manage"\) && route === "roles"\) route = "inbox"/);
 });
 
-test("integration detail hashes use #integration/<slug> and keep legacy #integration-<slug>", () => {
-  const parseHash = app.slice(app.indexOf("function parseAppHash"), app.indexOf("async function openPendingConversation"));
-  assert.match(parseHash, /INTEGRATION_DETAILS\[slug\]/);
-  assert.match(parseHash, /integrationRoute\(slug\)/);
+test("integration detail paths use /integration/<slug> and keep legacy #integration-<slug>", () => {
+  const parseRoute = app.slice(app.indexOf("function parseAppRouteString"), app.indexOf("async function openPendingConversation"));
+  assert.match(parseRoute, /INTEGRATION_DETAILS\[slug\]/);
+  assert.match(parseRoute, /integrationRoute\(slug\)/);
   assert.match(app, /tallyprime:\s*\{\s*label:\s*"TallyPrime"/);
   assert.match(html, /data-route="integration\/tallyprime"/);
   assert.match(html, /data-route-panel="integration\/tallyprime"/);
   const applyRoute = app.slice(app.indexOf("async function applyLocationRoute"), app.indexOf("function setRoute"));
-  assert.match(applyRoute, /target\.route !== "inbox"/);
-  assert.match(applyRoute, /replaceAppHash\(canonical\)/);
+  assert.match(applyRoute, /parseAppLocation\(\)/);
+  assert.match(applyRoute, /replaceAppPath\(canonical\)/);
 });
 
-test("session restore applies the hash route before revealing the shell", () => {
+test("session restore applies the location route before revealing the shell", () => {
   const initFn = app.slice(app.indexOf("async function init("), app.indexOf("init();"));
   assert.doesNotMatch(initFn, /await applyLocationRoute\(\);\s*await initializeSession/);
   assert.match(initFn, /await initializeSession\(\)/);
@@ -1758,9 +1758,9 @@ test("direct chat URLs show only the visited conversation with filters cleared",
 });
 
 test("Helixcer mark brands the login, sidebar, and favicon", () => {
-  assert.match(html, /rel="icon" href="\.\/assets\/helixcer-chat-32\.png\?v=20261207-bubble"/);
-  assert.match(html, /class="auth-brand-logo" src="\.\/assets\/helixcer-chat-192\.png\?v=20261207-bubble" alt="Helixcer"/);
-  assert.match(html, /class="brand-mark"[^>]*>[\s\S]*?src="\.\/assets\/helixcer-chat-192\.png\?v=20261207-bubble"/);
+  assert.match(html, /rel="icon" href="\/assets\/helixcer-chat-32\.png\?v=/);
+  assert.match(html, /class="auth-brand-logo" src="\/assets\/helixcer-chat-192\.png\?v=[^"]+" alt="Helixcer"/);
+  assert.match(html, /class="brand-mark"[^>]*>[\s\S]*?src="\/assets\/helixcer-chat-192\.png\?v=/);
 });
 
 test("Developer API keys are managed by admins and shown only once", () => {

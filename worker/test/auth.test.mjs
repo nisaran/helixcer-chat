@@ -211,11 +211,11 @@ test('return_to accepts the app dashboard origin when allowlisted', () => {
     ALLOWED_ORIGINS: 'https://app.chat.helixcer.com,https://chat.helixcer.com,https://admin.chat.helixcer.com'
   });
   assert.equal(
-    validateReturnTo('https://app.chat.helixcer.com/#inbox/4a7ab0c3-23e9-495b-92fe-22c9da6d', env),
-    'https://app.chat.helixcer.com/#inbox/4a7ab0c3-23e9-495b-92fe-22c9da6d'
+    validateReturnTo('https://app.chat.helixcer.com/inbox/4a7ab0c3-23e9-495b-92fe-22c9da6d', env),
+    'https://app.chat.helixcer.com/inbox/4a7ab0c3-23e9-495b-92fe-22c9da6d'
   );
-  assert.equal(validateReturnTo('/#inbox', env), 'https://app.chat.helixcer.com/#inbox');
-  assert.throws(() => validateReturnTo('https://evil.example/#inbox', env), /not allowed/);
+  assert.equal(validateReturnTo('/inbox', env), 'https://app.chat.helixcer.com/inbox');
+  assert.throws(() => validateReturnTo('https://evil.example/inbox', env), /not allowed/);
 });
 
 test('role hierarchy rejects an agent and accepts admins and owners', () => {

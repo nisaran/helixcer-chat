@@ -196,7 +196,10 @@ export async function removeMobilePushDevice(env, principal, input) {
 
 export function safePushTarget(value) {
   const candidate = String(value || '').trim();
-  return /^\/#inbox(?:\/[A-Za-z0-9_-]{1,100})?$/.test(candidate) ? candidate : '/#inbox';
+  if (/^\/#inbox(?:\/[A-Za-z0-9_-]{1,100})?$/.test(candidate)) {
+    return candidate.replace(/^\/#/, '/');
+  }
+  return /^\/inbox(?:\/[A-Za-z0-9_-]{1,100})?$/.test(candidate) ? candidate : '/inbox';
 }
 
 function safeNotification(value) {
@@ -496,7 +499,7 @@ function base64UrlBytes(value) {
 }
 
 function notificationConversationId(url) {
-  const match = String(url || '').match(/^\/#inbox\/([A-Za-z0-9_-]{1,100})$/);
+  const match = String(url || '').match(/^\/(?:#)?inbox\/([A-Za-z0-9_-]{1,100})$/);
   return match ? match[1] : '';
 }
 

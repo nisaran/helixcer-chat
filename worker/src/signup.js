@@ -10,7 +10,7 @@ import { ensureWorkspaceRoles } from './roles.js';
 import { sendTransactionalEmail } from './mail.js';
 
 const SIGNUP_TTL_MS = 24 * 60 * 60 * 1000;
-export const PAID_PLAN_SUPPORT_URL = 'https://app.chat.helixcer.com/#support';
+export const PAID_PLAN_SUPPORT_URL = 'https://app.chat.helixcer.com/support';
 const RESERVED_SLUGS = new Set(['default', 'admin', 'api', 'www', 'app', 'helixcer', 'chat', 'mail', 'support', 'billing']);
 
 function signupError(status, message) {

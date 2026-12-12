@@ -4,7 +4,7 @@
   const RECOVERY_TOKEN_KEY = "helixcer_recovery_token";
   const NOTIFICATION_PREFERENCE_KEY = "helixcer_browser_notifications";
   const PUSH_DEVICE_KEY = "helixcer_push_device_id";
-  const SERVICE_WORKER_URL = "/sw.js?v=20261207-bubble";
+  const SERVICE_WORKER_URL = "/sw.js?v=20261212-path-routing";
   const PROVIDER_SETUP_CHOOSERS = new Set(["whatsapp_cloud", "instagram", "facebook_messenger"]);
   const CAMPAIGN_CONTACT_PAGE_SIZE = 100;
   const CAMPAIGN_CATALOGUE_PAGE_SIZE = 200;
@@ -36,7 +36,7 @@
     // conversationId → { messageId, timestamp } for text matches in the active query.
     searchMessageHits: new Map(),
     conversationObserverPaused: false,
-    // When set by a direct #inbox/<id> visit, the left list shows only this chat
+    // When set by a direct /inbox/<id> visit, the left list shows only this chat
     // with filters cleared. In-app navigation clears it.
     inboxFocusConversationId: null,
     inboxSelectMode: false,
@@ -2158,7 +2158,8 @@
       if (this.isDemo) return "#";
       const url = new URL("/auth/google/start", this.base);
       const returnTo = new URL(location.pathname || "/", location.origin);
-      returnTo.hash = location.hash || "#inbox";
+      if (!returnTo.pathname || returnTo.pathname === "/") returnTo.pathname = "/inbox";
+      returnTo.hash = "";
       url.searchParams.set("return_to", returnTo.toString());
       const invite = new URLSearchParams(location.search).get("invite");
       if (invite) url.searchParams.set("invite", invite);
@@ -2169,7 +2170,8 @@
       if (this.isDemo) return "#";
       const url = new URL("/api/channels/oauth/google-reviews/start", this.base);
       const returnTo = new URL(location.pathname || "/", location.origin);
-      returnTo.hash = "#channels";
+      returnTo.pathname = "/channels";
+      returnTo.hash = "";
       url.searchParams.set("return_to", returnTo.toString());
       if (name) url.searchParams.set("name", name);
       if (channelId) url.searchParams.set("channelId", channelId);
@@ -2180,7 +2182,8 @@
       if (this.isDemo) return "#";
       const url = new URL("/api/channels/oauth/instagram/start", this.base);
       const returnTo = new URL(location.pathname || "/", location.origin);
-      returnTo.hash = "#channels";
+      returnTo.pathname = "/channels";
+      returnTo.hash = "";
       url.searchParams.set("return_to", returnTo.toString());
       if (name) url.searchParams.set("name", name);
       if (channelId) url.searchParams.set("channelId", channelId);
@@ -2197,7 +2200,8 @@
       if (this.isDemo) return "#";
       const url = new URL("/api/channels/oauth/messenger/start", this.base);
       const returnTo = new URL(location.pathname || "/", location.origin);
-      returnTo.hash = "#channels";
+      returnTo.pathname = "/channels";
+      returnTo.hash = "";
       url.searchParams.set("return_to", returnTo.toString());
       if (name) url.searchParams.set("name", name);
       if (channelId) url.searchParams.set("channelId", channelId);
@@ -3740,7 +3744,7 @@
       if (!inviteToken) authParams.delete("invite");
       if (callbackError || signedOutNotice) {
         const cleanQuery = authParams.toString();
-        history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash}`);
+        history.replaceState(null, "", `${location.pathname === "/" ? "/inbox" : location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}`);
       }
     }
     try {
@@ -3759,7 +3763,7 @@
       }
       const auth = normalizeAuth(authPayload);
       if (!auth.authenticated || auth.status !== "active") throw Object.assign(new Error("Your workspace access is not active."), { status: 403 });
-      // Restore the hash route while the splash still covers the shell so
+      // Restore the path route while the splash still covers the shell so
       // unauthenticated permission checks cannot flash Settings first.
       state.currentUser = auth;
       state.workspace = auth.workspace || state.workspace;
@@ -3846,7 +3850,7 @@
     clean.delete("authError");
     clean.delete("auth_error_code");
     const query = clean.toString();
-    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash || "#inbox"}`);
+    history.replaceState(null, "", `${(location.pathname && location.pathname !== "/") ? location.pathname : "/inbox"}${query ? `?${query}` : ""}`);
     state.pendingResetToken = "";
     state.pendingInviteToken = "";
     state.currentUser = auth;
@@ -4925,7 +4929,7 @@
         // Deep links and address-bar reloads must not leave a chat URL pointing at
         // an empty inbox shell. Recover via the route helper, which updates the hash
         // only when the conversation is truly gone.
-        const routedId = parseAppHash().conversationId;
+        const routedId = parseAppLocation().conversationId;
         if (routedId === activeSelectedId) {
           state.pendingConversationId = activeSelectedId;
           await openPendingConversation({ refreshIfMissing: true });
@@ -4935,7 +4939,7 @@
       } else if (selectedConversation) {
         // Do not auto-dismiss pending/closed chats here. Soft reconcile runs on
         // focus/pageshow and would kick deep-linked or Closed-filter threads back
-        // to the empty inbox while leaving #inbox/<id> in the URL. Live status
+        // to the empty inbox while leaving /inbox/<id> in the URL. Live status
         // transitions still clear via conversation.updated / the status control.
         const shouldMarkRead = selectedConversation.unreadCount > 0 &&
           isConversationActivelyViewed(activeSelectedId);
@@ -5741,7 +5745,7 @@
     state.selectedConversationId = conversationId;
     state.pendingConversationId = null;
     if (changingConversation) resetNewMessagesBelow(conversationId);
-    if (updateUrl) replaceAppHash(conversationHash(conversationId));
+    if (updateUrl) replaceAppPath(conversationPath(conversationId));
     $("inboxGrid").classList.add("chat-open");
     const shouldMarkRead = markRead && unreadCount > 0 && isConversationActivelyViewed(conversationId);
     if (shouldMarkRead) {
@@ -15285,7 +15289,7 @@
           icon: "/assets/helixcer-chat-192.png?v=20261207-bubble",
           badge: "/assets/helixcer-chat-192.png?v=20261207-bubble",
           tag: "helixcer-notification-test",
-          data: { url: "/#inbox" }
+          data: { url: "/inbox" }
         }).catch(() => {});
         state.pushActionPending = false;
         renderNotificationSetting();
@@ -15299,7 +15303,7 @@
         icon: "/assets/helixcer-chat-192.png?v=20261207-bubble",
         badge: "/assets/helixcer-chat-192.png?v=20261207-bubble",
         tag: "helixcer-notification-test",
-        data: { url: "/#inbox" }
+        data: { url: "/inbox" }
       }).catch(() => {});
       state.notificationsEnabled = true;
       localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, "true");
@@ -15475,16 +15479,37 @@
     return /^[A-Za-z0-9_-]{1,100}$/.test(String(value || ""));
   }
 
-  function conversationHash(conversationId) {
-    return validConversationId(conversationId) ? `#inbox/${encodeURIComponent(conversationId)}` : "#inbox";
+  function conversationPath(conversationId) {
+    return validConversationId(conversationId) ? `/inbox/${encodeURIComponent(conversationId)}` : "/inbox";
   }
 
   function conversationUrl(conversationId) {
-    return `/${conversationHash(conversationId)}`;
+    return conversationPath(conversationId);
   }
 
-  function replaceAppHash(hash) {
-    if (location.hash !== hash) history.replaceState(null, "", hash);
+  function routePath(route, conversationId = "") {
+    if (route === "inbox") return conversationPath(conversationId);
+    const clean = String(route || "inbox").replace(/^\/+/, "");
+    return clean ? `/${clean}` : "/inbox";
+  }
+
+  function replaceAppPath(path) {
+    const next = String(path || "/inbox");
+    const normalized = next.startsWith("/") ? next : `/${next}`;
+    const target = normalized.includes("?") ? normalized : `${normalized}${location.search || ""}`;
+    if (`${location.pathname}${location.search}${location.hash}` === target) return;
+    history.replaceState(null, "", target);
+  }
+
+  // Accept legacy `#route` values from older call sites and normalize them to paths.
+  function replaceAppHash(path) {
+    const raw = String(path || "");
+    if (raw.startsWith("#")) {
+      const parsed = parseAppRouteString(raw);
+      replaceAppPath(routePath(parsed.route, parsed.conversationId));
+      return;
+    }
+    replaceAppPath(raw);
   }
 
   const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "checkout", "bills"];
@@ -15669,8 +15694,9 @@
     return Boolean(slug && INTEGRATION_DETAILS[slug]);
   }
 
-  function parseAppHash(value = location.hash) {
-    const raw = String(value || "").replace(/^#/, "");
+  function parseAppRouteString(value) {
+    const raw = String(value || "").replace(/^#/, "").replace(/^\/+|\/+$/g, "");
+    if (!raw || raw === "index.html") return { route: "inbox", conversationId: "" };
     const legacyIntegration = raw.match(/^integration-([a-z0-9-]+)$/i);
     if (legacyIntegration) {
       const slug = legacyIntegration[1].toLowerCase();
@@ -15693,6 +15719,19 @@
     return { route, conversationId: validConversationId(conversationId) ? conversationId : "" };
   }
 
+  function parseAppLocation() {
+    const hashRaw = String(location.hash || "").replace(/^#/, "");
+    if (hashRaw) {
+      const fromHash = parseAppRouteString(hashRaw);
+      if (fromHash.route) return { ...fromHash, legacyHash: true };
+    }
+    return { ...parseAppRouteString(location.pathname), legacyHash: false };
+  }
+
+  function parseAppHash(value = location.hash) {
+    return parseAppRouteString(value);
+  }
+
   async function openPendingConversation({ refreshIfMissing = false } = {}) {
     const conversationId = state.pendingConversationId;
     if (!conversationId || state.authStatus !== "authenticated") return;
@@ -15704,19 +15743,19 @@
     if (!conversation) {
       state.pendingConversationId = null;
       clearSelectedConversation({ updateUrl: false });
-      replaceAppHash("#inbox");
+      replaceAppPath("/inbox");
       return;
     }
     await selectConversation(conversationId, { updateUrl: false });
   }
 
   async function applyLocationRoute({ openConversation = true } = {}) {
-    const target = parseAppHash();
+    const target = parseAppLocation();
     state.pendingConversationId = target.conversationId || null;
     setRoute(target.route, { preserveLocation: true });
-    if (target.route !== "inbox") {
-      const canonical = `#${target.route}`;
-      if (location.hash !== canonical) replaceAppHash(canonical);
+    const canonical = routePath(target.route, target.conversationId);
+    if (target.legacyHash || location.pathname !== canonical) {
+      replaceAppPath(canonical);
     }
     if (!openConversation || target.route !== "inbox" || state.authStatus !== "authenticated") return;
     if (target.conversationId) {
@@ -15730,7 +15769,7 @@
         state.filters = readInboxDefaultFilters();
       }
       clearSelectedConversation({ updateUrl: false });
-      replaceAppHash("#inbox");
+      replaceAppPath("/inbox");
     }
   }
 
@@ -15830,7 +15869,7 @@
       if (hasFreshPage) renderContacts();
       else loadContactsPage(state.contactPage || 1).catch(() => {});
     }
-    if (!preserveLocation) replaceAppHash(`#${route}`);
+    if (!preserveLocation) replaceAppPath(routePath(route));
     closeMobileMenu();
   }
 
@@ -19065,13 +19104,10 @@
     closeNotificationPanel();
     const target = String(linkUrl || "").trim();
     if (!target) return;
-    if (target.startsWith("#")) {
-      location.hash = target;
+    if (target.startsWith("#") || target.startsWith("/")) {
+      const parsed = parseAppRouteString(target);
+      replaceAppPath(routePath(parsed.route, parsed.conversationId));
       await applyLocationRoute();
-      return;
-    }
-    if (target.startsWith("/")) {
-      location.assign(target);
       return;
     }
     if (/^https?:\/\//i.test(target)) window.open(target, "_blank", "noopener,noreferrer");
@@ -19179,7 +19215,7 @@
       return;
     }
     setRoute("subscription");
-    replaceAppHash("#subscription");
+    replaceAppPath("/subscription");
   }
 
   function planLimitText(value) {
@@ -19943,7 +19979,7 @@
     }
     if (wasRequired) {
       setRoute("inbox");
-      replaceAppHash("#inbox");
+      replaceAppPath("/inbox");
       await loadAll({ preserveSelection: false });
       return;
     }
@@ -20030,7 +20066,7 @@
       showToast("Subscription started", `${plan.name} is now active.${refundNote}`, false);
       if (wasRequired) {
         setRoute("inbox");
-        replaceAppHash("#inbox");
+        replaceAppPath("/inbox");
         await loadAll({ preserveSelection: false });
         return;
       }
@@ -20047,7 +20083,7 @@
     }
     if (wasRequired) {
       setRoute("inbox");
-      replaceAppHash("#inbox");
+      replaceAppPath("/inbox");
       await loadAll({ preserveSelection: false });
       return;
     }
@@ -21165,7 +21201,7 @@
     params.delete("messenger_channel");
     params.delete("messenger_page");
     const cleanQuery = params.toString();
-    history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash || "#channels"}`);
+    history.replaceState(null, "", `/channels${cleanQuery ? `?${cleanQuery}` : ""}`);
     setRoute("channels");
     if (oauthError) {
       showToast("Messenger was not connected", oauthError, true);
@@ -21194,7 +21230,7 @@
     params.delete("instagram_channel");
     params.delete("instagram_username");
     const cleanQuery = params.toString();
-    history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash || "#channels"}`);
+    history.replaceState(null, "", `/channels${cleanQuery ? `?${cleanQuery}` : ""}`);
     setRoute("channels");
     if (oauthError) {
       showToast("Instagram was not connected", oauthError, true);
@@ -21454,7 +21490,7 @@
     params.delete("google_reviews_pending");
     params.delete("google_reviews_error");
     const cleanQuery = params.toString();
-    history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash || "#channels"}`);
+    history.replaceState(null, "", `/channels${cleanQuery ? `?${cleanQuery}` : ""}`);
     setRoute("channels");
     if (oauthError) {
       showToast("Google Reviews was not connected", oauthError, true);
@@ -22111,7 +22147,7 @@
     renderConversationFilterControls();
     renderConversationList();
     renderSelectedConversation();
-    if (updateUrl && state.route === "inbox") replaceAppHash("#inbox");
+    if (updateUrl && state.route === "inbox") replaceAppPath("/inbox");
   }
 
   async function deleteSelectedConversation() {
@@ -24473,7 +24509,7 @@
       const button = event.target.closest("[data-cancel-invitation]");
       if (button) cancelInvitation(button.dataset.cancelInvitation);
     });
-    window.addEventListener("hashchange", () => applyLocationRoute().catch(() => {}));
+    window.addEventListener("popstate", () => applyLocationRoute().catch(() => {}));
     window.addEventListener("focus", () => prepareBrowserPush().catch(() => {}));
     window.addEventListener("resize", positionContactRouteMenu);
     window.addEventListener("resize", positionContactPlatformMenu);

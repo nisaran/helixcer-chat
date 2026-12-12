@@ -155,7 +155,7 @@ test('assignment push notification payload targets the conversation', () => {
     title: 'Chat assigned to you',
     body: 'Support chat was assigned to you.',
     tag: 'helixcer-assign-assign-conversation',
-    url: '/#inbox/assign-conversation',
+    url: '/inbox/assign-conversation',
     eventTimestamp: '2026-11-02T12:00:00.000Z'
   });
 });
