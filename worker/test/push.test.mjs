@@ -162,12 +162,14 @@ test('push delivery is a safe no-op until VAPID is configured', async () => {
 });
 
 test('push notification targets allow only inbox conversation deep links', () => {
-  assert.equal(safePushTarget('/#inbox/conversation_123-ABC'), '/#inbox/conversation_123-ABC');
-  assert.equal(safePushTarget('/#inbox'), '/#inbox');
-  assert.equal(safePushTarget('//evil.example/#inbox/conversation'), '/#inbox');
-  assert.equal(safePushTarget('/#settings'), '/#inbox');
-  assert.equal(safePushTarget('/#inbox/conversation%2Fescape'), '/#inbox');
-  assert.equal(safePushTarget('/#inbox/' + 'a'.repeat(101)), '/#inbox');
+  assert.equal(safePushTarget('/inbox/conversation_123-ABC'), '/inbox/conversation_123-ABC');
+  assert.equal(safePushTarget('/inbox'), '/inbox');
+  assert.equal(safePushTarget('/#inbox/conversation_123-ABC'), '/inbox/conversation_123-ABC');
+  assert.equal(safePushTarget('/#inbox'), '/inbox');
+  assert.equal(safePushTarget('//evil.example/inbox/conversation'), '/inbox');
+  assert.equal(safePushTarget('/settings'), '/inbox');
+  assert.equal(safePushTarget('/inbox/conversation%2Fescape'), '/inbox');
+  assert.equal(safePushTarget('/inbox/' + 'a'.repeat(101)), '/inbox');
 });
 
 test('FCM delivery uses a signed service-account exchange and removes unregistered devices', async () => {
@@ -231,7 +233,7 @@ test('FCM delivery uses a signed service-account exchange and removes unregister
   };
   const result = await sendWorkspaceMobilePush(env, 'ws_test', {
     title: 'Asha Rao', body: 'Hello from mobile', tag: 'helixcer-conversation-123',
-    url: '/#inbox/conversation-123', unreadCount: 7, conversationUnreadCount: 3,
+    url: '/inbox/conversation-123', unreadCount: 7, conversationUnreadCount: 3,
     eventTimestamp: '2026-10-27T12:00:00.000Z'
   }, fetchImpl);
   assert.deepEqual(result, { sent: 1, removed: 1, failed: 1, unavailable: false });
@@ -256,7 +258,7 @@ test('FCM delivery uses a signed service-account exchange and removes unregister
   assert.equal(calls.filter(call => call.type === 'run' && /DELETE FROM mobile_push_devices/.test(call.sql)).length, 1,
     'only the explicit UNREGISTERED response should delete a registration');
   await sendWorkspaceMobilePush(env, 'ws_test', {
-    title: 'Asha Rao', body: 'Follow-up', url: '/#inbox/conversation-123'
+    title: 'Asha Rao', body: 'Follow-up', url: '/inbox/conversation-123'
   }, fetchImpl);
   assert.equal(tokenExchanges, 1, 'the service-account access token should be reused until near expiry');
 });

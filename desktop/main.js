@@ -10,7 +10,7 @@ const {
 const path = require('path');
 
 const APP_URL = String(process.env.HELIXCER_APP_URL || 'https://chat.helixcer.com').replace(/\/$/, '');
-const START_HASH = '#inbox';
+const START_PATH = '/inbox';
 const isWindows = process.platform === 'win32';
 
 /** @type {BrowserWindow | null} */
@@ -135,7 +135,7 @@ function createMainWindow() {
     }
   });
 
-  mainWindow.loadURL(`${APP_URL}/${START_HASH}`);
+  mainWindow.loadURL(`${APP_URL}${START_PATH}`);
 }
 
 const gotLock = app.requestSingleInstanceLock();

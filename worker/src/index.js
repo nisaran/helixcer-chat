@@ -3654,7 +3654,7 @@ export function assignmentPushNotification(conversation = {}, notify = {}) {
     title: 'Chat assigned to you',
     body: subject === 'Conversation' ? `A chat was assigned to ${assigneeName}.` : `${subject} was assigned to you.`,
     tag: `helixcer-assign-${conversationId || 'inbox'}`,
-    url: conversationId ? `/#inbox/${conversationId}` : '/#inbox',
+    url: conversationId ? `/inbox/${conversationId}` : '/inbox',
     ...(notify.timestamp ? { eventTimestamp: notify.timestamp } : {})
   };
 }
@@ -3754,7 +3754,7 @@ export function inboundPushNotification(channel, inbound = {}) {
     title,
     body,
     tag: `helixcer-${conversationId || String(channel?.channelId || 'inbox').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 90)}`,
-    url: conversationId ? `/#inbox/${conversationId}` : '/#inbox',
+    url: conversationId ? `/inbox/${conversationId}` : '/inbox',
     ...(inbound.message?.timestamp ? { eventTimestamp: inbound.message.timestamp } : {}),
     ...(unreadCount ? { unreadCount } : {}),
     ...(conversationUnreadCount ? { conversationUnreadCount } : {})
@@ -5359,7 +5359,7 @@ async function syncDueGoogleReviewsChannels(env) {
 async function startInstagramLoginChannelOAuth(request, env, principal) {
   requireInstagramLoginConfig(env);
   const url = new URL(request.url);
-  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/#channels', env);
+  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/channels', env);
   const channelName = String(url.searchParams.get('name') || '').trim().slice(0, 80);
   const channelIdRaw = String(url.searchParams.get('channelId') || '').trim();
   let channelId = '';
@@ -5613,7 +5613,7 @@ async function finishInstagramLoginOAuth(request, env, fetchImpl = fetch) {
 async function startMessengerLoginChannelOAuth(request, env, principal) {
   requireMessengerLoginConfig(env);
   const url = new URL(request.url);
-  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/#channels', env);
+  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/channels', env);
   const channelName = String(url.searchParams.get('name') || '').trim().slice(0, 80);
   const channelIdRaw = String(url.searchParams.get('channelId') || '').trim();
   let channelId = '';
@@ -5850,7 +5850,7 @@ async function finishMessengerLoginOAuth(request, env, fetchImpl = fetch) {
 
 async function startGoogleBusinessChannelOAuth(request, env, principal) {
   const url = new URL(request.url);
-  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/#channels', env);
+  const returnTo = validateReturnTo(url.searchParams.get('return_to') || url.searchParams.get('returnTo') || '/channels', env);
   const channelName = String(url.searchParams.get('name') || '').trim().slice(0, 80);
   const channelIdRaw = String(url.searchParams.get('channelId') || '').trim();
   let channelId = '';

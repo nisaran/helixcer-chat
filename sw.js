@@ -1,4 +1,4 @@
-const INBOX_URL = "/#inbox";
+const INBOX_URL = "/inbox";
 const DEFAULT_TITLE = "Helixcer Chat";
 const DEFAULT_ICON = "/assets/helixcer-chat-192.png?v=20261207-bubble";
 
@@ -9,7 +9,10 @@ function boundedText(value, fallback, maximumLength) {
 
 function safeNotificationUrl(value) {
   const candidate = typeof value === "string" ? value.trim() : "";
-  return /^\/#inbox(?:\/[A-Za-z0-9_-]{1,100})?$/.test(candidate) ? candidate : INBOX_URL;
+  if (/^\/#inbox(?:\/[A-Za-z0-9_-]{1,100})?$/.test(candidate)) {
+    return candidate.replace(/^\/#/, "/");
+  }
+  return /^\/inbox(?:\/[A-Za-z0-9_-]{1,100})?$/.test(candidate) ? candidate : INBOX_URL;
 }
 
 function notificationFrom(payload) {
