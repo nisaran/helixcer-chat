@@ -560,6 +560,15 @@ async function clearGrace(env, razorpaySubscriptionId, status, extras = {}) {
     extras.last_payment_id || '',
     now
   ).run();
+  // Drop leftover grace on older cancelled/pending attempts for this workspace so the
+  // minute cron cannot auto-suspend a client that already recovered on a newer sub.
+  const row = await subscriptionByRazorpayId(env, razorpaySubscriptionId);
+  if (row?.workspace_id) {
+    await env.DB.prepare(`UPDATE workspace_subscriptions
+      SET grace_until='', updated_at=?2
+      WHERE workspace_id=?1 AND razorpay_subscription_id<>?3 AND grace_until<>''`)
+      .bind(row.workspace_id, now, razorpaySubscriptionId).run();
+  }
 }
 
 async function activeRazorpaySubscription(env, workspaceId) {
@@ -1086,10 +1095,33 @@ export async function suspendExpiredBillingGrace(env) {
   }
   const now = new Date().toISOString();
   let suspended = 0;
+  const seen = new Set();
   for (const row of rows) {
+    if (seen.has(row.workspace_id)) continue;
+    seen.add(row.workspace_id);
     const workspace = await env.DB.prepare(`SELECT workspace_id, status, kind FROM workspaces WHERE workspace_id=?1`)
       .bind(row.workspace_id).first();
     if (!workspace || workspace.kind !== 'client' || workspace.status === 'suspended') continue;
+
+    // Prefer the current Razorpay subscription for this workspace. An older cancelled
+    // attempt can keep an expired grace_until after the client already paid on a new sub.
+    const current = await latestSubscription(env, row.workspace_id);
+    const currentId = String(current?.razorpay_subscription_id || '');
+    const currentStatus = String(current?.status || '');
+    const currentGrace = String(current?.grace_until || '');
+    const recovered = currentId
+      && currentId !== String(row.razorpay_subscription_id || '')
+      && ['active', 'authenticated', 'cancel_scheduled', 'created'].includes(currentStatus)
+      && (!currentGrace || currentGrace >= today);
+    if (recovered) {
+      await env.DB.prepare(`UPDATE workspace_subscriptions
+        SET grace_until='', updated_at=?2
+        WHERE workspace_id=?1 AND grace_until<>'' AND grace_until<?3
+          AND status IN ('pending','halted','cancelled','completed')`)
+        .bind(row.workspace_id, now, today).run();
+      continue;
+    }
+
     await env.DB.batch([
       env.DB.prepare(`UPDATE workspaces SET status='suspended', updated_at=?2 WHERE workspace_id=?1 AND kind='client'`)
         .bind(row.workspace_id, now),

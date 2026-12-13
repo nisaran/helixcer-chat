@@ -294,3 +294,30 @@ test('activated webhook assigns the plan, and expired grace suspends the workspa
   assert.equal(sqlite.prepare(`SELECT status FROM workspaces WHERE workspace_id='ws-1'`).get().status, 'suspended');
   assert.equal(BILLING_GRACE_DAYS, 4);
 });
+
+test('expired grace on an old cancelled subscription does not suspend a recovered workspace', async () => {
+  const { env, sqlite } = await database();
+  const now = new Date().toISOString();
+  const yesterday = (() => {
+    const [y, m, d] = businessToday().split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  })();
+  sqlite.prepare(`INSERT INTO workspace_subscriptions
+    (subscription_row_id,workspace_id,plan_id,period_key,razorpay_plan_id,razorpay_subscription_id,
+     status,grace_until,current_start,current_end,last_payment_id,created_at,updated_at)
+    VALUES ('row-old','ws-1','plan-basic','quarterly','plan_U9EflVHGyB7zAT','sub_old',
+            'cancelled',?,'','','',?,?)`).run(yesterday, now, now);
+  sqlite.prepare(`INSERT INTO workspace_subscriptions
+    (subscription_row_id,workspace_id,plan_id,period_key,razorpay_plan_id,razorpay_subscription_id,
+     status,grace_until,current_start,current_end,last_payment_id,created_at,updated_at)
+    VALUES ('row-new','ws-1','plan-basic','quarterly','plan_U9EflVHGyB7zAT','sub_new',
+            'active','','1','2','pay_1',?,?)`).run(now, now);
+
+  const result = await suspendExpiredBillingGrace(env);
+  assert.equal(result.suspended, 0);
+  assert.equal(sqlite.prepare(`SELECT status FROM workspaces WHERE workspace_id='ws-1'`).get().status, 'active');
+  assert.equal(
+    sqlite.prepare(`SELECT grace_until FROM workspace_subscriptions WHERE razorpay_subscription_id='sub_old'`).get().grace_until,
+    ''
+  );
+});
