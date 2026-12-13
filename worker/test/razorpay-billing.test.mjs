@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { businessToday, inclusiveDayCount, periodValidThrough } from '../src/plans.js';
+import { businessToday, effectivePlan, inclusiveDayCount, periodValidThrough } from '../src/plans.js';
 import {
   BILLING_GRACE_DAYS,
   calendarDaysRemaining,
@@ -243,7 +243,7 @@ test('checkout and webhook signatures verify with HMAC SHA256', async () => {
   assert.equal(await verifyWebhookSignature(env, body, 'bad'), false);
 });
 
-test('activated webhook assigns the plan, and expired grace suspends the workspace', async () => {
+test('activated webhook assigns the plan, and expired grace blocks the workspace without suspending', async () => {
   const { env, sqlite } = await database();
   const now = new Date().toISOString();
   sqlite.prepare(`INSERT INTO workspace_subscriptions
@@ -289,9 +289,17 @@ test('activated webhook assigns the plan, and expired grace suspends the workspa
   })();
   sqlite.prepare(`UPDATE workspace_subscriptions SET status='pending', grace_until=? WHERE razorpay_subscription_id='sub_live'`)
     .run(yesterday);
-  const suspended = await suspendExpiredBillingGrace(env);
-  assert.equal(suspended.suspended, 1);
-  assert.equal(sqlite.prepare(`SELECT status FROM workspaces WHERE workspace_id='ws-1'`).get().status, 'suspended');
+  const blocked = await suspendExpiredBillingGrace(env);
+  assert.equal(blocked.blocked, 1);
+  assert.equal(blocked.suspended, 0);
+  const workspace = sqlite.prepare(`SELECT status, plan_choice FROM workspaces WHERE workspace_id='ws-1'`).get();
+  assert.equal(workspace.status, 'active');
+  assert.equal(workspace.plan_choice, 'required');
+  assert.equal(
+    sqlite.prepare(`SELECT grace_until FROM workspace_subscriptions WHERE razorpay_subscription_id='sub_live'`).get().grace_until,
+    ''
+  );
+  assert.equal(await effectivePlan(env, 'ws-1'), null);
   assert.equal(BILLING_GRACE_DAYS, 4);
 });
 

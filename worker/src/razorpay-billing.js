@@ -5,6 +5,7 @@ import {
   assignWorkspacePlan,
   businessToday,
   effectivePlan,
+  endWorkspacePlanAccess,
   inclusiveDayCount,
   periodValidThrough,
   planPrice
@@ -1090,17 +1091,18 @@ export async function suspendExpiredBillingGrace(env) {
       .bind(today).all();
     rows = result.results || [];
   } catch (error) {
-    if (missingTable(error)) return { ok: true, suspended: 0 };
+    if (missingTable(error)) return { ok: true, blocked: 0, suspended: 0 };
     throw error;
   }
   const now = new Date().toISOString();
-  let suspended = 0;
+  let blocked = 0;
   const seen = new Set();
   for (const row of rows) {
     if (seen.has(row.workspace_id)) continue;
     seen.add(row.workspace_id);
     const workspace = await env.DB.prepare(`SELECT workspace_id, status, kind FROM workspaces WHERE workspace_id=?1`)
       .bind(row.workspace_id).first();
+    // Admin-suspended clients stay suspended. Billing grace never auto-suspends.
     if (!workspace || workspace.kind !== 'client' || workspace.status === 'suspended') continue;
 
     // Prefer the current Razorpay subscription for this workspace. An older cancelled
@@ -1122,15 +1124,16 @@ export async function suspendExpiredBillingGrace(env) {
       continue;
     }
 
-    await env.DB.batch([
-      env.DB.prepare(`UPDATE workspaces SET status='suspended', updated_at=?2 WHERE workspace_id=?1 AND kind='client'`)
-        .bind(row.workspace_id, now),
-      env.DB.prepare(`UPDATE sessions SET revoked_at=?2
-        WHERE workspace_id=?1 AND revoked_at IS NULL`).bind(row.workspace_id, now)
-    ]);
-    suspended += 1;
+    // Keep login working: end the plan so the app is subscription-blocked, not suspended.
+    await endWorkspacePlanAccess(env, row.workspace_id, row.grace_until || '');
+    await env.DB.prepare(`UPDATE workspace_subscriptions
+      SET grace_until='', updated_at=?2
+      WHERE workspace_id=?1 AND grace_until<>'' AND grace_until<?3
+        AND status IN ('pending','halted','cancelled','completed')`)
+      .bind(row.workspace_id, now, today).run();
+    blocked += 1;
   }
-  return { ok: true, suspended };
+  return { ok: true, blocked, suspended: 0 };
 }
 
 /** Pull Razorpay billing-cycle dates and align the workspace plan (renewal via auto-charge). */
