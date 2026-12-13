@@ -83,10 +83,9 @@ test('a client with no plan in effect is blocked, and an effective plan can limi
     /no plan in effect/
   );
   await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/workspace');
-  await assert.rejects(
-    () => enforceWorkspacePlan(env, 'client-1', 'GET', '/api/bootstrap'),
-    /no plan in effect/
-  );
+  // Bootstrap stays available so the client can open Subscription after the plan ends.
+  await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/bootstrap');
+  await enforceWorkspacePlan(env, 'client-1', 'GET', '/api/signup/billing');
 
   const today = businessToday();
   await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {

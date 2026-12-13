@@ -1056,12 +1056,51 @@ function allowedWithoutPlan(pathname) {
   return pathname === '/api/me'
     || pathname.startsWith('/api/me/')
     || pathname === '/api/logout'
+    || pathname === '/api/bootstrap'
     || pathname.startsWith('/api/notifications')
     || pathname.startsWith('/api/support')
     || pathname.startsWith('/api/push')
     || pathname === '/api/realtime'
     || pathname === '/api/workspace'
     || pathname.startsWith('/api/signup');
+}
+
+/** End product access while keeping the workspace active for login + subscription. */
+export async function endWorkspacePlanAccess(env, workspaceId, endedOn = '') {
+  if (!workspaceId) return { ok: true };
+  const today = businessToday();
+  const endDate = endedOn && String(endedOn) < today ? String(endedOn) : addCalendarDays(today, -1);
+  const now = new Date().toISOString();
+  let rows = [];
+  try {
+    rows = await assignmentsFor(env, workspaceId);
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+  }
+  for (const row of governingAssignments(rows)) {
+    const through = assignmentValidThrough(row);
+    if (row.effective_from > today) {
+      await env.DB.prepare(`UPDATE workspace_plans SET effective_from=?2, validity_days=1 WHERE assignment_id=?1`)
+        .bind(row.assignment_id, endDate).run();
+      continue;
+    }
+    if (through && through < today) continue;
+    const days = inclusiveDayCount(row.effective_from, endDate);
+    if (days < 1) {
+      await env.DB.prepare(`UPDATE workspace_plans SET effective_from=?2, validity_days=1 WHERE assignment_id=?1`)
+        .bind(row.assignment_id, endDate).run();
+    } else {
+      await env.DB.prepare(`UPDATE workspace_plans SET validity_days=?2 WHERE assignment_id=?1`)
+        .bind(row.assignment_id, days).run();
+    }
+  }
+  try {
+    await env.DB.prepare(`UPDATE workspaces SET plan_choice='required', updated_at=?2
+      WHERE workspace_id=?1 AND kind='client'`).bind(workspaceId, now).run();
+  } catch (error) {
+    if (!/no such column|no such table/i.test(String(error?.message || error))) throw error;
+  }
+  return { ok: true, endedOn: endDate };
 }
 
 function featureForPath(pathname) {
