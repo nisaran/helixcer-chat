@@ -6989,13 +6989,14 @@ async function conversationRouteOptionsByContact(env, workspaceId, options = {})
 }
 
 // Channels a contact can be messaged from when the contact already has an ID on
-// the same platform. Google reviews and Amazon replies are tied to one review or
-// order, so they are never offered as free-standing outbound routes.
+// the same platform. Google reviews are excluded: the profile ID is one review of
+// one location, which can be answered once and only from that location's channel.
 const OUTBOUND_ROUTE_CONNECTORS = Object.freeze({
   whatsapp_cloud: 'whatsapp',
   telegram: 'telegram',
   instagram: 'instagram',
-  facebook_messenger: 'facebook'
+  facebook_messenger: 'facebook',
+  amazon_in_seller: 'amazon_in_seller'
 });
 
 // A contact that has an ID on a platform can be messaged from every other

@@ -64,7 +64,7 @@ async function fixture() {
     '0017_agent_channel_access.sql', '0019_outbound_sender.sql', '0020_user_profile.sql',
     '0021_campaigns.sql', '0022_facebook_messenger_page.sql', '0023_workspace_roles.sql',
     '0024_password_auth.sql', '0027_google_reviews_oauth.sql', '0029_workspace_automation.sql',
-    '0033_google_contact_platform.sql'
+    '0033_google_contact_platform.sql', '0036_amazon_in_seller.sql'
   ];
   for (const name of migrations) {
     database.exec(await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
@@ -92,6 +92,8 @@ async function fixture() {
            ('ch-wa-support','Support WhatsApp','whatsapp_cloud',1,'["text"]','{}','secret',?2,?2,?3,'whatsapp_cloud'),
            ('ch-ig-2','Instagram Support','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'instagram'),
            ('ch-tg','Telegram Support','telegram',1,'["text"]','{}','secret',?2,?2,?3,'telegram'),
+           ('ch-am','Amazon Sales','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'amazon_in_seller'),
+           ('ch-am-2','Amazon Support','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'amazon_in_seller'),
            ('ch-gr','Google Reviews','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'google_reviews'),
            ('ch-wa-off','Old WhatsApp','whatsapp_cloud',0,'["text"]','{}','secret',?2,?2,?3,'whatsapp_cloud')`)
     .run('ch-wa', now, workspaceId, 'ch-ig');
@@ -212,6 +214,19 @@ test('every platform with a contact ID gets routes for that platform channels on
   assert.equal(routes['ch-tg'].identityId, 'id-tg');
   assert.equal(routes['ch-tg'].channelProfileId, '555111');
   assert.equal(routes['ch-tg'].freeformAllowed, true);
+});
+
+test('Amazon buyer email can be messaged from other Amazon channels', async () => {
+  const { database, DB, workspaceId, token, now } = await fixture();
+  insertContact(database, workspaceId, 'ct-m', 'Buyer', '', [], now);
+  insertIdentity(database, workspaceId, 'id-am', 'ct-m', 'amazon_in_seller', 'buyer@marketplace.amazon.in', 'ch-am', now);
+  insertConversation(database, workspaceId, 'conv-m', 'ct-m', 'ch-am', 'id-am', 'open', now, 0, now);
+  const payload = await (await api(env(DB), token, '/api/conversations')).json();
+  const item = (payload.items || payload.conversations || []).find(entry => entry.conversationId === 'conv-m');
+  const routes = Object.fromEntries(item.routeOptions.map(route => [route.channelId, route]));
+  assert.deepEqual(Object.keys(routes).sort(), ['ch-am', 'ch-am-2']);
+  assert.equal(routes['ch-am-2'].channelProfileId, 'buyer@marketplace.amazon.in');
+  assert.equal(routes['ch-am-2'].freeformAllowed, true);
 });
 
 test('unbound non-WhatsApp channel is bound on first use; review channels are refused', async () => {
