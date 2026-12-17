@@ -1082,6 +1082,11 @@ html.vv-keyboard-open .composer {
 .message-template-action { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 0; border-radius: 14px; background: rgba(11, 20, 26, .07); color: #3d4db7; padding: 10px 16px; text-align: center; font-family: Arial, sans-serif; font-size: 14px; font-weight: 700; line-height: 1.3; text-decoration: none; }
 .message-payment-actions { gap: 8px; margin: 0; padding: 10px 12px 2px; }
 .message-payment-action { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 0; border-radius: 14px; background: rgba(11, 20, 26, .07); color: #3d4db7; padding: 10px 16px; text-align: center; font-family: Arial, sans-serif; font-size: 14px; font-weight: 700; line-height: 1.3; text-decoration: none; }
+.message-template-action { gap: 8px; }
+.message-template-action .template-button-label { min-width: 0; overflow-wrap: anywhere; }
+.template-button-icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.template-preview-button-label { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.template-preview-button-label .template-button-icon { width: 11px; height: 11px; }
 .message-template-action + .message-template-action { border-top: 0; }
 .message-payment-action + .message-payment-action { border-top: 0; }
 .message-template-action[aria-disabled="true"] { cursor: default; }
