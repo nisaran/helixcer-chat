@@ -4131,6 +4131,11 @@ html.vv-keyboard-open .viewport-fit-modal {
 .whatsapp-oba-card { max-width: 540px; }
 .whatsapp-oba-fields { display: grid; gap: 12px; }
 .whatsapp-oba-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.whatsapp-oba-links { display: grid; gap: 8px; }
+.whatsapp-oba-link-list { display: grid; gap: 8px; }
+.whatsapp-oba-link-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.whatsapp-oba-link-row[hidden], .whatsapp-oba-link-remove[hidden] { display: none; }
+.whatsapp-oba-add-link { justify-self: start; }
 @media (max-width: 520px) { .whatsapp-oba-row { grid-template-columns: 1fr; } }
 .whatsapp-profile-fields { display: grid; gap: 12px; }
 .whatsapp-profile-loading {

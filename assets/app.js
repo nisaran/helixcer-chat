@@ -20902,6 +20902,51 @@
     });
   }
 
+  const OBA_MAX_LINKS = 5;
+
+  function syncWhatsAppObaLinkRows() {
+    const list = $("whatsappObaLinkList");
+    if (!list) return;
+    const rows = [...list.querySelectorAll(".whatsapp-oba-link-row")];
+    rows.forEach((row) => {
+      const remove = row.querySelector("button");
+      if (remove) remove.hidden = rows.length < 2;
+    });
+    const add = $("whatsappObaAddLink");
+    if (add) add.disabled = rows.length >= OBA_MAX_LINKS;
+  }
+
+  function addWhatsAppObaLinkRow(value = "", focus = false) {
+    const list = $("whatsappObaLinkList");
+    if (!list || list.children.length >= OBA_MAX_LINKS) return;
+    const row = element("div", "whatsapp-oba-link-row");
+    const input = element("input", "text-field");
+    input.type = "url";
+    input.name = "supportingLink";
+    input.maxLength = 512;
+    input.placeholder = "https://example.com/about";
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", `Supporting link ${list.children.length + 1}`);
+    input.value = value;
+    const remove = element("button", "icon-button whatsapp-oba-link-remove");
+    remove.type = "button";
+    remove.setAttribute("aria-label", "Remove link");
+    remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    remove.addEventListener("click", () => {
+      row.remove();
+      syncWhatsAppObaLinkRows();
+    });
+    row.append(input, remove);
+    list.append(row);
+    syncWhatsAppObaLinkRows();
+    if (focus) input.focus();
+  }
+
+  function resetWhatsAppObaLinkRows() {
+    $("whatsappObaLinkList")?.replaceChildren();
+    addWhatsAppObaLinkRow();
+  }
+
   function openWhatsAppObaDialog(channelId = "") {
     if (!hasPermission("channels.manage")) {
       showToast("Request unavailable", "You do not have permission to manage channels.", true);
@@ -20915,6 +20960,7 @@
     }
     const form = $("whatsappObaForm");
     form?.reset();
+    resetWhatsAppObaLinkRows();
     $("whatsappObaChannelId").value = channel.channelId;
     $("whatsappObaDialogTitle").textContent = `Request OBA · ${channel.name}`;
     fillSelectOptions($("whatsappObaCountry"), BILLING_COUNTRIES, "Select country");
@@ -20942,7 +20988,7 @@
       primaryCountryOfOperation: String($("whatsappObaCountry")?.value || "").trim(),
       primaryLanguage: String($("whatsappObaLanguage")?.value || "").trim(),
       parentBusinessOrBrand: String($("whatsappObaBrand")?.value || "").trim(),
-      supportingLinks: String($("whatsappObaLinks")?.value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+      supportingLinks: [...document.querySelectorAll("#whatsappObaLinkList input")].map((input) => input.value.trim()).filter(Boolean),
       additionalSupportingInformation: String($("whatsappObaNotes")?.value || "").trim(),
     };
     submit.disabled = true;
@@ -23429,6 +23475,10 @@
         }
         if (actionButton.dataset.action === "request-whatsapp-oba") {
           openWhatsAppObaDialog(actionButton.dataset.channelId);
+          return;
+        }
+        if (actionButton.dataset.action === "add-whatsapp-oba-link") {
+          addWhatsAppObaLinkRow("", true);
           return;
         }
         if (actionButton.dataset.action === "close-whatsapp-oba") {
