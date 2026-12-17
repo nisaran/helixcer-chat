@@ -20913,7 +20913,7 @@
       if (remove) remove.hidden = rows.length < 2;
     });
     const add = $("whatsappObaAddLink");
-    if (add) add.disabled = rows.length >= OBA_MAX_LINKS;
+    if (add) add.hidden = rows.length >= OBA_MAX_LINKS;
   }
 
   function addWhatsAppObaLinkRow(value = "", focus = false) {
