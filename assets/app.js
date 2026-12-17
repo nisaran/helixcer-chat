@@ -6191,6 +6191,35 @@
     }
   }
 
+  // Line icons shown before template button labels, like WhatsApp (link, call, reply, copy).
+  const TEMPLATE_BUTTON_ICONS = {
+    url: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+    phone_number: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z",
+    quick_reply: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3",
+    copy_code: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+    otp: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+    flow: "M5 6h14M5 12h14M5 18h14",
+    mpm: "M5 6h14M5 12h14M5 18h14",
+    catalog: "M5 6h14M5 12h14M5 18h14",
+  };
+
+  function templateButtonIcon(type) {
+    const raw = String(type || "").toLocaleLowerCase();
+    const key = raw === "phone" || raw === "call" ? "phone_number" : raw;
+    const path = TEMPLATE_BUTTON_ICONS[key];
+    if (!path) return null;
+    const svgNs = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "template-button-icon");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const shape = document.createElementNS(svgNs, "path");
+    shape.setAttribute("d", path);
+    svg.append(shape);
+    return svg;
+  }
+
   function renderTemplateMessageActions(buttons) {
     if (!Array.isArray(buttons) || !buttons.length) return null;
     const actions = element("div", "message-template-actions");
@@ -6209,11 +6238,16 @@
         action.href = href;
         action.target = "_blank";
         action.rel = "noopener noreferrer";
-        action.textContent = label;
+        const linkIcon = templateButtonIcon(type);
+        if (linkIcon) action.append(linkIcon);
+        action.append(element("span", "template-button-label", label));
         action.title = href;
         action.setAttribute("aria-label", `${label} (opens website)`);
       } else {
-        action = element("span", "message-template-action", label);
+        action = element("span", "message-template-action");
+        const actionIcon = templateButtonIcon(type);
+        if (actionIcon) action.append(actionIcon);
+        action.append(element("span", "template-button-label", label));
         action.setAttribute("role", "button");
         action.setAttribute("aria-disabled", "true");
       }
@@ -9925,7 +9959,11 @@
 
   function appendTemplatePreviewButton(host, button, urlText = "") {
     const item = element("span", "template-preview-button");
-    item.append(element("span", "template-preview-button-label", String(button?.text || button?.type || "Action")));
+    const previewLabel = element("span", "template-preview-button-label");
+    const previewIcon = templateButtonIcon(button?.type);
+    if (previewIcon) previewLabel.append(previewIcon);
+    previewLabel.append(document.createTextNode(String(button?.text || button?.type || "Action")));
+    item.append(previewLabel);
     const url = String(urlText || button?.url || "").trim();
     if (url) item.append(element("small", "template-preview-button-url", url));
     host.append(item);
