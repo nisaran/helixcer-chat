@@ -2014,6 +2014,10 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .channel-identity-field-value { overflow: hidden; color: #475467; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; }
 .channel-connection-name h3 { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
 .channel-provider-display-name { margin: 2px 0 3px; }
+.oba-badge { display: inline-flex; flex: none; align-self: center; width: 15px; height: 15px; }
+.oba-badge svg { width: 100%; height: 100%; }
+.oba-badge-fill { fill: #1d9bf0; }
+.oba-badge-tick { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .connection-card-body { min-height: 49px; }
 .channel-card .channel-description { margin-top: 14px; }
 .channel-card .verified-identity { display: inline-flex; max-width: 100%; overflow: hidden; border-radius: 999px; background: var(--green-soft); color: var(--green); margin-top: 8px; padding: 4px 8px; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 700; }
@@ -4124,6 +4128,10 @@ html.vv-keyboard-open .viewport-fit-modal {
 }
 .google-location-list { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; margin: 12px 0 4px; }
 .whatsapp-profile-card { max-width: 520px; }
+.whatsapp-oba-card { max-width: 540px; }
+.whatsapp-oba-fields { display: grid; gap: 12px; }
+.whatsapp-oba-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 520px) { .whatsapp-oba-row { grid-template-columns: 1fr; } }
 .whatsapp-profile-fields { display: grid; gap: 12px; }
 .whatsapp-profile-loading {
   display: none;

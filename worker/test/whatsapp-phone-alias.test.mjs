@@ -9,6 +9,12 @@ import {
   whatsappProfileIdsEquivalent
 } from '../src/index.js';
 
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => String(input?.url || input).startsWith('https://graph.facebook.com/')
+  ? Promise.resolve(new Response('{}', { status: 500 }))
+  : realFetch(input, init);
+
+
 class TestD1Statement {
   constructor(statement, values = []) {
     this.statement = statement;
