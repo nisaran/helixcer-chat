@@ -1940,6 +1940,8 @@
       if (ids.length < 2) throw new Error("Select at least two contacts to merge.");
       const contacts = ids.map((contactId) => this.data.contacts.find((contact) => contact.contactId === contactId));
       if (contacts.some((contact) => !contact)) throw new Error("One or more contacts were not found.");
+      const sharedPlatform = sharedContactPlatformLabel(contacts);
+      if (sharedPlatform) throw new Error(`More than one of these contacts has a ${sharedPlatform} ID. Only contacts with different platform IDs can be merged.`);
       const survivorId = primaryContactId && ids.includes(primaryContactId) ? primaryContactId : ids[0];
       const survivor = contacts.find((contact) => contact.contactId === survivorId);
       const losers = contacts.filter((contact) => contact.contactId !== survivorId);
@@ -22598,6 +22600,19 @@
     await bulkMergeContacts();
   }
 
+  function sharedContactPlatformLabel(contacts = []) {
+    const owners = new Map();
+    for (const contact of contacts) {
+      const platforms = new Set(Object.entries(contactPlatformIds(contact))
+        .filter(([, profileId]) => profileId).map(([platform]) => platform));
+      asItems(contact.identities).forEach((identity) => { if (identity?.platform) platforms.add(identity.platform); });
+      platforms.forEach((platform) => owners.set(platform, (owners.get(platform) || 0) + 1));
+    }
+    const shared = [...owners].find(([, count]) => count > 1)?.[0];
+    if (!shared) return "";
+    return identityPlatforms[shared]?.label || shared.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+
   async function bulkMergeContacts() {
     const ids = [...state.selectedContactIds];
     if (!hasPermission("contacts.edit") || state.bulkActionBusy) return;
@@ -22608,6 +22623,12 @@
     const selected = ids
       .map((contactId) => state.contacts.find((contact) => contact.contactId === contactId))
       .filter(Boolean);
+    const sharedPlatform = sharedContactPlatformLabel(selected);
+    if (sharedPlatform) {
+      showToast("These contacts cannot be merged",
+        `More than one selected contact has a ${sharedPlatform} ID. Only contacts with different platform IDs can be merged.`, true);
+      return;
+    }
     const primary = selected[0];
     const confirmed = await requestConfirmation({
       eyebrow: "Merge contacts",
