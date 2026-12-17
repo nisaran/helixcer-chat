@@ -6952,7 +6952,10 @@
       // Fetch protected documents with the same session used for their original download.
       // External providers never receive the Helixcer session or authorization headers.
       const response = await fetch(url, {credentials: attachment.external === true ? "omit" : "include",referrerPolicy:"no-referrer",signal:controller.signal});
-      if (!response.ok) throw new Error("Could not load PDF (" + response.status + ").");
+      if (!response.ok) {
+        const detail = await response.json().then((data) => String(data?.error?.message || data?.error || "")).catch(() => "");
+        throw new Error(detail || "Could not load PDF (" + response.status + ").");
+      }
       const bytes = await response.arrayBuffer();
       const header = new TextDecoder("latin1").decode(bytes.slice(0,1024));
       if (!header.includes("%PDF-")) throw new Error("The attachment did not return a valid PDF file.");

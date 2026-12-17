@@ -110,7 +110,12 @@ export async function loadVoucherMediaForWorkspace(env, workspaceId, value) {
   if (!parsed || !env?.TALLYPRIME_MEDIA) return null;
   if (!objectKeyBelongsToWorkspace(parsed.objectKey, workspaceId)) return null;
   const object = await env.TALLYPRIME_MEDIA.get(parsed.objectKey);
-  if (!object?.body) return null;
+  if (!object?.body) {
+    throw Object.assign(
+      new Error('This invoice PDF is no longer stored. Voucher PDFs are removed from storage 72 hours after they are sent.'),
+      { status: 410 }
+    );
+  }
   return voucherResponse(object);
 }
 
