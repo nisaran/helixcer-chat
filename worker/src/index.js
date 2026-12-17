@@ -6984,7 +6984,73 @@ async function conversationRouteOptionsByContact(env, workspaceId, options = {})
     if (!grouped.has(row.contact_id)) grouped.set(row.contact_id, []);
     grouped.get(row.contact_id).push(option);
   }
+  if (contactIds) await appendUnboundWhatsAppRoutes(env, workspaceId, contactIds, grouped);
   return grouped;
+}
+
+// A WhatsApp phone number is not tied to one business number, so a contact that
+// already has a WhatsApp ID can be messaged from every other WhatsApp channel
+// in the workspace (e.g. support following up after sales) even before that
+// channel has received anything. These routes have no 24-hour window, so only
+// approved templates can be sent until the customer replies.
+async function appendUnboundWhatsAppRoutes(env, workspaceId, contactIds, grouped) {
+  const result = await env.DB.prepare(`SELECT ci.contact_id,ci.identity_id,
+      COALESCE((SELECT sb.scoped_profile_id FROM channel_identity_bindings sb
+        WHERE sb.workspace_id=ci.workspace_id AND sb.identity_id=ci.identity_id AND sb.active=1
+        ORDER BY sb.last_seen_at DESC LIMIT 1),ci.profile_id) AS scoped_profile_id,
+      ch.channel_id,ch.name AS channel_name,ch.connector_type,ch.provider_type,ch.enabled
+    FROM contact_identities ci
+    JOIN channels ch ON ch.workspace_id=ci.workspace_id AND ch.enabled=1
+      AND COALESCE(NULLIF(ch.provider_type,''),ch.connector_type)='whatsapp_cloud'
+    WHERE ci.workspace_id=?1 AND ci.platform='whatsapp' AND ci.profile_id<>''
+      AND ci.contact_id IN (SELECT value FROM json_each(?2))
+      AND NOT EXISTS (SELECT 1 FROM channel_identity_bindings own
+        WHERE own.workspace_id=ci.workspace_id AND own.identity_id=ci.identity_id
+          AND own.channel_id=ch.channel_id AND own.active=1)
+    ORDER BY ci.contact_id,ci.created_at,ch.name COLLATE NOCASE,ch.channel_id`)
+    .bind(workspaceId, JSON.stringify(contactIds)).all();
+  for (const row of result.results || []) {
+    if (!row.scoped_profile_id) continue;
+    const connectorType = logicalConnectorType(row);
+    const list = grouped.get(row.contact_id) || [];
+    if (list.some(route => route.channelId === row.channel_id && route.identityId === row.identity_id)) continue;
+    list.push({
+      channelId: row.channel_id,
+      identityId: row.identity_id,
+      contactIdentityId: row.identity_id,
+      connectorType,
+      channelName: row.channel_name || '',
+      channelProfileId: row.scoped_profile_id,
+      enabled: true,
+      lastInboundAt: '',
+      lastOutboundAt: '',
+      unbound: true,
+      ...whatsappReplyWindowState(connectorType, '')
+    });
+    grouped.set(row.contact_id, list);
+  }
+}
+
+async function bindWhatsAppRouteOnDemand(env, workspaceId, conversation, channelId, identityId) {
+  if (!channelId) return false;
+  const channel = await getChannel(env, channelId, 'whatsapp_cloud', workspaceId);
+  if (!channel) return false;
+  const identity = await env.DB.prepare(`SELECT identity_id,profile_id,display_name FROM contact_identities
+    WHERE workspace_id=?1 AND contact_id=?2 AND platform='whatsapp' AND profile_id<>''
+      AND (?3='' OR identity_id=?3)
+    ORDER BY created_at LIMIT 1`).bind(workspaceId, conversation.contact_id, identityId).first();
+  if (!identity) return false;
+  const existing = await env.DB.prepare(`SELECT scoped_profile_id FROM channel_identity_bindings
+    WHERE workspace_id=?1 AND identity_id=?2 AND active=1 ORDER BY last_seen_at DESC LIMIT 1`)
+    .bind(workspaceId, identity.identity_id).first();
+  await ensureIdentityBinding(env, workspaceId, conversation.contact_id, identity.identity_id, {
+    platform: 'whatsapp',
+    channelId,
+    scopedProfileId: existing?.scoped_profile_id || identity.profile_id,
+    metadata: {},
+    displayName: identity.display_name || ''
+  });
+  return true;
 }
 
 async function listConversationRouteOptions(env, workspaceId, contactId) {
@@ -9568,7 +9634,7 @@ async function conversationDeliveryTarget(env, workspaceId, conversationId, sele
     identityId = String(latestMessage?.identity_id || conversation.identity_id || '');
   }
 
-  const row = await env.DB.prepare(`SELECT c.contact_id,b.channel_id,b.identity_id,b.scoped_profile_id AS channel_profile_id,
+  const loadRoute = () => env.DB.prepare(`SELECT c.contact_id,b.channel_id,b.identity_id,b.scoped_profile_id AS channel_profile_id,
       ch.name AS channel_name,ch.connector_type,ch.provider_type,ch.config_json,ch.secret_key,ch.enabled,
       (SELECT MAX(timestamp) FROM messages inbound WHERE inbound.workspace_id=c.workspace_id
         AND inbound.conversation_id=c.conversation_id AND inbound.direction='inbound'
@@ -9581,6 +9647,10 @@ async function conversationDeliveryTarget(env, workspaceId, conversationId, sele
       AND (?4='' OR b.identity_id=?4)
     ORDER BY CASE WHEN b.identity_id=?4 THEN 0 ELSE 1 END,b.last_inbound_at DESC,b.last_seen_at DESC
     LIMIT 1`).bind(workspaceId, conversationId, channelId, identityId).first();
+  let row = await loadRoute();
+  if (!row && await bindWhatsAppRouteOnDemand(env, workspaceId, conversation, channelId, identityId)) {
+    row = await loadRoute();
+  }
   if (!row || !row.channel_profile_id) throw httpError(409, 'The selected channel route is not available for this contact.');
   return {
     ...row,
