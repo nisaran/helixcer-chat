@@ -1495,6 +1495,18 @@
       };
     }
 
+    async requestWhatsAppOba(payload) {
+      await smallDelay(140);
+      const channelId = String(payload?.channelId || "").trim();
+      const channel = (this.data.channels || []).find((item) => item.channelId === channelId);
+      if (!channel || channel.connectorType !== "whatsapp_cloud") {
+        throw Object.assign(new Error("WhatsApp channel not found."), { status: 404 });
+      }
+      const obaRequestedAt = new Date().toISOString();
+      channel.setup = { ...(channel.setup || {}), obaStatus: "pending", obaRequestedAt, obaCheckedAt: obaRequestedAt };
+      return { ok: true, channelId, obaStatus: "pending", obaRequestedAt };
+    }
+
     async uploadWhatsAppBusinessProfilePicture(formData) {
       await smallDelay(140);
       const channelId = String(formData?.get?.("channelId") || "").trim();
@@ -2593,6 +2605,15 @@
         ? this.demo.updateWhatsAppBusinessProfile(payload)
         : this.request("/api/channel-data/whatsapp-business-profile", {
           method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
+    requestWhatsAppOba(payload) {
+      return this.isDemo
+        ? this.demo.requestWhatsAppOba(payload)
+        : this.request("/api/channel-data/whatsapp-oba/request", {
+          method: "POST",
           body: JSON.stringify(payload),
         });
     }
@@ -9366,6 +9387,9 @@
       element("span", "channel-identity-field-label", "Provider display name"),
       element("strong", "channel-identity-field-value", providerDisplayName)
     );
+    if (channel.connectorType === "whatsapp_cloud" && channel.setup?.obaStatus === "approved") {
+      providerName.append(officialBusinessBadge());
+    }
     const isEmbeddedWhatsAppCard = channel.connectorType === "whatsapp_cloud"
       && (channel.setup?.authMode === "embedded_signup" || channel.config?.authMode === "embedded_signup");
     const isInstagramLoginCard = channel.connectorType === "instagram"
@@ -9415,7 +9439,20 @@
       profileBtn.type = "button";
       profileBtn.dataset.action = "edit-whatsapp-profile";
       profileBtn.dataset.channelId = channel.channelId;
-      headActions.append(providerLink, edit, profileBtn, expand);
+      const obaStatus = channel.setup?.obaStatus || "";
+      if (obaStatus === "approved") {
+        headActions.append(providerLink, edit, profileBtn, expand);
+      } else {
+        const obaBtn = element("button", "secondary-button compact-button", obaStatus === "pending" ? "OBA pending" : "Request OBA");
+        obaBtn.type = "button";
+        obaBtn.dataset.action = "request-whatsapp-oba";
+        obaBtn.dataset.channelId = channel.channelId;
+        obaBtn.title = obaStatus === "pending"
+          ? "Official business account request is pending review with Meta"
+          : "Request official business account for blue tick";
+        obaBtn.disabled = obaStatus === "pending" || !channel.enabled;
+        headActions.append(providerLink, edit, profileBtn, obaBtn, expand);
+      }
     } else {
       headActions.append(providerLink, edit, expand);
     }
@@ -20818,6 +20855,113 @@
     }
   }
 
+  function officialBusinessBadge() {
+    const svgNs = "http://www.w3.org/2000/svg";
+    const badge = element("span", "oba-badge");
+    badge.title = "Official Business Account";
+    badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", "Official Business Account");
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const shield = document.createElementNS(svgNs, "path");
+    shield.setAttribute("class", "oba-badge-fill");
+    shield.setAttribute("d", "M12 1.8 14.6 4l3.4-.2.9 3.3 3 1.6-1 3.2 1 3.2-3 1.6-.9 3.3-3.4-.2L12 22.2 9.4 20l-3.4.2-.9-3.3-3-1.6 1-3.2-1-3.2 3-1.6.9-3.3L9.4 4z");
+    const tick = document.createElementNS(svgNs, "path");
+    tick.setAttribute("class", "oba-badge-tick");
+    tick.setAttribute("d", "m8 12.2 2.8 2.8L16.4 9.4");
+    svg.append(shield, tick);
+    badge.append(svg);
+    return badge;
+  }
+
+  const OBA_LANGUAGES = [
+    "English", "Hindi", "Malayalam", "Tamil", "Telugu", "Kannada", "Marathi", "Gujarati", "Bengali",
+    "Punjabi", "Urdu", "Arabic", "Spanish", "Portuguese", "French", "German", "Indonesian", "Other",
+  ];
+
+  function setWhatsAppObaStatus(message = "", isError = false) {
+    const status = $("whatsappObaStatus");
+    if (!status) return;
+    status.textContent = message || "";
+    status.classList.toggle("is-error", Boolean(message && isError));
+    status.classList.toggle("is-ok", Boolean(message && !isError));
+  }
+
+  function fillSelectOptions(select, values, placeholder) {
+    if (!select) return;
+    select.replaceChildren();
+    const empty = element("option", "", placeholder);
+    empty.value = "";
+    select.append(empty);
+    values.forEach((value) => {
+      const option = element("option", "", value);
+      option.value = value;
+      select.append(option);
+    });
+  }
+
+  function openWhatsAppObaDialog(channelId = "") {
+    if (!hasPermission("channels.manage")) {
+      showToast("Request unavailable", "You do not have permission to manage channels.", true);
+      return;
+    }
+    const channel = state.channels.find((item) => item.channelId === channelId);
+    const dialog = $("whatsappObaDialog");
+    if (!channel || channel.connectorType !== "whatsapp_cloud" || !dialog) {
+      showToast("Request unavailable", "Choose a WhatsApp channel.", true);
+      return;
+    }
+    const form = $("whatsappObaForm");
+    form?.reset();
+    $("whatsappObaChannelId").value = channel.channelId;
+    $("whatsappObaDialogTitle").textContent = `Request OBA · ${channel.name}`;
+    fillSelectOptions($("whatsappObaCountry"), BILLING_COUNTRIES, "Select country");
+    fillSelectOptions($("whatsappObaLanguage"), OBA_LANGUAGES, "Select language");
+    $("whatsappObaCountry").value = "India";
+    $("whatsappObaLanguage").value = "English";
+    const known = String(channel.setup?.verifiedName || "").trim();
+    $("whatsappObaBrand").value = known;
+    setWhatsAppObaStatus(channel.setup?.obaStatus === "rejected"
+      ? "Meta did not approve the previous request. Update the details and submit again."
+      : "");
+    $("whatsappObaSubmit").disabled = false;
+    $("whatsappObaSubmit").textContent = "Submit request";
+    if (!dialog.open) dialog.showModal();
+    $("whatsappObaWebsite")?.focus();
+  }
+
+  async function submitWhatsAppObaRequest() {
+    const channelId = String($("whatsappObaChannelId")?.value || "").trim();
+    if (!channelId) return;
+    const submit = $("whatsappObaSubmit");
+    const payload = {
+      channelId,
+      businessWebsiteUrl: String($("whatsappObaWebsite")?.value || "").trim(),
+      primaryCountryOfOperation: String($("whatsappObaCountry")?.value || "").trim(),
+      primaryLanguage: String($("whatsappObaLanguage")?.value || "").trim(),
+      parentBusinessOrBrand: String($("whatsappObaBrand")?.value || "").trim(),
+      supportingLinks: String($("whatsappObaLinks")?.value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+      additionalSupportingInformation: String($("whatsappObaNotes")?.value || "").trim(),
+    };
+    submit.disabled = true;
+    submit.textContent = "Submitting…";
+    setWhatsAppObaStatus("Sending the request to Meta…");
+    try {
+      await state.api.requestWhatsAppOba(payload);
+      $("whatsappObaDialog")?.close();
+      await loadAll();
+      showToast("OBA request submitted", "Meta will review the official business account request. Use Recheck connection to refresh the status.");
+    } catch (error) {
+      setWhatsAppObaStatus(error.message || "The request could not be submitted.", true);
+      showToast("OBA request was not submitted", error.message, true);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Submit request";
+    }
+  }
+
   function setProviderSetupMode(mode = "") {
     const normalized = String(mode || "").trim();
     // manual → show credential fields; facebook/login → hide them and use OAuth
@@ -23283,6 +23427,14 @@
           $("whatsappProfileDialog")?.close();
           return;
         }
+        if (actionButton.dataset.action === "request-whatsapp-oba") {
+          openWhatsAppObaDialog(actionButton.dataset.channelId);
+          return;
+        }
+        if (actionButton.dataset.action === "close-whatsapp-oba") {
+          $("whatsappObaDialog")?.close();
+          return;
+        }
         if (actionButton.dataset.action === "toggle-channel") {
           toggleChannel(actionButton.dataset.channelId, actionButton);
           return;
@@ -24171,6 +24323,10 @@
     $("whatsappProfileForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       saveWhatsAppProfile(event.currentTarget);
+    });
+    $("whatsappObaForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitWhatsAppObaRequest();
     });
     $("whatsappProfilePictureInput")?.addEventListener("change", () => {
       const file = $("whatsappProfilePictureInput")?.files?.[0];

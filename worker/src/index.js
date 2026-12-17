@@ -153,6 +153,12 @@ import {
   updateWhatsAppBusinessProfileOnMeta
 } from './whatsapp-business-profile.js';
 import {
+  parseWhatsAppObaStatus,
+  publicWhatsAppObaState,
+  validateWhatsAppObaRequest,
+  whatsAppObaRequestBody
+} from './whatsapp-oba.js';
+import {
   assertChatAccess,
   attachPrincipalPermissions,
   chatScope,
@@ -1099,6 +1105,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       requirePermission(principal, 'channels.payments');
       const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
       return withCors(json(await listWorkspaceWhatsAppPaymentConfigurations(env, workspaceId, channelId)), cors);
+    }
+    if (url.pathname === '/api/channel-data/whatsapp-oba/request' && request.method === 'POST') {
+      requirePermission(principal, 'channels.manage');
+      const result = await requestWorkspaceWhatsAppOba(env, workspaceId, await readJson(request), principal);
+      try {
+        await audit(env, principal, 'request', 'whatsapp_official_business_account', result.channelId, {});
+      } catch (error) {
+        console.error('whatsapp_oba_audit_failed', { error: cleanError(error) });
+      }
+      await broadcast(env, workspaceId, { type: 'channel.updated', channelId: result.channelId });
+      return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-business-profile' && request.method === 'GET') {
       requirePermission(principal, 'channels.manage');
@@ -4350,6 +4367,7 @@ function channelSetupView(env, row, config = safeJsonParse(row.config_json, {}),
         ? 'amazon_in_seller_email'
         : (config.authMode || ''),
     coexistence: connectorType === 'whatsapp_cloud' ? Boolean(config.coexistence) : false,
+    ...(connectorType === 'whatsapp_cloud' ? publicWhatsAppObaState(config) : {}),
     coexistenceSync: connectorType === 'whatsapp_cloud' ? publicCoexistenceSync(config.coexistenceSync) : null,
     reviewsSync: connectorType === 'google_reviews' ? publicGoogleReviewsSync(config.reviewsSync) : null,
     inboundEmail,
@@ -4750,9 +4768,11 @@ async function verifyWhatsAppChannel(env, channel) {
     verifiedPhoneNumber: String(phone.display_phone_number || ''),
     verifiedName: String(phone.verified_name || '')
   });
+  const obaStatus = await refreshWhatsAppObaStatusQuietly(env, channel, credentials);
   return {
     ok: true,
     channelId,
+    obaStatus,
     health: config.webhookVerifiedAt ? 'connected' : 'webhook_required',
     verifiedPhoneNumber: config.verifiedPhoneNumber,
     verifiedName: config.verifiedName,
@@ -4761,6 +4781,83 @@ async function verifyWhatsAppChannel(env, channel) {
     subscribedAppsAt: config.subscribedAppsAt,
     webhookVerifiedAt: config.webhookVerifiedAt || ''
   };
+}
+
+async function fetchWhatsAppObaStatus(env, channel, credentials) {
+  const phoneNumberId = String(channel.config?.phoneNumberId || '');
+  if (!credentials.accessToken || !phoneNumberId) {
+    throw httpError(409, 'Secure WhatsApp credentials have not been fully configured.');
+  }
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const load = async fields => {
+    const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}`);
+    endpoint.searchParams.set('fields', fields);
+    const response = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${credentials.accessToken}` },
+      signal: AbortSignal.timeout(6000)
+    });
+    return { response, data: safeJsonParse(await response.text(), {}) };
+  };
+  // The request-status object is not exposed to every app, so fall back to the
+  // approved flag alone when Meta rejects the richer field list.
+  let result = await load('is_official_business_account,official_business_account');
+  if (!result.response.ok) result = await load('is_official_business_account');
+  if (!result.response.ok) {
+    throw httpError(422, `Meta could not check the official business account status: ${providerError(result.data, result.response.status)}`);
+  }
+  return parseWhatsAppObaStatus(result.data, { requested: Boolean(channel.config?.obaRequestedAt) });
+}
+
+async function refreshWhatsAppObaStatus(env, channel, credentials) {
+  const status = await fetchWhatsAppObaStatus(env, channel, credentials);
+  await updateChannelRuntimeConfig(env, channel, { obaStatus: status, obaCheckedAt: new Date().toISOString() });
+  return status;
+}
+
+async function refreshWhatsAppObaStatusQuietly(env, channel, credentials = null) {
+  try {
+    return await refreshWhatsAppObaStatus(env, channel, credentials || await readChannelCredentials(env, channel));
+  } catch (error) {
+    console.warn('whatsapp_oba_status_check_failed', { channelId: channel.channelId, error: cleanError(error) });
+    return String(channel.config?.obaStatus || '');
+  }
+}
+
+async function requestWorkspaceWhatsAppOba(env, workspaceId, payload, principal) {
+  if (!isPlainObject(payload)) throw httpError(400, 'Official business account request must be an object.');
+  rejectUnknownKeys(payload, new Set([
+    'channelId', 'businessWebsiteUrl', 'primaryCountryOfOperation', 'primaryLanguage',
+    'parentBusinessOrBrand', 'additionalSupportingInformation', 'supportingLinks'
+  ]), 'official business account request');
+  const channel = await loadWorkspaceWhatsAppProfileChannel(env, workspaceId, payload.channelId, principal);
+  const credentials = await readChannelCredentials(env, channel);
+  const phoneNumberId = String(channel.config?.phoneNumberId || '');
+  if (!credentials.accessToken || !phoneNumberId) {
+    throw httpError(409, 'The WhatsApp access token is not configured.');
+  }
+  let request;
+  try {
+    request = validateWhatsAppObaRequest(payload);
+  } catch (error) {
+    throw httpError(error.status || 400, error.message);
+  }
+  const current = await refreshWhatsAppObaStatusQuietly(env, channel, credentials);
+  if (current === 'approved') throw httpError(409, 'This WhatsApp number is already an official business account.');
+  if (current === 'pending') throw httpError(409, 'An official business account request is already pending review.');
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const endpoint = new URL(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/official_business_account`);
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${credentials.accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(whatsAppObaRequestBody(request))
+  });
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok || data.success === false) {
+    throw httpError(422, `Meta could not submit the official business account request: ${providerError(data, response.status)}`);
+  }
+  const now = new Date().toISOString();
+  await updateChannelRuntimeConfig(env, channel, { obaStatus: 'pending', obaRequestedAt: now, obaCheckedAt: now });
+  return { ok: true, channelId: channel.channelId, obaStatus: 'pending', obaRequestedAt: now };
 }
 
 async function verifyTelegramChannel(env, channel, request) {
@@ -6100,6 +6197,11 @@ async function completeWhatsAppEmbeddedSignup(env, principal, payload, request, 
     }
   }
 
+  if (enabled === 1) {
+    const connected = await getChannel(env, channelId, '', workspaceId);
+    if (connected) await refreshWhatsAppObaStatusQuietly(env, connected);
+  }
+
   await audit(env, principal, existing ? 'update' : 'create', 'channel', channelId, {
     name: channelName,
     connectorType: 'whatsapp_cloud',
@@ -6291,6 +6393,11 @@ async function saveChannel(env, workspaceId, payload, principal, forcedChannelId
   await audit(env, principal, existing ? 'update' : 'create', 'channel', channelId, {
     name, connectorType, enabled, updatedCredentialFields: Object.keys(credentialUpdates).sort()
   });
+  if (connectorType === 'whatsapp_cloud' && enabled
+      && (!existing || changedConfigFields.length || Object.keys(credentialUpdates).length)) {
+    const connectedChannel = await getChannel(env, channelId, '', workspaceId);
+    if (connectedChannel) await refreshWhatsAppObaStatusQuietly(env, connectedChannel);
+  }
   return { ok: true, channelId };
 }
 
@@ -6482,7 +6589,8 @@ function invalidateChannelVerification(connectorType, config, changedConfigField
     : changedCredentialFields.length > 0;
   if (changedConfigFields.length || providerCredentialChanged) {
     for (const key of ['credentialsVerifiedAt', 'subscribedAppsAt', 'verifiedPhoneNumber',
-      'verifiedName', 'verifiedUsername', 'verifiedProviderId']) delete config[key];
+      'verifiedName', 'verifiedUsername', 'verifiedProviderId', 'obaStatus', 'obaCheckedAt',
+      'obaRequestedAt']) delete config[key];
   }
 
   const webhookCredentialChanged = connectorType === 'telegram'

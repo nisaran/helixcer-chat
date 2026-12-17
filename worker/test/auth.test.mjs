@@ -27,6 +27,12 @@ import {
 } from '../src/auth.js';
 import worker, { encryptChannelCredential, handleRequest } from '../src/index.js';
 
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => String(input?.url || input).startsWith('https://graph.facebook.com/')
+  ? Promise.resolve(new Response('{}', { status: 500 }))
+  : realFetch(input, init);
+
+
 class TestD1Statement {
   constructor(statement, values = []) {
     this.statement = statement;
@@ -4960,4 +4966,84 @@ test('password login HTTP route sets the host-only session cookie', async () => 
   const body = await response.json();
   assert.equal(body.me.user.email, 'cookie@example.com');
   database.close();
+});
+
+test('WhatsApp OBA: status is checked on new channels and recheck, and requests go to Meta', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB, {
+    ADMIN_TOKEN: 'recovery-secret', RECOVERY_MODE: 'true',
+    CHANNEL_CREDENTIALS_KEY: 'test-channel-master-key-material-'.repeat(2)
+  });
+  const headers = { Authorization: 'Bearer recovery-secret', 'Content-Type': 'application/json' };
+  const phoneNumberId = '423456789012346';
+  const wabaId = '423456789012345';
+  let approved = false;
+  const submitted = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input?.url || input));
+    const json = body => new Response(JSON.stringify(body), { status: 200 });
+    if (url.pathname.endsWith(`/${phoneNumberId}/official_business_account`) && init.method === 'POST') {
+      submitted.push(JSON.parse(init.body));
+      return json({ success: true });
+    }
+    if (url.pathname.endsWith(`/${phoneNumberId}`)) return json({ id: phoneNumberId, is_official_business_account: approved });
+    if (url.pathname.endsWith(`/${wabaId}/phone_numbers`)) {
+      return json({ data: [{ id: phoneNumberId, display_phone_number: '+91 99999 99999', verified_name: 'Helixcer' }] });
+    }
+    if (url.pathname.endsWith(`/${wabaId}/subscribed_apps`)) return json({ success: true });
+    return new Response('{}', { status: 500 });
+  };
+  const oba = async () => {
+    const list = await (await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', { headers }), env)).json();
+    return (list.items || list.channels).find(item => item.channelId === 'wa-oba').setup.obaStatus;
+  };
+  try {
+    const created = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels', {
+      method: 'POST', headers,
+      body: JSON.stringify({ channelId: 'wa-oba', name: 'OBA WhatsApp', connectorType: 'whatsapp_cloud',
+        config: { wabaId, phoneNumberId, apiVersion: 'v26.0' },
+        credentials: { accessToken: 'valid-access-token-value-1234567890',
+          appSecret: '1234567890abcdef1234567890abcdef', verifyToken: 'verify-token-value' } })
+    }), env);
+    assert.equal(created.status, 201);
+    assert.equal(await oba(), 'none');
+
+    const invalid = await handleRequest(new Request('https://api.chat.helixcer.com/api/channel-data/whatsapp-oba/request', {
+      method: 'POST', headers, body: JSON.stringify({ channelId: 'wa-oba', businessWebsiteUrl: 'http://x.example',
+        primaryCountryOfOperation: 'India', primaryLanguage: 'English' })
+    }), env);
+    assert.equal(invalid.status, 400);
+    assert.equal(submitted.length, 0);
+
+    const requested = await handleRequest(new Request('https://api.chat.helixcer.com/api/channel-data/whatsapp-oba/request', {
+      method: 'POST', headers, body: JSON.stringify({ channelId: 'wa-oba', businessWebsiteUrl: 'https://helixcer.com',
+        primaryCountryOfOperation: 'India', primaryLanguage: 'English', supportingLinks: ['https://news.example/helixcer'] })
+    }), env);
+    assert.equal(requested.status, 200);
+    assert.equal((await requested.json()).obaStatus, 'pending');
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0].business_website_url, 'https://helixcer.com/');
+    assert.equal(submitted[0].primary_country_of_operation, 'India');
+    assert.deepEqual(submitted[0].supporting_links, ['https://news.example/helixcer']);
+    assert.equal(await oba(), 'pending');
+
+    const again = await handleRequest(new Request('https://api.chat.helixcer.com/api/channel-data/whatsapp-oba/request', {
+      method: 'POST', headers, body: JSON.stringify({ channelId: 'wa-oba', businessWebsiteUrl: 'https://helixcer.com',
+        primaryCountryOfOperation: 'India', primaryLanguage: 'English' })
+    }), env);
+    assert.equal(again.status, 409);
+    assert.equal(submitted.length, 1);
+
+    approved = true;
+    const verified = await handleRequest(new Request('https://api.chat.helixcer.com/api/channels/wa-oba/verify', {
+      method: 'POST', headers
+    }), env);
+    assert.equal(verified.status, 200);
+    assert.equal((await verified.json()).obaStatus, 'approved');
+    assert.equal(await oba(), 'approved');
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
 });
