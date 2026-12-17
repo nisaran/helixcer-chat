@@ -90,6 +90,9 @@ async function fixture() {
     VALUES (?1,'WhatsApp','whatsapp_cloud',1,'["text"]','{}','secret',?2,?2,?3,'whatsapp_cloud'),
            (?4,'Instagram','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'instagram'),
            ('ch-wa-support','Support WhatsApp','whatsapp_cloud',1,'["text"]','{}','secret',?2,?2,?3,'whatsapp_cloud'),
+           ('ch-ig-2','Instagram Support','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'instagram'),
+           ('ch-tg','Telegram Support','telegram',1,'["text"]','{}','secret',?2,?2,?3,'telegram'),
+           ('ch-gr','Google Reviews','generic_http',1,'["text"]','{}','secret',?2,?2,?3,'google_reviews'),
            ('ch-wa-off','Old WhatsApp','whatsapp_cloud',0,'["text"]','{}','secret',?2,?2,?3,'whatsapp_cloud')`)
     .run('ch-wa', now, workspaceId, 'ch-ig');
 
@@ -194,12 +197,32 @@ test('selecting an unbound WhatsApp channel creates its binding on demand', asyn
   assert.equal(database.prepare(`SELECT COUNT(*) AS n FROM channel_identity_bindings WHERE channel_id='ch-wa-off'`).get().n, 0);
 });
 
-test('non-WhatsApp identities do not get extra routes', async () => {
+test('every platform with a contact ID gets routes for that platform channels only', async () => {
+  const { database, DB, workspaceId, token, now } = await fixture();
+  insertContact(database, workspaceId, 'ct-i', 'Ig User', '', [], now);
+  insertIdentity(database, workspaceId, 'id-ig', 'ct-i', 'instagram', 'ig-user', 'ch-ig', now);
+  insertIdentity(database, workspaceId, 'id-tg', 'ct-i', 'telegram', '555111', null, now);
+  insertConversation(database, workspaceId, 'conv-i', 'ct-i', 'ch-ig', 'id-ig', 'open', now, 0, now);
+  const payload = await (await api(env(DB), token, '/api/conversations')).json();
+  const item = (payload.items || payload.conversations || []).find(entry => entry.conversationId === 'conv-i');
+  const routes = Object.fromEntries(item.routeOptions.map(route => [route.channelId, route]));
+  assert.deepEqual(Object.keys(routes).sort(), ['ch-ig', 'ch-ig-2', 'ch-tg']);
+  assert.equal(routes['ch-ig-2'].identityId, 'id-ig');
+  assert.equal(routes['ch-ig-2'].freeformAllowed, false);
+  assert.equal(routes['ch-tg'].identityId, 'id-tg');
+  assert.equal(routes['ch-tg'].channelProfileId, '555111');
+  assert.equal(routes['ch-tg'].freeformAllowed, true);
+});
+
+test('unbound non-WhatsApp channel is bound on first use; review channels are refused', async () => {
   const { database, DB, workspaceId, token, now } = await fixture();
   insertContact(database, workspaceId, 'ct-i', 'Ig User', '', [], now);
   insertIdentity(database, workspaceId, 'id-ig', 'ct-i', 'instagram', 'ig-user', 'ch-ig', now);
   insertConversation(database, workspaceId, 'conv-i', 'ct-i', 'ch-ig', 'id-ig', 'open', now, 0, now);
-  const payload = await (await api(env(DB), token, '/api/conversations')).json();
-  const item = (payload.items || payload.conversations || []).find(entry => entry.conversationId === 'conv-i');
-  assert.deepEqual(item.routeOptions.map(route => route.channelId), ['ch-ig']);
+  await api(env(DB), token, '/api/conversations/conv-i/templates?channelId=ch-ig-2&identityId=id-ig');
+  const binding = database.prepare(`SELECT scoped_profile_id FROM channel_identity_bindings
+    WHERE identity_id='id-ig' AND channel_id='ch-ig-2' AND active=1`).get();
+  assert.equal(binding.scoped_profile_id, 'ig-user');
+  await api(env(DB), token, '/api/conversations/conv-i/templates?channelId=ch-gr&identityId=id-ig');
+  assert.equal(database.prepare(`SELECT COUNT(*) AS n FROM channel_identity_bindings WHERE channel_id='ch-gr'`).get().n, 0);
 });
