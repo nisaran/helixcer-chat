@@ -2111,6 +2111,47 @@
     </form>
   </dialog>
 
+  <dialog class="modal viewport-fit-modal" id="whatsappObaDialog" aria-labelledby="whatsappObaDialogTitle">
+    <form class="modal-card whatsapp-oba-card" id="whatsappObaForm" autocomplete="off">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">WhatsApp</p>
+          <h2 id="whatsappObaDialogTitle">Request OBA</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-whatsapp-oba" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="modal-copy">Request an Official Business Account (blue tick) from Meta. Meta reviews every request and approval is not guaranteed.</p>
+      <input type="hidden" name="channelId" id="whatsappObaChannelId">
+      <div class="whatsapp-oba-fields">
+        <label class="field-label">Business website
+          <input class="text-field" type="url" name="businessWebsiteUrl" id="whatsappObaWebsite" maxlength="512" placeholder="https://example.com" required autocomplete="off">
+        </label>
+        <div class="whatsapp-oba-row">
+          <label class="field-label">Country of operation
+            <select class="text-field" name="primaryCountryOfOperation" id="whatsappObaCountry" required></select>
+          </label>
+          <label class="field-label">Primary language
+            <select class="text-field" name="primaryLanguage" id="whatsappObaLanguage" required></select>
+          </label>
+        </div>
+        <label class="field-label"><span>Parent business or brand <span class="field-optional">Optional</span></span>
+          <input class="text-field" type="text" name="parentBusinessOrBrand" id="whatsappObaBrand" maxlength="160" placeholder="Brand or company name" autocomplete="off">
+        </label>
+        <label class="field-label"><span>Supporting links <span class="field-optional">Optional</span></span>
+          <textarea class="text-field" name="supportingLinks" id="whatsappObaLinks" rows="3" placeholder="One https:// link per line, up to 5 (news coverage, social profiles, Wikipedia)"></textarea>
+        </label>
+        <label class="field-label"><span>Additional information <span class="field-optional">Optional</span></span>
+          <textarea class="text-field" name="additionalSupportingInformation" id="whatsappObaNotes" rows="3" maxlength="1000" placeholder="Anything that shows this business is well known and authentic"></textarea>
+        </label>
+        <p class="field-help" id="whatsappObaStatus" aria-live="polite"></p>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary-button" type="button" data-action="close-whatsapp-oba">Cancel</button>
+        <button class="primary-button" id="whatsappObaSubmit" type="submit">Submit request</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="modal" id="webhookTokenDialog" aria-labelledby="webhookTokenDialogTitle">
     <form class="modal-card" id="webhookTokenForm" autocomplete="off">
       <div class="modal-head">
