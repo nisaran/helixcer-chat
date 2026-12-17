@@ -8610,6 +8610,23 @@ async function foldContactIdentityInto(env, workspaceId, keepIdentityId, dropIde
   await env.DB.batch(statements);
 }
 
+function assertContactsOnDistinctPlatforms(rows) {
+  const contactsByPlatform = new Map();
+  for (const row of rows) {
+    const platform = String(row.platform || '').trim();
+    if (!platform) continue;
+    if (!contactsByPlatform.has(platform)) contactsByPlatform.set(platform, new Set());
+    contactsByPlatform.get(platform).add(row.contact_id);
+  }
+  const shared = [...contactsByPlatform].filter(([, ids]) => ids.size > 1).map(([platform]) => platform);
+  if (!shared.length) return;
+  const names = { whatsapp: 'WhatsApp', amazon_in_seller: 'Amazon India Seller' };
+  const labels = shared.map(platform => names[platform]
+    || platform.replace(/_/g, ' ').replace(/\b\w/g, char => char.toUpperCase()));
+  throw httpError(409,
+    `These contacts cannot be merged because more than one of them has a ${labels.join(' / ')} ID. Only contacts with different platform IDs can be merged.`);
+}
+
 async function mergeContacts(env, workspaceId, payload, principal) {
   if (!isPlainObject(payload)) throw httpError(400, 'Contact merge must be a JSON object.');
   rejectUnknownKeys(payload, new Set(['contactIds', 'primaryContactId', 'displayName', 'name']), 'contact merge');
@@ -8679,6 +8696,10 @@ async function mergeContacts(env, workspaceId, payload, principal) {
     ORDER BY created_at, identity_id`)
     .bind(workspaceId, ...contactIds).all();
   const identities = identitiesResult.results || [];
+  const flatPlatformRows = await env.DB.prepare(`SELECT contact_id,platform FROM contact_platform_ids
+    WHERE workspace_id=?1 AND contact_id IN (${placeholders})`)
+    .bind(workspaceId, ...contactIds).all();
+  assertContactsOnDistinctPlatforms([...identities, ...(flatPlatformRows.results || [])]);
   const survivorIdentityByKey = new Map();
   for (const identity of identities) {
     if (identity.contact_id !== survivorId) continue;

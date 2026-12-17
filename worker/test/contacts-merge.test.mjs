@@ -216,45 +216,31 @@ test('merge contacts consolidates chats into one conversation while preserving r
   ]);
 });
 
-test('merge contacts folds duplicate platform identities into one chat', async () => {
-  const { database, DB, workspaceId, token, now } = await fixture();
-  insertContact(database, workspaceId, 'ct-1', 'Same WA 1', '', [], now);
-  insertContact(database, workspaceId, 'ct-2', 'Same WA 2', '', [], '2026-01-02T00:00:00.000Z');
-  insertIdentity(database, workspaceId, 'id-1', 'ct-1', 'whatsapp', '911111111111', 'ch-wa', now);
-  insertIdentity(database, workspaceId, 'id-2', 'ct-2', 'whatsapp', '911111111111', 'ch-wa',
-    '2026-01-02T00:00:00.000Z', { active: 0 });
-  insertConversation(database, workspaceId, 'conv-1', 'ct-1', 'ch-wa', 'id-1', 'open',
-    '2026-01-03T00:00:00.000Z', 0, now);
-  insertConversation(database, workspaceId, 'conv-2', 'ct-2', 'ch-wa', 'id-2', 'open',
-    '2026-01-04T00:00:00.000Z', 0, '2026-01-02T00:00:00.000Z');
-  insertMessage(database, workspaceId, 'm1', 'conv-1', 'ct-1', 'ch-wa', 'id-1',
-    'inbound', 'first', '2026-01-03T00:00:00.000Z');
-  insertMessage(database, workspaceId, 'm2', 'conv-2', 'ct-2', 'ch-wa', 'id-2',
-    'inbound', 'second', '2026-01-04T00:00:00.000Z');
+test('merge contacts blocks contacts that share a platform', async () => {
+  for (const [name, secondProfile] of [['different numbers', '912222222222'], ['same number', '911111111111']]) {
+    const { database, DB, workspaceId, token, now } = await fixture();
+    insertContact(database, workspaceId, 'ct-1', 'WA 1', '', [], now);
+    insertContact(database, workspaceId, 'ct-2', 'WA 2', '', [], '2026-01-02T00:00:00.000Z');
+    insertIdentity(database, workspaceId, 'id-1', 'ct-1', 'whatsapp', '911111111111', 'ch-wa', now);
+    insertIdentity(database, workspaceId, 'id-2', 'ct-2', 'whatsapp', secondProfile, 'ch-wa',
+      '2026-01-02T00:00:00.000Z', { active: 0 });
+    insertConversation(database, workspaceId, 'conv-1', 'ct-1', 'ch-wa', 'id-1', 'open',
+      '2026-01-03T00:00:00.000Z', 0, now);
+    insertConversation(database, workspaceId, 'conv-2', 'ct-2', 'ch-wa', 'id-2', 'open',
+      '2026-01-04T00:00:00.000Z', 0, '2026-01-02T00:00:00.000Z');
 
-  const response = await mergeRequest({
-    DB,
-    APP_NAME: 'Helixcer Chat',
-    ALLOWED_ORIGINS: 'https://chat.helixcer.com'
-  }, token, { contactIds: ['ct-1', 'ct-2'], primaryContactId: 'ct-1' });
-  assert.equal(response.status, 200);
-  const payload = await response.json();
-  assert.equal(payload.conversationId, 'conv-1');
-
-  const identities = database.prepare(`SELECT identity_id,contact_id,platform,profile_id FROM contact_identities
-    WHERE workspace_id=?`).all(workspaceId);
-  assert.equal(identities.length, 1);
-  assert.equal(identities[0].identity_id, 'id-1');
-  assert.equal(identities[0].contact_id, 'ct-1');
-
-  const messages = database.prepare(`SELECT message_id,conversation_id,identity_id FROM messages
-    WHERE workspace_id=? ORDER BY timestamp`).all(workspaceId);
-  assert.equal(messages.length, 2);
-  assert.ok(messages.every((row) => row.conversation_id === 'conv-1' && row.identity_id === 'id-1'));
-  assert.equal(database.prepare(`SELECT count(*) AS count FROM conversations WHERE workspace_id=?`)
-    .get(workspaceId).count, 1);
-  assert.equal(database.prepare(`SELECT count(*) AS count FROM contacts WHERE workspace_id=?`)
-    .get(workspaceId).count, 1);
+    const response = await mergeRequest({
+      DB,
+      APP_NAME: 'Helixcer Chat',
+      ALLOWED_ORIGINS: 'https://chat.helixcer.com'
+    }, token, { contactIds: ['ct-1', 'ct-2'], primaryContactId: 'ct-1' });
+    assert.equal(response.status, 409, name);
+    assert.match((await response.json()).error, /WhatsApp ID/, name);
+    assert.equal(database.prepare(`SELECT count(*) AS count FROM contacts WHERE workspace_id=?`)
+      .get(workspaceId).count, 2, name);
+    assert.equal(database.prepare(`SELECT count(*) AS count FROM conversations WHERE workspace_id=?`)
+      .get(workspaceId).count, 2, name);
+  }
 });
 
 test('merge contacts requires edit permission and at least two contacts', async () => {
