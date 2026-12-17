@@ -67,4 +67,10 @@ test('authenticated inbox preview loads voucher PDFs from R2 without self-fetch'
   assert.match(await response.text(), /^%PDF-1.7/);
 
   assert.equal(await loadVoucherMediaForWorkspace(env, 'other-workspace', uploaded.downloadUrl), null);
+
+  env.TALLYPRIME_MEDIA.objects.clear();
+  await assert.rejects(
+    () => loadVoucherMediaForWorkspace(env, 'ws_client', uploaded.downloadUrl),
+    (error) => error.status === 410 && /72 hours/.test(error.message)
+  );
 });
