@@ -1766,12 +1766,16 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /key: "if_condition"/);
   assert.match(app, /function previousAutomationSampleValues/);
   assert.match(app, /function createAutomationEditableSampleControl/);
+  assert.match(app, /New value…/);
+  assert.match(app, /Previous samples/);
+  assert.match(app, /automation-sample-select/);
   assert.match(app, /function captureCustomAutomationStepSample/);
   assert.match(app, /function fetchIncomingMessageSampleFromChannels/);
   assert.match(app, /function ensureCustomAutomationChannelsSelected/);
   assert.match(app, /Waiting for sample/);
   assert.match(app, /Select channels first/);
-  assert.match(app, /Pick an actual previous sample in the same field/);
+  assert.match(app, /Use the dropdown to select a previous sample/);
+  assert.doesNotMatch(app, /automation-sample-menu/);
   assert.match(app, /"automation-builder-capture-sample"/);
   assert.match(html, /Applicable channels/);
   assert.match(html, /id="automationCustomChannelRequiredHint"/);
@@ -1807,9 +1811,10 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-flow-node/);
   assert.match(styles, /\.automation-interactive-row/);
   assert.match(styles, /\.automation-mappable-field/);
-  assert.match(styles, /\.automation-sample-option/);
+  assert.match(styles, /\.automation-sample-select/);
   assert.match(styles, /\.automation-sample-box/);
   assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
+  assert.doesNotMatch(styles, /\.automation-sample-menu/);
 });
 
 test("roles path survives reload and stays aligned with setRoute", () => {
