@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-optin-default">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-campaign-include-optout">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-optin-default" defer></script>
+  <script src="/assets/app.js?v=20261218-campaign-include-optout" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -745,6 +745,13 @@
                       <div class="campaign-channel-options" id="campaignChannelOptions" role="listbox" aria-label="Channels"></div>
                     </div>
                   </div>
+                </div>
+              </div>
+              <div class="field-label campaign-include-optout-field" id="campaignIncludeOptOutField">
+                Include Opt-out Contacts
+                <div class="campaign-choice-row" role="radiogroup" aria-label="Include Opt-out Contacts" aria-required="true">
+                  <label class="campaign-choice"><input type="radio" name="campaignIncludeOptOut" value="yes" required> Yes</label>
+                  <label class="campaign-choice"><input type="radio" name="campaignIncludeOptOut" value="no" required checked> No</label>
                 </div>
               </div>
             </fieldset>
