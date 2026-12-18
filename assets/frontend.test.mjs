@@ -101,7 +101,7 @@ test("single workspace profile stores organisation, address, and GST details", (
   assert.doesNotMatch(html, /class="nav-button"[^>]*data-route="workspace"/);
   assert.match(html, /id="workspaceRoute" data-route-panel="workspace"/);
   assert.match(html, /Single workspace/);
-  for (const field of ["workspaceId", "workspaceDisplayName", "workspaceRegisteredName", "workspaceAddressLine1", "workspaceAddressLine2", "workspaceCity", "workspaceState", "workspacePostalCode", "workspaceCountry", "workspaceGstin", "workspaceTaxDetails"]) {
+  for (const field of ["workspaceId", "workspaceDisplayName", "workspaceRegisteredName", "workspaceAddressLine1", "workspaceAddressLine2", "workspaceCity", "workspaceStateInput", "workspacePostalCode", "workspaceCountryInput", "workspaceGstin", "workspaceTaxDetails"]) {
     assert.match(html, new RegExp(`id="${field}"`));
   }
   assert.match(html, /id="workspaceId"[^>]*readonly[^>]*data-workspace-immutable/);
@@ -119,10 +119,10 @@ test("single workspace profile stores organisation, address, and GST details", (
   assert.match(app, /if \(data\.workspace\)[\s\S]*?state\.workspaceProfileLoaded = true/);
   assert.match(app, /const editable = editablePermission && state\.workspaceProfileLoaded/);
   assert.match(html, /Only workspace owners and admins can edit these details/);
-  assert.match(app, /const APP_ROUTES = \["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription"\]/);
+  assert.match(app, /const APP_ROUTES = \["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "message-opt-in", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "checkout", "bills"\]/);
   assert.match(app, /function workspaceNeedsPlan\(\)/);
   assert.match(app, /user\.needsPlan === true \|\| user\.planBlocked === true/);
-  assert.match(app, /workspaceNeedsPlan\(\) && route !== "subscription" && route !== "support"\) route = "subscription"/);
+  assert.match(app, /workspaceNeedsPlan\(\) && route !== "subscription" && route !== "checkout" && route !== "support" && route !== "bills"\) route = "subscription"/);
   assert.match(styles, /\.workspace-form-grid \{[^}]*grid-template-columns: repeat\(2/);
   assert.match(styles, /\.workspace-profile-form \.text-field\[readonly\]/);
   assert.doesNotMatch(`${html}\n${app}`, /createWorkspace|deleteWorkspace|workspaceSwitcher/i);
@@ -286,6 +286,7 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(channelNav, /data-route="channels" data-permission="channels\.manage"/);
   assert.match(channelNav, /data-route="whatsapp-templates" data-permission="channels\.templates"/);
   assert.match(channelNav, /data-route="whatsapp-payments" data-permission="channels\.payments"/);
+  assert.match(channelNav, /data-route="message-opt-in" data-permission="channels\.optin"/);
   assert.match(channelNav, /data-route="import-chat" data-permission="channels\.import"/);
   assert.match(channelNav, />Channel<\/span>/);
   assert.match(channelNav, /id="channelNavToggle"[^>]*aria-expanded="false"/);
@@ -296,7 +297,11 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(channelNav, /id="channelDataNavChildren" hidden/);
   assert.match(channelNav, /data-route="whatsapp-templates"[\s\S]*?>WhatsApp Templates<\/span>/);
   assert.match(channelNav, /data-route="whatsapp-payments"[\s\S]*?>WhatsApp Payment<\/span>/);
+  assert.match(channelNav, /data-route="message-opt-in"[\s\S]*?>Message Opt-In<\/span>/);
   assert.match(html, /id="whatsappTemplatesRoute" data-route-panel="whatsapp-templates"/);
+  assert.match(html, /id="messageOptInRoute" data-route-panel="message-opt-in"/);
+  assert.match(html, /id="messageOptInWhatsappEnabled"/);
+  assert.match(html, /id="contactEditWhatsappOptIn"/);
   assert.match(html, /id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments"/);
   assert.match(html, /id="whatsappPaymentCurrencySelect"/);
   assert.match(html, /id="whatsappPaymentChannelGrid"/);
@@ -304,9 +309,11 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(app, /function openWhatsAppPaymentChannel/);
   assert.match(app, /function renderWhatsAppPaymentChannelCards/);
   assert.match(app, /"whatsapp-templates": "WhatsApp Templates"/);
+  assert.match(app, /"message-opt-in": "Message Opt-In"/);
   assert.match(app, /if \(!hasPermission\("channels\.manage"\) && route === "channels"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.templates"\) && route === "whatsapp-templates"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.payments"\) && route === "whatsapp-payments"\)/);
+  assert.match(app, /if \(!hasPermission\("channels\.optin"\) && route === "message-opt-in"\)/);
   assert.match(app, /if \(!hasPermission\("channels\.import"\) && route === "import-chat"\)/);
   assert.match(app, /if \(!hasPermission\("integrations\.manage"\) && \(route === "integrations" \|\| integrationSlugFromRoute\(route\)\)\)/);
   assert.match(app, /if \(!hasPermission\("developer\.manage"\) && route === "developer"\)/);
@@ -314,7 +321,9 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(app, /if \(!hasPermission\("roles\.manage"\) && route === "roles"\)/);
   assert.match(app, /if \(state\.currentUser\) \{[\s\S]*?if \(!hasPermission\("roles\.manage"\) && route === "roles"\)/);
   assert.match(app, /if \(channelSectionActive\)[\s\S]*?channelNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
-  assert.match(app, /if \(route === "whatsapp-templates" \|\| route === "whatsapp-payments" \|\| route === "import-chat"\)[\s\S]*?channelDataNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
+  assert.match(app, /if \(route === "whatsapp-templates" \|\| route === "whatsapp-payments" \|\| route === "message-opt-in" \|\| route === "import-chat"\)[\s\S]*?channelDataNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
+  assert.match(app, /function loadMessageOptInSettings/);
+  assert.match(app, /function saveMessageOptInSettings/);
   assert.match(styles, /\.nav-submenu/);
 });
 

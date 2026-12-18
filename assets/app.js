@@ -187,6 +187,9 @@
     automationSettings: null,
     automationSettingsLoaded: false,
     automationSettingsLoading: false,
+    messageOptInSettings: null,
+    messageOptInSettingsLoaded: false,
+    messageOptInSettingsLoading: false,
     workspaceProfileLoading: false,
     team: { members: [], invitations: [] },
     roles: { items: [], catalog: [], selectedKey: "", draft: null, dirty: false, loading: false, saving: false },
@@ -380,6 +383,7 @@
         { key: "manage", label: "Manage channels", type: "boolean" },
         { key: "templates", label: "Manage WhatsApp templates", type: "boolean" },
         { key: "payments", label: "Manage WhatsApp payments", type: "boolean" },
+        { key: "optin", label: "Manage Message Opt-In", type: "boolean" },
         { key: "import", label: "Import chat history", type: "boolean" },
       ],
     },
@@ -434,7 +438,7 @@
         chats: { view: "all", reply: "all", assign: true, delete: true },
         contacts: { view: true, create: true, edit: true, delete: true },
         campaigns: { view: true, manage: true },
-        channels: { manage: true, templates: true, payments: true, import: true },
+        channels: { manage: true, templates: true, payments: true, optin: true, import: true },
         integrations: { manage: true },
         developer: { manage: true },
         team: { manage: true },
@@ -449,7 +453,7 @@
       chats: { view: "all", reply: "all", assign: true, delete: false },
       contacts: { view: true, create: true, edit: true, delete: false },
       campaigns: { view: true, manage: true },
-      channels: { manage: false, templates: false, payments: false, import: false },
+      channels: { manage: false, templates: false, payments: false, optin: false, import: false },
       integrations: { manage: false },
       developer: { manage: false },
       team: { manage: false },
@@ -511,6 +515,9 @@
           : channelManage,
         payments: Object.prototype.hasOwnProperty.call(channels, "payments")
           ? asBool(channels.payments, defaults.channels.payments)
+          : channelManage,
+        optin: Object.prototype.hasOwnProperty.call(channels, "optin")
+          ? asBool(channels.optin, defaults.channels.optin)
           : channelManage,
         import: Object.prototype.hasOwnProperty.call(channels, "import")
           ? asBool(channels.import, defaults.channels.import)
@@ -916,6 +923,27 @@
         oooChannelIds: normalizeAllowedChannelIds(payload?.oooChannelIds),
       };
       return { ok: true, item: clone(this.data.automationSettings) };
+    }
+
+    async getMessageOptInSettings() {
+      await smallDelay(80);
+      if (!this.data.messageOptInSettings) {
+        this.data.messageOptInSettings = {
+          whatsappEnabled: false,
+          whatsappOptInPhrases: ["START"],
+          whatsappOptOutPhrases: ["STOP"],
+        };
+      }
+      return { item: clone(this.data.messageOptInSettings) };
+    }
+
+    async updateMessageOptInSettings(payload) {
+      await smallDelay(120);
+      this.data.messageOptInSettings = {
+        ...(this.data.messageOptInSettings || {}),
+        ...payload,
+      };
+      return { ok: true, item: clone(this.data.messageOptInSettings) };
     }
 
     async logout() {
@@ -2588,6 +2616,21 @@
         });
     }
 
+    getMessageOptInSettings() {
+      return this.isDemo
+        ? this.demo.getMessageOptInSettings()
+        : this.request("/api/channel-data/message-opt-in");
+    }
+
+    updateMessageOptInSettings(payload) {
+      return this.isDemo
+        ? this.demo.updateMessageOptInSettings(payload)
+        : this.request("/api/channel-data/message-opt-in", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+    }
+
     listWhatsAppPaymentConfigurations(channelId) {
       const query = new URLSearchParams({ channelId: String(channelId || "") });
       return this.isDemo
@@ -3219,7 +3262,7 @@
     const value = state.currentUser.permissions?.[group]?.[field];
     if (typeof value === "boolean") return value;
     if (typeof value === "string") return value !== "none";
-    if (["channels.manage", "channels.templates", "channels.payments", "channels.import", "integrations.manage",
+    if (["channels.manage", "channels.templates", "channels.payments", "channels.optin", "channels.import", "integrations.manage",
       "developer.manage", "team.manage", "roles.manage", "workspace.edit", "automation.manage",
       "contacts.delete", "chats.delete"].includes(path)) {
       return ["owner", "admin"].includes(state.currentUser.role);
@@ -3231,6 +3274,7 @@
     return hasPermission("channels.manage")
       || hasPermission("channels.templates")
       || hasPermission("channels.payments")
+      || hasPermission("channels.optin")
       || hasPermission("channels.import");
   }
 
@@ -3589,6 +3633,113 @@
     $("appShell").hidden = true;
   }
 
+  function normalizeMessageOptInPhrases(raw, fallback = []) {
+    const source = Array.isArray(raw)
+      ? raw
+      : String(raw || "").split(/[\n,]+/);
+    const phrases = [];
+    const seen = new Set();
+    for (const item of source) {
+      const phrase = String(item || "").trim().slice(0, 80);
+      if (!phrase) continue;
+      const key = phrase.toLocaleLowerCase("en-US");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      phrases.push(phrase);
+      if (phrases.length >= 20) break;
+    }
+    return phrases.length ? phrases : fallback.slice();
+  }
+
+  function normalizeMessageOptInSettings(raw = {}) {
+    return {
+      workspaceId: String(raw.workspaceId || state.workspace?.workspaceId || ""),
+      whatsappEnabled: Boolean(raw.whatsappEnabled),
+      whatsappOptInPhrases: normalizeMessageOptInPhrases(raw.whatsappOptInPhrases, ["START"]),
+      whatsappOptOutPhrases: normalizeMessageOptInPhrases(raw.whatsappOptOutPhrases, ["STOP"]),
+      updatedAt: String(raw.updatedAt || ""),
+      updatedBy: String(raw.updatedBy || ""),
+    };
+  }
+
+  function setMessageOptInFormBusy(busy) {
+    state.messageOptInSettingsLoading = busy;
+    const editable = hasPermission("channels.optin") && state.messageOptInSettingsLoaded && !busy;
+    const form = $("messageOptInForm");
+    if (!form) return;
+    form.querySelectorAll("input, textarea, button, select").forEach((node) => {
+      node.disabled = !editable;
+    });
+  }
+
+  function renderMessageOptInSettings(settings = state.messageOptInSettings) {
+    const form = $("messageOptInForm");
+    if (!form) return;
+    const item = normalizeMessageOptInSettings(settings || {});
+    $("messageOptInWhatsappEnabled").checked = item.whatsappEnabled;
+    $("messageOptInWhatsappOptInPhrases").value = item.whatsappOptInPhrases.join("\n");
+    $("messageOptInWhatsappOptOutPhrases").value = item.whatsappOptOutPhrases.join("\n");
+    setMessageOptInFormBusy(false);
+  }
+
+  async function loadMessageOptInSettings({ force = false } = {}) {
+    if (!state.api || state.authStatus !== "authenticated") return;
+    if (state.messageOptInSettingsLoading || (state.messageOptInSettingsLoaded && !force)) {
+      if (state.messageOptInSettingsLoaded) renderMessageOptInSettings();
+      return;
+    }
+    $("messageOptInSaveState").textContent = "Loading…";
+    setMessageOptInFormBusy(true);
+    try {
+      const response = await state.api.getMessageOptInSettings();
+      state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || response);
+      state.messageOptInSettingsLoaded = true;
+      renderMessageOptInSettings();
+      $("messageOptInSaveState").textContent = "";
+    } catch (error) {
+      $("messageOptInSaveState").textContent = "Unable to load Message Opt-In settings";
+      setMessageOptInFormBusy(false);
+      if (state.route === "message-opt-in") showToast("Message Opt-In settings were not loaded", error.message, true);
+    }
+  }
+
+  async function saveMessageOptInSettings(form) {
+    if (!hasPermission("channels.optin") || state.messageOptInSettingsLoading) return;
+    if (!form.reportValidity()) return;
+    const data = new FormData(form);
+    const payload = {
+      whatsappEnabled: $("messageOptInWhatsappEnabled").checked,
+      whatsappOptInPhrases: normalizeMessageOptInPhrases(data.get("whatsappOptInPhrases")),
+      whatsappOptOutPhrases: normalizeMessageOptInPhrases(data.get("whatsappOptOutPhrases")),
+    };
+    if (payload.whatsappEnabled && !payload.whatsappOptInPhrases.length) {
+      $("messageOptInWhatsappOptInPhrases").setCustomValidity("Add at least one opt-in phrase before enabling.");
+      form.reportValidity();
+      $("messageOptInWhatsappOptInPhrases").setCustomValidity("");
+      return;
+    }
+    if (payload.whatsappEnabled && !payload.whatsappOptOutPhrases.length) {
+      $("messageOptInWhatsappOptOutPhrases").setCustomValidity("Add at least one opt-out phrase before enabling.");
+      form.reportValidity();
+      $("messageOptInWhatsappOptOutPhrases").setCustomValidity("");
+      return;
+    }
+    $("messageOptInSaveState").textContent = "Saving…";
+    setMessageOptInFormBusy(true);
+    try {
+      const response = await state.api.updateMessageOptInSettings(payload);
+      state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || { ...state.messageOptInSettings, ...payload });
+      state.messageOptInSettingsLoaded = true;
+      renderMessageOptInSettings();
+      $("messageOptInSaveState").textContent = "Saved";
+      showToast("Message Opt-In saved", "WhatsApp opt-in settings are up to date.");
+    } catch (error) {
+      $("messageOptInSaveState").textContent = "Changes not saved";
+      setMessageOptInFormBusy(false);
+      showToast("Message Opt-In was not updated", error.message, true);
+    }
+  }
+
   function showSignedOut(message = "", { success = false } = {}) {
     state.authStatus = "signed-out";
     state.currentUser = null;
@@ -3596,6 +3747,8 @@
     state.workspaceProfileLoaded = false;
     state.automationSettings = null;
     state.automationSettingsLoaded = false;
+    state.messageOptInSettings = null;
+    state.messageOptInSettingsLoaded = false;
     state.automationSettingsLoading = false;
     state.recentVerifyTokens.clear();
     if (state.disconnectRealtime) state.disconnectRealtime();
@@ -3690,7 +3843,7 @@
     document.querySelectorAll("[data-owner-only]").forEach((node) => { node.hidden = !isOwner(); node.disabled = !isOwner(); });
     if ($("channelNavGroup")) $("channelNavGroup").hidden = !hasAnyChannelPermission();
     if ($("channelDataNavToggle")) {
-      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.payments") || hasPermission("channels.import"));
+      $("channelDataNavToggle").hidden = !(hasPermission("channels.templates") || hasPermission("channels.payments") || hasPermission("channels.optin") || hasPermission("channels.import"));
     }
     setWorkspaceFormBusy(state.workspaceProfileLoading);
     if (state.automationSettingsLoaded) setAutomationFormBusy(state.automationSettingsLoading);
@@ -3701,6 +3854,7 @@
     if (!hasPermission("channels.manage")) blockedRoutes.push("channels");
     if (!hasPermission("channels.templates")) blockedRoutes.push("whatsapp-templates");
     if (!hasPermission("channels.payments")) blockedRoutes.push("whatsapp-payments");
+    if (!hasPermission("channels.optin")) blockedRoutes.push("message-opt-in");
     if (!hasPermission("channels.import")) blockedRoutes.push("import-chat");
     if (!hasPermission("integrations.manage")) blockedRoutes.push("integrations");
     if (!hasPermission("developer.manage")) blockedRoutes.push("developer");
@@ -3726,7 +3880,7 @@
       if (planFeatures.automation === false) blockedRoutes.push("automation");
     }
     if (state.currentUser?.planBlocked) {
-      blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "automation");
+      blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "message-opt-in", "import-chat", "integrations", "developer", "team", "roles", "automation");
     }
     if (workspaceNeedsPlan()) {
       if ($("channelNavGroup")) $("channelNavGroup").hidden = true;
@@ -4387,8 +4541,20 @@
       email: (raw.email && raw.email !== "—" ? raw.email : emailIdentity?.profileId) || "—",
       phone: (raw.phone && raw.phone !== "—" ? raw.phone : whatsappIdentity?.phoneNumber) || "—",
       tags: Array.isArray(raw.tags) ? raw.tags : [],
+      whatsappOptIn: normalizeWhatsAppOptInValue(raw.whatsappOptIn),
+      whatsappOptInUpdatedAt: String(raw.whatsappOptInUpdatedAt || ""),
+      whatsappOptInSource: String(raw.whatsappOptInSource || ""),
       status: raw.status || "active",
     };
+  }
+
+  function normalizeWhatsAppOptInValue(value) {
+    const text = String(value || "").trim();
+    if (!text) return "";
+    const key = text.toLocaleLowerCase("en-US").replace(/\s+/g, "-").replace(/_/g, "-");
+    if (key === "opt-in" || key === "optin" || key === "in") return "Opt-In";
+    if (key === "opt-out" || key === "optout" || key === "out") return "Opt-Out";
+    return text === "Opt-In" || text === "Opt-Out" ? text : "";
   }
 
   function normalizePaymentRequest(raw) {
@@ -9094,6 +9260,7 @@
     $("contactEditId").value = normalized.contactId;
     $("contactEditName").value = normalized.displayName;
     $("contactEditCompany").value = normalized.company;
+    if ($("contactEditWhatsappOptIn")) $("contactEditWhatsappOptIn").value = normalized.whatsappOptIn || "";
     const editTagInput = tagInputRoot("edit");
     bindTagInput(editTagInput);
     renderTagInput(editTagInput, normalized.tags);
@@ -9189,6 +9356,7 @@
       displayName: String(data.get("displayName") || "").trim(),
       company: canonicalContactCompany(data.get("company")),
       tags: readTagInputValues(editTagInput),
+      whatsappOptIn: normalizeWhatsAppOptInValue(data.get("whatsappOptIn")),
     };
     if (!contactId || !payload.displayName) {
       form.reportValidity();
@@ -15632,7 +15800,7 @@
     replaceAppPath(raw);
   }
 
-  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "checkout", "bills"];
+  const APP_ROUTES = ["inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "message-opt-in", "import-chat", "integrations", "developer", "team", "roles", "workspace", "automation", "settings", "support", "subscription", "checkout", "bills"];
   const INTEGRATION_DETAILS = {
     "website-widget": { label: "Website Widget" },
     tallyprime: { label: "TallyPrime" },
@@ -15914,6 +16082,7 @@
       if (!hasPermission("channels.manage") && route === "channels") route = "inbox";
       if (!hasPermission("channels.templates") && route === "whatsapp-templates") route = "inbox";
       if (!hasPermission("channels.payments") && route === "whatsapp-payments") route = "inbox";
+      if (!hasPermission("channels.optin") && route === "message-opt-in") route = "inbox";
       if (!hasPermission("channels.import") && route === "import-chat") route = "inbox";
       if (!hasPermission("integrations.manage") && (route === "integrations" || integrationSlugFromRoute(route))) route = "inbox";
       if (!hasPermission("developer.manage") && route === "developer") route = "inbox";
@@ -15956,21 +16125,21 @@
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    const channelSectionActive = ["channels", "whatsapp-templates", "whatsapp-payments", "import-chat"].includes(route);
+    const channelSectionActive = ["channels", "whatsapp-templates", "whatsapp-payments", "message-opt-in", "import-chat"].includes(route);
     $("channelNavToggle").classList.toggle("is-active", channelSectionActive);
     if (channelSectionActive) {
       $("channelNavToggle").setAttribute("aria-expanded", "true");
       $("channelNavChildren").hidden = false;
       $("channelNavGroup").classList.add("is-open");
     }
-    if (route === "whatsapp-templates" || route === "whatsapp-payments" || route === "import-chat") {
+    if (route === "whatsapp-templates" || route === "whatsapp-payments" || route === "message-opt-in" || route === "import-chat") {
       $("channelDataNavToggle").setAttribute("aria-expanded", "true");
       $("channelDataNavChildren").hidden = false;
     }
     const integrationSlug = integrationSlugFromRoute(route);
     const labels = {
       inbox: "Inbox", contacts: "Contacts", campaigns: "Campaign", channels: "Channels",
-      "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "import-chat": "Import Chat",
+      "whatsapp-templates": "WhatsApp Templates", "whatsapp-payments": "WhatsApp Payment", "message-opt-in": "Message Opt-In", "import-chat": "Import Chat",
       integrations: "Integration",
       developer: "Developer API", team: "Team", roles: "Roles", workspace: "Workspace", automation: "Automation",
       settings: "Settings", support: "Support", subscription: "Subscription", checkout: "Checkout", bills: "Bills and Payment",
@@ -15986,6 +16155,7 @@
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
+    if (route === "message-opt-in") loadMessageOptInSettings().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (integrationSlug === "website-widget") renderWebsiteWidgetIntegration();
     if (route === "campaigns") renderCampaignsPage();
@@ -23990,6 +24160,7 @@
     $("refreshButton").addEventListener("click", () => state.route === "whatsapp-templates"
       ? loadWhatsAppTemplateLibrary({ refresh: true })
       : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage({ keepEditor: true })
+      : state.route === "message-opt-in" ? loadMessageOptInSettings({ force: true })
       : state.route === "import-chat" ? renderImportChatPage()
       : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
       : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
@@ -24010,6 +24181,10 @@
     $("automationForm").addEventListener("submit", (event) => {
       event.preventDefault();
       saveAutomationSettings(event.currentTarget);
+    });
+    $("messageOptInForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveMessageOptInSettings(event.currentTarget);
     });
     $("websiteWidgetForm")?.addEventListener("change", syncWebsiteWidgetCode);
     $("websiteWidgetForm")?.addEventListener("input", syncWebsiteWidgetCode);

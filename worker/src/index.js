@@ -250,6 +250,13 @@ import {
   sendPlatformNotification
 } from './platform-notifications.js';
 import {
+  applyWhatsAppOptInFromInbound,
+  assertWhatsAppMarketingAllowed,
+  getMessageOptInSettings,
+  normalizeWhatsAppOptInStatus,
+  updateMessageOptInSettings
+} from './message-opt-in.js';
+import {
   INTERAKT_SOURCE,
   extractInteraktCustomer,
   mapInteraktMessage,
@@ -1010,6 +1017,16 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       await broadcast(env, workspaceId, { type: 'automation.updated', automation: item });
       return withCors(json({ ok: true, item }), cors);
     }
+    if (url.pathname === '/api/channel-data/message-opt-in' && request.method === 'GET') {
+      requirePermission(principal, 'channels.optin');
+      return withCors(json({ item: await getMessageOptInSettings(env, workspaceId) }), cors);
+    }
+    if (url.pathname === '/api/channel-data/message-opt-in' && request.method === 'PUT') {
+      requirePermission(principal, 'channels.optin');
+      const item = await updateMessageOptInSettings(env, workspaceId, await readJson(request), principal);
+      await broadcast(env, workspaceId, { type: 'message-opt-in.updated', messageOptIn: item });
+      return withCors(json({ ok: true, item }), cors);
+    }
     if (url.pathname === '/api/roles' && request.method === 'GET') {
       return withCors(json(await listWorkspaceRoles(env, principal)), cors);
     }
@@ -1033,7 +1050,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(result), cors);
     }
     if (url.pathname === '/api/channels' && request.method === 'GET') {
-      requireAnyPermission(principal, ['channels.manage', 'channels.templates', 'channels.payments', 'channels.import']);
+      requireAnyPermission(principal, ['channels.manage', 'channels.templates', 'channels.payments', 'channels.optin', 'channels.import']);
       return withCors(json({ items: await listChannels(env, workspaceId, true) }), cors);
     }
     if (url.pathname === '/api/channel-data/whatsapp-templates' && request.method === 'GET') {
@@ -2109,6 +2126,11 @@ async function createExternalTemplateMessage(request, env, ctx, url, principal, 
   // a missing/invalid encryption key must not leave an orphan route behind.
   const identity = await ensureWhatsAppConversation(env, principal.workspaceId, channel, input.to,
     input.contact?.displayName || '', now);
+  try {
+    await assertWhatsAppMarketingAllowed(env, principal.workspaceId, identity.contactId, { channel });
+  } catch (error) {
+    throw apiError(Number(error?.status) || 409, 'whatsapp_opted_out', cleanError(error));
+  }
   const expiresAt = new Date(Date.now() + EXTERNAL_API_IDEMPOTENCY_DAYS * 86400000).toISOString();
   const firstRetryAt = new Date(Date.now() + 30000).toISOString();
   const contactUpdates = await externalContactUpdateStatements(env, principal.workspaceId,
@@ -3652,6 +3674,28 @@ function scheduleInboundPush(ctx, env, channel, inbound) {
 function afterInboundStored(ctx, env, channel, inbound) {
   scheduleInboundPush(ctx, env, channel, inbound);
   scheduleAutomationReplies(ctx, env, channel, inbound);
+  scheduleWhatsAppOptInPhrase(ctx, env, channel, inbound);
+}
+
+function scheduleWhatsAppOptInPhrase(ctx, env, channel, inbound) {
+  const work = applyWhatsAppOptInFromInbound(env, channel, inbound)
+    .then(async (result) => {
+      if (!result?.changed || !result.contactId) return;
+      await broadcast(env, channel.workspaceId, {
+        type: 'contact.updated',
+        contactId: result.contactId,
+        whatsappOptIn: result.whatsappOptIn
+      });
+    })
+    .catch((error) => {
+      console.error('whatsapp_opt_in_phrase_failed', {
+        workspaceId: channel.workspaceId,
+        channelId: channel.channelId,
+        conversationId: inbound?.conversationId || '',
+        message: cleanError(error)
+      });
+    });
+  if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(work);
 }
 
 function scheduleAutomationReplies(ctx, env, channel, inbound) {
@@ -7388,6 +7432,9 @@ async function listContacts(env, workspaceId, url) {
   // Prefer explicit page/offset paging; keep cursor for older clients.
   const result = cursor
     ? await env.DB.prepare(`SELECT c.contact_id,c.display_name,c.company,c.tags_json,c.attributes_json,c.updated_at,
+      COALESCE(c.whatsapp_opt_in,'') AS whatsapp_opt_in,
+      COALESCE(c.whatsapp_opt_in_updated_at,'') AS whatsapp_opt_in_updated_at,
+      COALESCE(c.whatsapp_opt_in_source,'') AS whatsapp_opt_in_source,
       (SELECT MAX(last_message_at) FROM conversations cv
         WHERE cv.workspace_id=c.workspace_id AND cv.contact_id=c.contact_id) AS last_message_at
     FROM contacts c
@@ -7399,6 +7446,9 @@ async function listContacts(env, workspaceId, url) {
     ORDER BY COALESCE(last_message_at,c.updated_at) DESC LIMIT ?${platform ? 5 : 4}`)
       .bind(...(platform ? [workspaceId, q, platform, cursor, limit] : [workspaceId, q, cursor, limit])).all()
     : await env.DB.prepare(`SELECT c.contact_id,c.display_name,c.company,c.tags_json,c.attributes_json,c.updated_at,
+      COALESCE(c.whatsapp_opt_in,'') AS whatsapp_opt_in,
+      COALESCE(c.whatsapp_opt_in_updated_at,'') AS whatsapp_opt_in_updated_at,
+      COALESCE(c.whatsapp_opt_in_source,'') AS whatsapp_opt_in_source,
       (SELECT MAX(last_message_at) FROM conversations cv
         WHERE cv.workspace_id=c.workspace_id AND cv.contact_id=c.contact_id) AS last_message_at
     FROM contacts c
@@ -7858,6 +7908,9 @@ async function listWorkspaceTags(env, workspaceId) {
 
 async function loadContactRow(env, workspaceId, contactId) {
   return env.DB.prepare(`SELECT c.contact_id,c.display_name,c.company,c.tags_json,c.attributes_json,c.updated_at,
+      COALESCE(c.whatsapp_opt_in,'') AS whatsapp_opt_in,
+      COALESCE(c.whatsapp_opt_in_updated_at,'') AS whatsapp_opt_in_updated_at,
+      COALESCE(c.whatsapp_opt_in_source,'') AS whatsapp_opt_in_source,
       i.identity_id,i.channel_id,i.channel_profile_id,ch.name AS channel_name,ch.connector_type,ch.provider_type,
       cv.status AS conversation_status,cv.last_message_at,
       (SELECT COUNT(*) FROM contact_identities identities
@@ -7908,6 +7961,9 @@ function contactView(row, identities = []) {
     channelProfileId: preferredBinding?.channelProfileId || preferred?.profileId || row.channel_profile_id || '',
     email: typeof attributes.email === 'string' ? attributes.email.slice(0, 254) : '',
     phone: typeof attributes.phone === 'string' ? attributes.phone.slice(0, 80) : '',
+    whatsappOptIn: normalizeWhatsAppOptInStatus(row.whatsapp_opt_in),
+    whatsappOptInUpdatedAt: String(row.whatsapp_opt_in_updated_at || ''),
+    whatsappOptInSource: String(row.whatsapp_opt_in_source || ''),
     status: conversationStatus === 'closed' ? 'inactive' : 'active',
     conversationStatus,
     channelEditable: false,
@@ -8505,14 +8561,15 @@ async function prepareContactPlatformIdMutation(env, workspaceId, contactId, pla
 
 async function updateContact(env, workspaceId, contactId, payload, principal) {
   if (!isPlainObject(payload)) throw httpError(400, 'Contact update must be a JSON object.');
-  rejectUnknownKeys(payload, new Set(['displayName', 'name', 'company', 'tags', 'channelId', 'channelProfileId', 'platformIds', 'identities']), 'contact');
+  rejectUnknownKeys(payload, new Set(['displayName', 'name', 'company', 'tags', 'whatsappOptIn', 'channelId', 'channelProfileId', 'platformIds', 'identities']), 'contact');
   if (!Object.keys(payload).length) throw httpError(400, 'Provide at least one contact field to update.');
   if (payload.displayName !== undefined && payload.name !== undefined &&
       String(payload.displayName).trim() !== String(payload.name).trim()) {
     throw httpError(400, 'Display name and name must match when both are supplied.');
   }
   const id = cleanId(contactId, 'Contact ID');
-  const existing = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json,attributes_json
+  const existing = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json,attributes_json,
+      COALESCE(whatsapp_opt_in,'') AS whatsapp_opt_in
     FROM contacts WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, id).first();
   if (!existing) throw httpError(404, 'Contact not found.');
   const suppliedName = payload.displayName === undefined ? payload.name : payload.displayName;
@@ -8524,6 +8581,20 @@ async function updateContact(env, workspaceId, contactId, payload, principal) {
     ? String(existing.company || '')
     : cleanOptionalText(payload.company, 'Company', 160);
   const tags = payload.tags === undefined ? storedContactTags(existing.tags_json) : validateContactTags(payload.tags);
+  let whatsappOptIn = normalizeWhatsAppOptInStatus(existing.whatsapp_opt_in);
+  let whatsappOptInUpdatedAt = '';
+  let whatsappOptInSource = '';
+  if (payload.whatsappOptIn !== undefined) {
+    const nextOptIn = normalizeWhatsAppOptInStatus(payload.whatsappOptIn);
+    if (payload.whatsappOptIn !== '' && payload.whatsappOptIn != null && !nextOptIn) {
+      throw httpError(400, 'WhatsApp Opt-In must be Opt-In or Opt-Out.');
+    }
+    whatsappOptIn = nextOptIn;
+    if (nextOptIn !== normalizeWhatsAppOptInStatus(existing.whatsapp_opt_in)) {
+      whatsappOptInUpdatedAt = new Date().toISOString();
+      whatsappOptInSource = 'manual';
+    }
+  }
   if (payload.platformIds !== undefined && payload.identities !== undefined) {
     throw httpError(400, 'Use platformIds or legacy identities, not both.');
   }
@@ -8554,9 +8625,18 @@ async function updateContact(env, workspaceId, contactId, payload, principal) {
   const flatMutation = payload.platformIds === undefined
     ? null
     : await prepareContactPlatformIdMutation(env, workspaceId, id, payload.platformIds, displayName, now);
+  const contactUpdate = payload.whatsappOptIn !== undefined
+    ? env.DB.prepare(`UPDATE contacts SET display_name=?3,company=?4,tags_json=?5,updated_at=?6,
+        whatsapp_opt_in=?7,
+        whatsapp_opt_in_updated_at=CASE WHEN ?8!='' THEN ?8 ELSE whatsapp_opt_in_updated_at END,
+        whatsapp_opt_in_source=CASE WHEN ?9!='' THEN ?9 ELSE whatsapp_opt_in_source END
+      WHERE workspace_id=?1 AND contact_id=?2`)
+      .bind(workspaceId, id, displayName, company, JSON.stringify(tags), now,
+        whatsappOptIn, whatsappOptInUpdatedAt, whatsappOptInSource)
+    : env.DB.prepare(`UPDATE contacts SET display_name=?3,company=?4,tags_json=?5,updated_at=?6
+      WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, id, displayName, company, JSON.stringify(tags), now);
   await env.DB.batch([
-    env.DB.prepare(`UPDATE contacts SET display_name=?3,company=?4,tags_json=?5,updated_at=?6
-      WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, id, displayName, company, JSON.stringify(tags), now),
+    contactUpdate,
     env.DB.prepare(`UPDATE channel_identities SET display_name=?3
       WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, id, displayName),
     env.DB.prepare(`UPDATE contact_identities SET display_name=CASE WHEN display_name='' OR display_name=?3 THEN ?4 ELSE display_name END,
@@ -15021,6 +15101,7 @@ async function processCampaign(env, workspaceId, campaignId, principal, batchSiz
         return;
       }
       const prepared = await prepareCampaignRecipientTarget(env, workspaceId, channel, platform, campaign, recipient, principal);
+      await assertWhatsAppMarketingAllowed(env, workspaceId, prepared.contactId, { channel });
       const context = {
         contact: prepared.contact,
         row: recipient.row || {},
