@@ -1019,18 +1019,13 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     if (url.pathname === '/api/channel-data/message-opt-in' && request.method === 'GET') {
       requirePermission(principal, 'channels.optin');
-      const channelId = cleanId(url.searchParams.get('channelId') || '', 'Channel ID');
-      return withCors(json(await getWorkspaceMessageOptInSettings(env, workspaceId, channelId)), cors);
+      return withCors(json({ item: await getMessageOptInSettings(env, workspaceId) }), cors);
     }
     if (url.pathname === '/api/channel-data/message-opt-in' && request.method === 'PUT') {
       requirePermission(principal, 'channels.optin');
-      const result = await updateWorkspaceMessageOptInSettings(env, workspaceId, await readJson(request), principal);
-      await broadcast(env, workspaceId, {
-        type: 'message-opt-in.updated',
-        channelId: result.channelId,
-        messageOptIn: result.item
-      });
-      return withCors(json(result), cors);
+      const item = await updateMessageOptInSettings(env, workspaceId, await readJson(request), principal);
+      await broadcast(env, workspaceId, { type: 'message-opt-in.updated', messageOptIn: item });
+      return withCors(json({ ok: true, item }), cors);
     }
     if (url.pathname === '/api/roles' && request.method === 'GET') {
       return withCors(json(await listWorkspaceRoles(env, principal)), cors);
@@ -11750,31 +11745,6 @@ async function loadWorkspaceWhatsAppPaymentChannel(env, workspaceId, channelId) 
   if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
   if (channel.connectorType !== 'whatsapp_cloud') throw httpError(409, 'Payment settings are available only for WhatsApp channels.');
   return channel;
-}
-
-async function loadWorkspaceWhatsAppOptInChannel(env, workspaceId, channelId) {
-  const channel = await getChannel(env, channelId, '', workspaceId);
-  if (!channel || channel.workspaceId !== workspaceId) throw httpError(404, 'Channel not found.');
-  if (channel.connectorType !== 'whatsapp_cloud') {
-    throw httpError(409, 'Message Opt-In settings are available only for WhatsApp channels.');
-  }
-  return channel;
-}
-
-async function getWorkspaceMessageOptInSettings(env, workspaceId, channelId) {
-  const channel = await loadWorkspaceWhatsAppOptInChannel(env, workspaceId, channelId);
-  return {
-    channelId: channel.channelId,
-    item: await getMessageOptInSettings(env, workspaceId, channel.channelId)
-  };
-}
-
-async function updateWorkspaceMessageOptInSettings(env, workspaceId, payload, principal) {
-  if (!isPlainObject(payload)) throw httpError(400, 'Message Opt-In settings must be an object.');
-  const channelId = cleanId(payload.channelId, 'Channel ID');
-  await loadWorkspaceWhatsAppOptInChannel(env, workspaceId, channelId);
-  const item = await updateMessageOptInSettings(env, workspaceId, channelId, payload, principal);
-  return { ok: true, channelId, item };
 }
 
 async function loadWorkspaceWhatsAppProfileChannel(env, workspaceId, channelId, principal) {
