@@ -3920,7 +3920,7 @@
       { key: "send_interactive_list", type: "action", label: "Interactive list", subtitle: "Send a list with optional if conditions", group: "Action" },
       { key: "api_request", type: "action", label: "API request", subtitle: "Call an external HTTP endpoint", group: "Action" },
       { key: "update_contact", type: "action", label: "Update contact", subtitle: "Change contact fields or tags", group: "Action" },
-      { key: "assign_chat", type: "action", label: "Assign chat", subtitle: "Assign to a team member", group: "Action" },
+      { key: "assign_chat", type: "action", label: "Assign chat", subtitle: "Assign to a role or team member", group: "Action" },
     ];
   }
 
@@ -3958,7 +3958,7 @@
       case "update_contact":
         return { field: "tags", value: "" };
       case "assign_chat":
-        return { assignee: "" };
+        return { assignMode: "member", assignee: "", assigneeRole: "" };
       default:
         return {};
     }
@@ -4019,7 +4019,19 @@
       next.buttonLabel = String(next.buttonLabel || "Options").trim() || "Options";
       next.rows = normalizeInteractiveListRows(next.rows);
     }
-    if ("assignee" in defaults) next.assignee = String(next.assignee || "").trim();
+    if ("assignee" in defaults || stepKey === "assign_chat") {
+      const modeRaw = String(next.assignMode || next.assign_mode || "").trim().toLowerCase();
+      if (modeRaw === "role") next.assignMode = "role";
+      else if (modeRaw === "member") next.assignMode = "member";
+      else if (String(next.assigneeRole || next.assignee_role || "").trim()) next.assignMode = "role";
+      else next.assignMode = "member";
+      next.assignee = String(next.assignee || "").trim();
+      next.assigneeRole = String(next.assigneeRole || next.assignee_role || "").trim();
+      delete next.assign_mode;
+      delete next.assignee_role;
+      if (next.assignMode === "role") next.assignee = "";
+      else next.assigneeRole = "";
+    }
     if ("value" in defaults && stepKey === "update_contact") next.value = String(next.value || "").trim();
     if ("note" in defaults) next.note = String(next.note || "").trim();
     return next;
@@ -4086,7 +4098,11 @@
       return config.value ? `Set ${config.field || "field"}` : "Update contact fields";
     }
     if (stepKey === "assign_chat") {
-      if (!config.assignee) return "Assign chat";
+      if (config.assignMode === "role") {
+        if (!config.assigneeRole) return "Assign to a role";
+        return `Assign to role ${roleOptionLabel(config.assigneeRole)}`;
+      }
+      if (!config.assignee) return "Assign to a member";
       const member = assignmentMembers().find((item) => (
         item.email === config.assignee || item.displayName === config.assignee
       ));
@@ -4139,7 +4155,11 @@
           { key: "contact.company", label: "Contact company" },
         ];
       case "assign_chat":
-        return [{ key: "assignee", label: "Assignee" }];
+        return [
+          { key: "assignee", label: "Assignee" },
+          { key: "assigneeRole", label: "Assignee role" },
+          { key: "assignMode", label: "Assign mode" },
+        ];
       default:
         return [];
     }
@@ -4452,8 +4472,14 @@
         else if (config.field === "company") samples["contact.company"] = config.value;
         else samples["contact.name"] = config.value;
       }
-    } else if (stepKey === "assign_chat" && config.assignee) {
-      samples.assignee = config.assignee;
+    } else if (stepKey === "assign_chat") {
+      samples.assignMode = config.assignMode || "member";
+      if (config.assignMode === "role" && config.assigneeRole) {
+        samples.assigneeRole = config.assigneeRole;
+        samples.assignee = roleOptionLabel(config.assigneeRole);
+      } else if (config.assignee) {
+        samples.assignee = config.assignee;
+      }
     }
     return normalizeAutomationSampleOutputs(samples, stepKey);
   }
@@ -4893,6 +4919,54 @@
     }
 
     if (stepKey === "assign_chat") {
+      const assignMode = config.assignMode === "role" ? "role" : "member";
+      const modeSelect = createAutomationSelect(
+        [
+          { value: "role", label: "Assign to role" },
+          { value: "member", label: "Assign to member" },
+        ],
+        assignMode,
+        { configKey: "assignMode" },
+      );
+      modeSelect.addEventListener("change", () => {
+        syncCustomAutomationDraftFromDom();
+        const draftNode = state.automationCustomDraft?.nodes
+          ?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+        if (draftNode) renderAutomationBuilderNodeFields(draftNode);
+      });
+      host.append(createAutomationMappedFieldLabel("Assign to", modeSelect));
+
+      if (assignMode === "role") {
+        const selectedRole = String(config.assigneeRole || "").trim();
+        const roleKeys = new Set();
+        (state.roles?.items || []).forEach((role) => {
+          const key = String(role.roleKey || "").trim();
+          if (key) roleKeys.add(key);
+        });
+        assignmentMembers().forEach((member) => {
+          const key = String(member.role || "").trim();
+          if (key) roleKeys.add(key);
+        });
+        ["owner", "admin", "agent"].forEach((key) => roleKeys.add(key));
+        if (selectedRole) roleKeys.add(selectedRole);
+        const roleOptions = [
+          { value: "", label: "Select role…" },
+          ...[...roleKeys]
+            .sort((left, right) => roleOptionLabel(left).localeCompare(roleOptionLabel(right)))
+            .map((key) => ({ value: key, label: roleOptionLabel(key) })),
+        ];
+        host.append(createAutomationMappedFieldLabel(
+          "Role",
+          createAutomationSelect(roleOptions, selectedRole, { configKey: "assigneeRole" }),
+        ));
+        host.append(element(
+          "p",
+          "field-hint",
+          "The system assigns an available teammate in that role (fewest open chats).",
+        ));
+        return;
+      }
+
       const selected = String(config.assignee || "").trim();
       const options = [
         { value: "", label: "Select teammate…" },
@@ -4905,7 +4979,7 @@
         options.push({ value: selected, label: selected });
       }
       host.append(createAutomationMappedFieldLabel(
-        "Assignee",
+        "Member",
         createAutomationSelect(options, selected, { configKey: "assignee" }),
       ));
       return;
@@ -5002,9 +5076,18 @@
       return next;
     }
     if (stepKey === "assign_chat") {
+      setIfPresent("assignMode", (value) => (
+        String(value || "").trim().toLowerCase() === "role" ? "role" : "member"
+      ));
       setIfPresent("assignee", (value) => String(value || "").trim());
+      setIfPresent("assigneeRole", (value) => String(value || "").trim());
+      next.assignMode = next.assignMode === "role" ? "role" : "member";
       next.assignee = String(next.assignee || "").trim();
+      next.assigneeRole = String(next.assigneeRole || "").trim();
+      if (next.assignMode === "role") next.assignee = "";
+      else next.assigneeRole = "";
       delete next.assigneeSource;
+      delete next.assigneeRoleSource;
       return next;
     }
     return next;
@@ -5456,12 +5539,16 @@
     setAutomationBuilderExpanded(true);
     layoutCustomAutomationFlow(state.automationCustomDraft);
     renderCustomAutomationBuilder();
+    const refreshAssignChatInspector = () => {
+      const selectedId = state.automationBuilderSelectedNodeId;
+      const selected = state.automationCustomDraft?.nodes?.find((node) => node.id === selectedId);
+      if (selected?.stepKey === "assign_chat") renderAutomationBuilderInspector();
+    };
     if (hasPermission("team.manage")) {
-      loadTeam().then(() => {
-        const selectedId = state.automationBuilderSelectedNodeId;
-        const selected = state.automationCustomDraft?.nodes?.find((node) => node.id === selectedId);
-        if (selected?.stepKey === "assign_chat") renderAutomationBuilderInspector();
-      }).catch(() => {});
+      loadTeam().then(refreshAssignChatInspector).catch(() => {});
+    }
+    if (hasPermission("roles.manage")) {
+      loadRoles().then(refreshAssignChatInspector).catch(() => {});
     }
   }
 

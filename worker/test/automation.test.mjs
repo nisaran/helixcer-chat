@@ -6,7 +6,8 @@ import {
   handleRequest,
   runCustomAutomation,
   expireAutomationSessions,
-  automationOutboundKeepsSession
+  automationOutboundKeepsSession,
+  pickAvailableMemberForRole
 } from '../src/index.js';
 import {
   automationAppliesToChannel,
@@ -654,5 +655,112 @@ test('runCustomAutomation terminal send_reply finalizes without session', async 
     `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-final'`
   ).get();
   assert.equal(session, undefined);
+  database.close();
+});
+
+test('pickAvailableMemberForRole chooses the least-loaded active teammate', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-busy','sub-busy','busy@example.com','Busy Agent','',1,?1,?1,?1),
+           ('user-free','sub-free','free@example.com','Free Agent','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-busy',?1,'user-busy','agent','active',?2,?2,'[]'),
+           ('mem-free',?1,'user-free','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-role','Role WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-busy','Busy Contact','','[]',?1,?1,?2),
+           ('ct-free','Free Contact','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-busy','ct-busy','wa-role','open','busy@example.com','Busy',?1,0,'[]','{}',?1,?1,?2,''),
+           ('cv-target','ct-free','wa-role','open','','Target',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const picked = await pickAvailableMemberForRole(env, workspaceId, 'agent');
+  assert.equal(picked.email, 'free@example.com');
+  assert.equal(picked.openCount, 0);
+  database.close();
+});
+
+test('runCustomAutomation assign_chat role mode assigns available member', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-role','sub-role','role.agent@example.com','Role Agent','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-role',?1,'user-role','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-role-assign','Role Assign WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-role-assign','Role Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-role-assign','ct-role-assign','wa-role-assign','open','','Role Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const automation = {
+    id: 'auto_role_assign_1',
+    enabled: true,
+    channelIds: ['wa-role-assign'],
+    sessionMinutes: 30,
+    nodes: [
+      {
+        id: 'n_trigger',
+        type: 'trigger',
+        stepKey: 'incoming_message',
+        config: { matchMode: 'any', matchText: '' }
+      },
+      {
+        id: 'n_assign',
+        type: 'action',
+        stepKey: 'assign_chat',
+        config: { assignMode: 'role', assigneeRole: 'agent' }
+      }
+    ],
+    edges: [{ id: 'e1', from: 'n_trigger', to: 'n_assign' }]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-role-assign',
+    channel: { channelId: 'wa-role-assign', connectorType: 'whatsapp_cloud', name: 'Role Assign WhatsApp' },
+    inbound: { conversationId: 'cv-role-assign', text: 'hello' },
+    inboundText: 'hello',
+    context: { contactName: 'Role Customer', company: '', channelName: 'Role Assign WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: null
+  });
+
+  const row = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-role-assign' AND workspace_id=?1`
+  ).get(workspaceId);
+  assert.equal(row.assigned_to, 'role.agent@example.com');
   database.close();
 });
