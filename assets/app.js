@@ -3728,6 +3728,10 @@
     if (state.currentUser?.planBlocked) {
       blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "import-chat", "integrations", "developer", "team", "roles", "automation");
     }
+    if (workspaceNeedsPlan()) {
+      if ($("channelNavGroup")) $("channelNavGroup").hidden = true;
+      blockedRoutes.push("settings");
+    }
     const planBlock = $("planBlock");
     if (planBlock) planBlock.hidden = !state.currentUser?.planBlocked;
     const planEnds = $("planEnds");
