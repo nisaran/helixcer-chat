@@ -3762,6 +3762,20 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   display: grid;
   gap: 7px;
 }
+.automation-previous-response-hint {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed #d7dce8;
+  border-radius: 10px;
+  background: #f8f9fc;
+}
+.automation-mappable-field {
+  display: grid;
+  gap: 8px;
+}
+.automation-previous-response-select {
+  font-size: 12px;
+}
 .automation-interactive-rows {
   display: grid;
   gap: 10px;

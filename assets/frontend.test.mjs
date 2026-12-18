@@ -1763,6 +1763,10 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /key: "send_interactive_list"/);
   assert.match(app, /key: "api_request"/);
   assert.match(app, /key: "if_condition"/);
+  assert.match(app, /function previousAutomationStepOutputs/);
+  assert.match(app, /function createAutomationMappableControl/);
+  assert.match(app, /Insert previous response/);
+  assert.match(app, /Use previous responses to fill filters, API fields/);
   assert.match(app, /function renderAutomationBuilderNodeFields/);
   assert.match(app, /function readAutomationBuilderNodeConfig/);
   assert.match(app, /"automation-custom-select-all-channels"/);
@@ -1792,6 +1796,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-builder-canvas/);
   assert.match(styles, /\.automation-flow-node/);
   assert.match(styles, /\.automation-interactive-row/);
+  assert.match(styles, /\.automation-mappable-field/);
+  assert.match(styles, /\.automation-previous-response-select/);
 });
 
 test("roles path survives reload and stays aligned with setRoute", () => {
