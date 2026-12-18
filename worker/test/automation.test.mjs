@@ -893,6 +893,135 @@ test('router path final step finishes session so next inbound starts fresh', asy
   database.close();
 });
 
+test('nested routers: any final leaf finishes and skips sibling waits', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+  const finishLogs = [];
+
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-multi','Multi WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-multi','Multi Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-multi',?1,'ct-multi','whatsapp','919999000555','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-multi',?1,'id-multi','wa-multi','919999000555','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-multi','ct-multi','wa-multi','open','','Multi Customer',?1,0,'[]','{}',?1,?1,?2,'id-multi')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-multi','cv-multi','ct-multi','wa-multi','id-multi','inbound','text','hi',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-multi',?1,'cv-multi','auto_multi_1','n_list',?2,?3,?3)`)
+    .run(workspaceId, new Date(Date.now() + 600_000).toISOString(), inboundAt);
+
+  // list → router1 → router2 → final reply, with a sibling list that must NOT keep the session
+  // once the final leaf on the other nested path runs first.
+  const automation = {
+    id: 'auto_multi_1',
+    enabled: true,
+    channelIds: ['wa-multi'],
+    sessionMinutes: 10,
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      {
+        id: 'n_list',
+        type: 'action',
+        stepKey: 'send_interactive_list',
+        config: {
+          body: 'Pick',
+          buttonLabel: 'Options',
+          rows: [{ id: 'row_1', title: 'Option1' }]
+        }
+      },
+      { id: 'n_router1', type: 'router', stepKey: 'router', config: {} },
+      { id: 'n_router2', type: 'router', stepKey: 'router', config: {} },
+      { id: 'n_done', type: 'action', stepKey: 'send_reply', config: { message: 'Path complete' } },
+      {
+        id: 'n_sibling_list',
+        type: 'action',
+        stepKey: 'send_interactive_list',
+        config: {
+          body: 'Should not send',
+          buttonLabel: 'No',
+          rows: [{ id: 'row_x', title: 'X' }]
+        }
+      }
+    ],
+    edges: [
+      { id: 'e1', from: 'n_trigger', to: 'n_list' },
+      { id: 'e2', from: 'n_list', to: 'n_router1' },
+      { id: 'e3', from: 'n_router1', to: 'n_router2' },
+      { id: 'e4', from: 'n_router1', to: 'n_sibling_list' },
+      { id: 'e5', from: 'n_router2', to: 'n_done' }
+    ]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-multi',
+    channel: { channelId: 'wa-multi', connectorType: 'whatsapp_cloud', name: 'Multi WhatsApp' },
+    inbound: {
+      conversationId: 'cv-multi',
+      text: 'Option1',
+      listReplyId: 'row_1',
+      listReplyTitle: 'Option1'
+    },
+    inboundText: 'Option1',
+    context: { contactName: 'Multi Customer', company: '', channelName: 'Multi WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async (ruleType, messageId) => {
+      finishLogs.push({ ruleType, messageId });
+      database.prepare(`INSERT INTO automation_send_log
+          (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+        VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+        .run(crypto.randomUUID(), workspaceId, 'cv-multi', ruleType, messageId || '', now, now.slice(0, 10));
+    },
+    sendAutomation: async () => null,
+    activeSession: {
+      session_id: 'sess-multi',
+      automation_id: 'auto_multi_1',
+      waiting_node_id: 'n_list',
+      expires_at: new Date(Date.now() + 600_000).toISOString()
+    }
+  });
+
+  const outbound = database.prepare(
+    `SELECT text, message_type FROM messages
+     WHERE conversation_id='cv-multi' AND direction='outbound' ORDER BY timestamp DESC`
+  ).all();
+  assert.equal(outbound[0]?.text, 'Path complete');
+  assert.equal(outbound.length, 1);
+
+  const session = database.prepare(
+    `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-multi'`
+  ).get();
+  assert.equal(session, undefined);
+  assert.ok(finishLogs.some((item) => String(item.ruleType || '').startsWith('custom-finished:')));
+  database.close();
+});
+
 test('pickAvailableMemberForRole chooses the least-loaded active teammate', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
