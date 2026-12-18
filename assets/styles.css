@@ -3496,23 +3496,23 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .message-interactive-list-actions {
   display: grid;
-  border-top: 1px solid color-mix(in srgb, var(--chat-text, #111b21) 22%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--chat-text, #111b21) 22%, transparent);
+  /* Solid rgba keeps separators visible where color-mix is unsupported. */
+  border-top: 1px solid rgba(17, 27, 33, .22);
+  border-bottom: 1px solid rgba(17, 27, 33, .22);
   margin: 4px -14px 0;
 }
 .message-row.is-outbound .message-interactive-list-actions {
-  /* Stronger on green bubbles so the rules stay readable in light mode. */
-  border-top-color: color-mix(in srgb, #0b141a 28%, transparent);
-  border-bottom-color: color-mix(in srgb, #0b141a 28%, transparent);
+  border-top-color: rgba(11, 20, 26, .28);
+  border-bottom-color: rgba(11, 20, 26, .28);
 }
 @media (prefers-color-scheme: dark) {
   .message-interactive-list-actions {
-    border-top-color: color-mix(in srgb, #ffffff 32%, transparent);
-    border-bottom-color: color-mix(in srgb, #ffffff 32%, transparent);
+    border-top-color: rgba(255, 255, 255, .34);
+    border-bottom-color: rgba(255, 255, 255, .34);
   }
   .message-row.is-outbound .message-interactive-list-actions {
-    border-top-color: color-mix(in srgb, #ffffff 26%, transparent);
-    border-bottom-color: color-mix(in srgb, #ffffff 26%, transparent);
+    border-top-color: rgba(255, 255, 255, .28);
+    border-bottom-color: rgba(255, 255, 255, .28);
   }
 }
 .message-interactive-list-action {
