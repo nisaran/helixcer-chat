@@ -3497,10 +3497,12 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .message-interactive-list-actions {
   display: grid;
   border-top: 1px solid rgba(17, 27, 33, .1);
+  border-bottom: 1px solid rgba(17, 27, 33, .1);
   margin: 4px -14px 0;
 }
 .message-row.is-outbound .message-interactive-list-actions {
   border-top-color: rgba(17, 27, 33, .08);
+  border-bottom-color: rgba(17, 27, 33, .08);
 }
 .message-interactive-list-action {
   display: inline-flex;
@@ -3526,9 +3528,10 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   outline: none;
 }
 .message-interactive-list-action-icon {
-  font-size: 15px;
-  line-height: 1;
-  opacity: .9;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 .interactive-list-view-card { max-width: min(100%, 420px); }
 .interactive-list-view-options {
