@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-interactive-list-ui">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-builder-full">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-interactive-list-ui" defer></script>
+  <script src="/assets/app.js?v=20261218-automation-builder-full" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1367,20 +1367,20 @@
         </div>
 
         <div id="automationPicker">
-          <div class="whatsapp-payment-channel-grid automation-type-grid" id="automationTypeGrid" aria-label="Automation types"></div>
-          <section class="surface automation-custom-section" id="automationCustomSection" hidden>
+          <section class="automation-custom-section" id="automationCustomSection" hidden>
             <div class="automation-custom-toolbar">
               <div>
                 <strong>Custom automations</strong>
-                <span class="subtle">Build multi-step flows with triggers, filters, routers, and actions.</span>
+                <span class="subtle">Shown next to built-in cards. Build multi-step flows with triggers, filters, routers, and actions.</span>
               </div>
               <button class="primary-button" type="button" id="automationCreateCustom" data-action="automation-create-custom">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                 Create custom automation
               </button>
             </div>
-            <div class="automation-custom-list" id="automationCustomList" aria-live="polite"></div>
+            <p class="subtle automation-custom-empty" id="automationCustomEmptyHint" hidden>No custom automations yet. Create one to add a card beside Greeting and Out of office.</p>
           </section>
+          <div class="whatsapp-payment-channel-grid automation-type-grid" id="automationTypeGrid" aria-label="Automation types" aria-live="polite"></div>
         </div>
 
         <section class="surface whatsapp-payments-surface" id="automationBuiltinEditor" aria-labelledby="automationEditorTitle" hidden>

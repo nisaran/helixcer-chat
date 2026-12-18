@@ -1808,9 +1808,14 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /async function persistCustomAutomationDraft/);
   assert.match(app, /updateAutomation\(\{ customAutomations \}\)/);
   assert.match(app, /async function maybeMigrateCustomAutomationsFromLocalStorage/);
-  assert.match(app, /element\("em", item\.enabled \? "is-on" : "", item\.enabled \? "On" : "Off"\)/);
+  assert.match(app, /statusLabel: item\.enabled \? "On" : "Off"/);
+  assert.match(app, /function appendAutomationTypeCard/);
+  assert.match(app, /function setAutomationBuilderExpanded/);
+  assert.match(app, /setAutomationBuilderExpanded\(true\)/);
   assert.match(app, /draft\.enabled = Boolean\(\$\("automationCustomEnabled"\)\?\.checked\)/);
   assert.match(html, /id="automationCustomEnabled"/);
+  assert.match(html, /id="automationCustomEmptyHint"/);
+  assert.doesNotMatch(html, /id="automationCustomList"/);
   assert.doesNotMatch(html, /id="automationCustomDraftBadge"/);
   assert.doesNotMatch(html, /Saved as drafts for this workspace/);
   assert.match(app, /greetingChannelIds: editingOoo \? current\.greetingChannelIds : selectedAutomationChannelIds\("greeting"\)/);
@@ -1829,7 +1834,9 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-sample-picker/);
   assert.match(styles, /\.automation-sample-box/);
   assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
-  assert.match(styles, /\.automation-custom-card em\.is-on/);
+  assert.match(styles, /#automationRoute\.is-builder-open/);
+  assert.match(styles, /overflow-x:\s*scroll/);
+  assert.doesNotMatch(styles, /\.automation-custom-card em\.is-on/);
   assert.doesNotMatch(styles, /\.automation-sample-menu/);
 });
 

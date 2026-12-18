@@ -3635,52 +3635,86 @@
     renderAutomationTypeCards();
   }
 
+  function appendAutomationTypeCard(grid, item) {
+    if (!grid || !item) return;
+    const card = element("button", "whatsapp-payment-channel-card");
+    card.type = "button";
+    if (item.action) card.dataset.action = item.action;
+    if (item.automationType) card.dataset.automationType = item.automationType;
+    if (item.automationId) card.dataset.automationId = item.automationId;
+    card.setAttribute("aria-label", item.ariaLabel || `Open ${item.title} automation`);
+    const identity = element("div", "whatsapp-payment-channel-identity");
+    const copy = element("div");
+    copy.append(element("strong", "", item.title));
+    copy.append(element("span", "", item.summary));
+    identity.append(copy);
+    const meta = element("div", "whatsapp-payment-channel-meta");
+    meta.append(
+      element("span", item.enabled ? "is-set" : "", item.statusLabel),
+      element("small", "", item.meta),
+    );
+    card.append(identity, meta);
+    grid.append(card);
+  }
+
   function renderAutomationTypeCards() {
     const grid = $("automationTypeGrid");
     if (!grid) return;
     const settings = normalizeAutomationSettings(state.automationSettings || defaultAutomationSettings());
     const cards = [
       {
-        key: "greeting",
+        action: "open-automation-type",
+        automationType: "greeting",
         title: "Greeting",
         summary: "Welcome reply after a quiet period.",
         enabled: settings.greetingEnabled,
+        statusLabel: state.automationSettingsLoaded
+          ? (settings.greetingEnabled ? "Enabled" : "Disabled")
+          : "Loading…",
         meta: settings.greetingEnabled
           ? `${settings.greetingChannelIds.length || 0} channel${settings.greetingChannelIds.length === 1 ? "" : "s"}`
           : "Built-in",
       },
       {
-        key: "ooo",
+        action: "open-automation-type",
+        automationType: "ooo",
         title: "Out of office",
         summary: "Auto-reply during selected hours.",
         enabled: settings.oooEnabled,
+        statusLabel: state.automationSettingsLoaded
+          ? (settings.oooEnabled ? "Enabled" : "Disabled")
+          : "Loading…",
         meta: settings.oooEnabled
           ? `${settings.oooStartTime}–${settings.oooEndTime}`
           : "Built-in",
       },
     ];
     grid.replaceChildren();
-    cards.forEach((item) => {
-      const card = element("button", "whatsapp-payment-channel-card");
-      card.type = "button";
-      card.dataset.action = "open-automation-type";
-      card.dataset.automationType = item.key;
-      card.setAttribute("aria-label", `Open ${item.title} automation`);
-      const identity = element("div", "whatsapp-payment-channel-identity");
-      const copy = element("div");
-      copy.append(element("strong", "", item.title));
-      copy.append(element("span", "", item.summary));
-      identity.append(copy);
-      const meta = element("div", "whatsapp-payment-channel-meta");
-      meta.append(
-        element("span", item.enabled ? "is-set" : "", state.automationSettingsLoaded
-          ? (item.enabled ? "Enabled" : "Disabled")
-          : "Loading…"),
-        element("small", "", item.meta),
-      );
-      card.append(identity, meta);
-      grid.append(card);
-    });
+    cards.forEach((item) => appendAutomationTypeCard(grid, item));
+    if (!canUseCustomAutomations()) return;
+    loadCustomAutomations()
+      .slice()
+      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+      .forEach((item) => {
+        const channelCount = (item.channelIds || []).length;
+        const stepCount = (item.nodes || []).length;
+        appendAutomationTypeCard(grid, {
+          action: "open-custom-automation",
+          automationId: item.id,
+          title: item.name || "Untitled automation",
+          summary: `${stepCount} step${stepCount === 1 ? "" : "s"} · ${channelCount} channel${channelCount === 1 ? "" : "s"}`,
+          enabled: Boolean(item.enabled),
+          statusLabel: item.enabled ? "On" : "Off",
+          meta: "Custom",
+          ariaLabel: `Open ${item.name || "custom"} automation`,
+        });
+      });
+  }
+
+  function setAutomationBuilderExpanded(open) {
+    const route = $("automationRoute");
+    if (!route) return;
+    route.classList.toggle("is-builder-open", Boolean(open));
   }
 
   function showAutomationPicker() {
@@ -3689,6 +3723,7 @@
     state.automationCustomDraft = null;
     state.automationBuilderSelectedNodeId = "";
     closeAutomationStepPicker();
+    setAutomationBuilderExpanded(false);
     if ($("automationPicker")) $("automationPicker").hidden = false;
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = true;
@@ -3701,6 +3736,7 @@
     state.automationEditor = kind;
     state.automationCustomId = "";
     state.automationCustomDraft = null;
+    setAutomationBuilderExpanded(false);
     if ($("automationPicker")) $("automationPicker").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = true;
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = false;
@@ -3777,40 +3813,13 @@
 
   function renderAutomationCustomSection() {
     const section = $("automationCustomSection");
-    const list = $("automationCustomList");
-    if (!section || !list) return;
+    if (!section) return;
     const allowed = canUseCustomAutomations();
     section.hidden = !allowed;
-    if (!allowed) {
-      list.replaceChildren();
-      return;
+    const hint = $("automationCustomEmptyHint");
+    if (hint) {
+      hint.hidden = !allowed || loadCustomAutomations().length > 0;
     }
-    const items = loadCustomAutomations();
-    list.replaceChildren();
-    if (!items.length) {
-      list.append(element("div", "automation-custom-empty", "No custom automations yet. Create one to build a trigger → filter → action flow."));
-      return;
-    }
-    items
-      .slice()
-      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
-      .forEach((item) => {
-        const card = element("button", "automation-custom-card");
-        card.type = "button";
-        card.dataset.action = "open-custom-automation";
-        card.dataset.automationId = item.id;
-        const copy = element("div");
-        copy.append(element("strong", "", item.name || "Untitled automation"));
-        const channelCount = (item.channelIds || []).length;
-        copy.append(element(
-          "span",
-          "",
-          `${(item.nodes || []).length} steps · ${channelCount} channel${channelCount === 1 ? "" : "s"}`,
-        ));
-        const status = element("em", item.enabled ? "is-on" : "", item.enabled ? "On" : "Off");
-        card.append(copy, status);
-        list.append(card);
-      });
   }
 
   function newCustomAutomationId() {
@@ -5246,6 +5255,7 @@
     if ($("automationPicker")) $("automationPicker").hidden = true;
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = false;
+    setAutomationBuilderExpanded(true);
     renderCustomAutomationBuilder();
   }
 
@@ -26664,15 +26674,15 @@
       saveAutomationSettings(event.currentTarget);
     });
     $("automationTypeGrid")?.addEventListener("click", (event) => {
-      const card = event.target.closest("[data-action='open-automation-type']");
-      if (!card) return;
-      openAutomationBuiltinEditor(card.dataset.automationType || "greeting");
-      loadAutomationSettings({ force: !state.automationSettingsLoaded }).catch(() => {});
-    });
-    $("automationCustomList")?.addEventListener("click", (event) => {
-      const card = event.target.closest("[data-action='open-custom-automation']");
-      if (!card) return;
-      const item = loadCustomAutomations().find((row) => row.id === card.dataset.automationId);
+      const builtin = event.target.closest("[data-action='open-automation-type']");
+      if (builtin) {
+        openAutomationBuiltinEditor(builtin.dataset.automationType || "greeting");
+        loadAutomationSettings({ force: !state.automationSettingsLoaded }).catch(() => {});
+        return;
+      }
+      const custom = event.target.closest("[data-action='open-custom-automation']");
+      if (!custom) return;
+      const item = loadCustomAutomations().find((row) => row.id === custom.dataset.automationId);
       if (!item) {
         showToast("Automation missing", "That custom automation could not be found.", true);
         return;
