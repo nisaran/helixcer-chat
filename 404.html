@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-scratch">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-steps-config">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-automation-scratch" defer></script>
+  <script src="/assets/app.js?v=20261218-automation-steps-config" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1491,6 +1491,17 @@
             <button class="secondary-button" type="button" id="automationCustomDelete" data-action="automation-custom-delete">Delete</button>
             <button class="primary-button" type="button" id="automationCustomSave" data-action="automation-custom-save">Save</button>
           </div>
+          <div class="automation-builder-channels" id="automationBuilderChannels">
+            <div class="invite-channel-access-head">
+              <div>
+                <strong>Applicable channels</strong>
+                <span class="subtle">This automation runs only on the channels you select.</span>
+              </div>
+              <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-custom-select-all-channels" id="automationCustomSelectAllChannels">Select all</button>
+            </div>
+            <div class="invite-channel-options" id="automationCustomChannelOptions" role="group" aria-label="Applicable channels"></div>
+            <p class="field-hint" id="automationCustomChannelEmpty" hidden>No messaging channels are configured yet.</p>
+          </div>
           <div class="automation-builder-layout">
             <aside class="automation-builder-tools" aria-label="Builder tools">
               <button type="button" title="Zoom in" data-action="automation-builder-zoom-in">+</button>
@@ -1532,10 +1543,7 @@
                 Description
                 <input class="text-field" id="automationBuilderNodeSubtitle" maxlength="120">
               </label>
-              <label class="field-label" for="automationBuilderNodeConfig">
-                Configuration
-                <textarea class="text-field workspace-textarea" id="automationBuilderNodeConfig" rows="5" maxlength="2000" placeholder="Describe what this step should do…"></textarea>
-              </label>
+              <div class="automation-builder-node-fields" id="automationBuilderNodeFields"></div>
               <button class="danger-button" type="button" data-action="automation-builder-delete-node">Delete step</button>
             </aside>
           </div>
