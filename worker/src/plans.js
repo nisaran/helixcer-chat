@@ -11,14 +11,16 @@ export const PLAN_FEATURES = [
   { key: 'integrations', label: 'Integrations' },
   { key: 'api', label: 'Developer API' },
   { key: 'team', label: 'Team' },
-  { key: 'automation', label: 'Automation' }
+  { key: 'automation', label: 'Automation' },
+  { key: 'customAutomations', label: 'Custom automations' }
 ];
 
 export const PLAN_LIMITS = [
   { key: 'members', label: 'Team members' },
   { key: 'channels', label: 'Channels' },
   { key: 'contacts', label: 'Contacts' },
-  { key: 'campaigns', label: 'Campaigns' }
+  { key: 'campaigns', label: 'Campaigns' },
+  { key: 'customAutomations', label: 'Custom automations' }
 ];
 
 const FEATURE_KEYS = new Set(PLAN_FEATURES.map(item => item.key));
@@ -1158,6 +1160,25 @@ export async function enforceWorkspacePlan(env, workspaceId, method, pathname) {
   if (count >= plan.limits[limitKey]) {
     const label = PLAN_LIMITS.find(item => item.key === limitKey)?.label || 'items';
     throw planError(403, `The ${plan.name} plan allows ${plan.limits[limitKey]} ${label.toLowerCase()}. Existing records stay as they are.`);
+  }
+}
+
+/** Enforce plan feature + count limit when saving custom automations (PATCH body). */
+export async function assertCustomAutomationPlanAccess(env, workspaceId, count) {
+  const access = await planAccess(env, workspaceId);
+  if (!access.required) return;
+  if (!access.plan) {
+    if (access.expired?.validThrough) {
+      throw planError(403, `The ${access.expired.name} plan ended on ${access.expired.validThrough}. Existing records stay as they are.`);
+    }
+    throw planError(403, 'This workspace has no plan in effect. Existing records stay as they are.');
+  }
+  if (access.plan.features?.customAutomations === false) {
+    throw planError(403, `Custom automations is not included in the ${access.plan.name} plan. Existing records stay as they are.`);
+  }
+  const limit = access.plan.limits?.customAutomations;
+  if (limit !== undefined && Number(count) > Number(limit)) {
+    throw planError(403, `The ${access.plan.name} plan allows ${limit} custom automations. Existing records stay as they are.`);
   }
 }
 

@@ -428,7 +428,10 @@
     {
       key: "automation",
       label: "Automation",
-      fields: [{ key: "manage", label: "Manage greeting and out of office", type: "boolean" }],
+      fields: [
+        { key: "manage", label: "Manage greeting and out of office", type: "boolean" },
+        { key: "custom", label: "Manage custom automations", type: "boolean" },
+      ],
     },
     {
       key: "settings",
@@ -462,7 +465,7 @@
         team: { manage: true },
         roles: { manage: true },
         workspace: { view: true, edit: true },
-        automation: { manage: true },
+        automation: { manage: true, custom: true },
         settings: { view: true },
         support: { view: true },
         billing: { view: true, manage: true },
@@ -478,7 +481,7 @@
       team: { manage: false },
       roles: { manage: false },
       workspace: { view: true, edit: false },
-      automation: { manage: false },
+      automation: { manage: false, custom: false },
       settings: { view: true },
       support: { view: true },
       billing: { view: true, manage: false },
@@ -559,6 +562,14 @@
       automation: {
         manage: automation
           ? asBool(automation.manage, defaults.automation.manage)
+          : workspaceEdit,
+        custom: automation
+          ? asBool(
+            Object.prototype.hasOwnProperty.call(automation, "custom")
+              ? automation.custom
+              : automation.manage,
+            defaults.automation.custom,
+          )
           : workspaceEdit,
       },
       settings: {
@@ -3295,7 +3306,8 @@
       || hasPermission("developer.manage")
       || hasPermission("roles.manage")
       || hasPermission("workspace.edit")
-      || hasPermission("automation.manage");
+      || hasPermission("automation.manage")
+      || hasPermission("automation.custom");
   }
 
   function isOwner() {
@@ -3310,7 +3322,7 @@
     if (typeof value === "boolean") return value;
     if (typeof value === "string") return value !== "none";
     if (["channels.manage", "channels.templates", "channels.payments", "channels.optin", "channels.import", "integrations.manage",
-      "developer.manage", "team.manage", "roles.manage", "workspace.edit", "automation.manage",
+      "developer.manage", "team.manage", "roles.manage", "workspace.edit", "automation.manage", "automation.custom",
       "billing.manage", "contacts.delete", "chats.delete"].includes(path)) {
       return ["owner", "admin"].includes(state.currentUser.role);
     }
@@ -3582,8 +3594,6 @@
     updateAutomationSelectAllLabel(kind);
   }
 
-  const CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0";
-
   function currentWorkspaceId() {
     return String(
       state.workspaceProfile?.workspaceId
@@ -3593,9 +3603,32 @@
     ).trim();
   }
 
+  function planAllowsCustomAutomations() {
+    const features = state.currentUser?.plan?.features;
+    if (features && features.customAutomations === false) return false;
+    return true;
+  }
+
+  function customAutomationPlanLimit() {
+    const limits = state.currentUser?.plan?.limits;
+    if (!limits || typeof limits !== "object") return null;
+    if (!Object.prototype.hasOwnProperty.call(limits, "customAutomations")) return null;
+    const value = Number(limits.customAutomations);
+    return Number.isFinite(value) ? value : null;
+  }
+
   function canUseCustomAutomations() {
-    return hasPermission("automation.manage")
-      && currentWorkspaceId() === CUSTOM_AUTOMATION_TEST_WORKSPACE_ID;
+    return hasPermission("automation.custom") && planAllowsCustomAutomations();
+  }
+
+  function customAutomationsUnavailableMessage() {
+    if (!hasPermission("automation.custom")) {
+      return "Your role cannot manage custom automations.";
+    }
+    if (!planAllowsCustomAutomations()) {
+      return "Custom automations is not included in your plan.";
+    }
+    return "Custom automations are unavailable.";
   }
 
   function customAutomationStorageKey(workspaceId = currentWorkspaceId()) {
@@ -3792,6 +3825,10 @@
   async function saveCustomAutomations(items) {
     if (!canUseCustomAutomations() || !state.api) return null;
     const customAutomations = (items || []).map((item) => normalizeCustomAutomationDraft(item));
+    const limit = customAutomationPlanLimit();
+    if (limit != null && customAutomations.length > limit) {
+      throw new Error(`Your plan allows ${limit} custom automation${limit === 1 ? "" : "s"}.`);
+    }
     const response = await state.api.updateAutomation({ customAutomations });
     state.automationSettings = normalizeAutomationSettings(response?.item || {
       ...(state.automationSettings || defaultAutomationSettings()),
@@ -5524,7 +5561,7 @@
 
   function openCustomAutomationBuilder(item) {
     if (!canUseCustomAutomations()) {
-      showToast("Unavailable", "Custom automations are only enabled for the test workspace.", true);
+      showToast("Unavailable", customAutomationsUnavailableMessage(), true);
       return;
     }
     state.automationEditor = "custom";
@@ -5554,7 +5591,17 @@
 
   function createCustomAutomation() {
     if (!canUseCustomAutomations()) {
-      showToast("Unavailable", "Custom automations are only enabled for the test workspace.", true);
+      showToast("Unavailable", customAutomationsUnavailableMessage(), true);
+      return;
+    }
+    const limit = customAutomationPlanLimit();
+    const currentCount = Array.isArray(state.customAutomations) ? state.customAutomations.length : 0;
+    if (limit != null && currentCount >= limit) {
+      showToast(
+        "Plan limit",
+        `Your plan allows ${limit} custom automation${limit === 1 ? "" : "s"}.`,
+        true,
+      );
       return;
     }
     openCustomAutomationBuilder(defaultCustomAutomationDraft());
@@ -6186,6 +6233,10 @@
       // (campaign create mode, subscription cancel eligibility) may keep items hidden.
       if (!hasPermission(node.dataset.permission)) node.hidden = true;
     });
+    // Automation nav: greeting/OOO (manage) or custom automations (custom).
+    document.querySelectorAll('[data-route="automation"]').forEach((node) => {
+      node.hidden = !(hasPermission("automation.manage") || hasPermission("automation.custom"));
+    });
     document.querySelectorAll("[data-owner-only]").forEach((node) => { node.hidden = !isOwner(); node.disabled = !isOwner(); });
     if ($("channelNavGroup")) $("channelNavGroup").hidden = !hasAnyChannelPermission();
     if ($("channelDataNavToggle")) {
@@ -6207,7 +6258,9 @@
     if (!hasPermission("team.manage")) blockedRoutes.push("team");
     if (!hasPermission("roles.manage")) blockedRoutes.push("roles");
     if (!hasPermission("workspace.view")) blockedRoutes.push("workspace");
-    if (!hasPermission("automation.manage")) blockedRoutes.push("automation");
+    if (!hasPermission("automation.manage") && !hasPermission("automation.custom")) {
+      blockedRoutes.push("automation");
+    }
     if (!hasPermission("settings.view")) blockedRoutes.push("settings");
     if (!hasPermission("support.view")) blockedRoutes.push("support");
     if (!hasPermission("billing.view")) {
@@ -6227,7 +6280,9 @@
       if (planFeatures.integrations === false) blockedRoutes.push("integrations");
       if (planFeatures.api === false) blockedRoutes.push("developer");
       if (planFeatures.team === false) blockedRoutes.push("team", "roles");
-      if (planFeatures.automation === false) blockedRoutes.push("automation");
+      if (planFeatures.automation === false && planFeatures.customAutomations === false) {
+        blockedRoutes.push("automation");
+      }
     }
     if (state.currentUser?.planBlocked) {
       blockedRoutes.push("inbox", "contacts", "campaigns", "channels", "whatsapp-templates", "whatsapp-payments", "message-opt-in", "import-chat", "integrations", "developer", "team", "roles", "automation");
@@ -18602,7 +18657,9 @@
       if (!hasPermission("workspace.view") && route === "workspace") route = "inbox";
       if (!hasPermission("contacts.view") && route === "contacts") route = "inbox";
       if (!hasPermission("campaigns.view") && route === "campaigns") route = "inbox";
-      if (!hasPermission("automation.manage") && route === "automation") route = "inbox";
+      if (!hasPermission("automation.manage") && !hasPermission("automation.custom") && route === "automation") {
+        route = "inbox";
+      }
       if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
       if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
       if (!hasPermission("billing.view") && ["subscription", "checkout", "bills"].includes(route) && !workspaceNeedsPlan()) {

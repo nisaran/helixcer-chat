@@ -94,7 +94,8 @@ export const PERMISSION_CATALOG = [
     key: 'automation',
     label: 'Automation',
     fields: [
-      { key: 'manage', label: 'Manage greeting and out of office', type: 'boolean' }
+      { key: 'manage', label: 'Manage greeting and out of office', type: 'boolean' },
+      { key: 'custom', label: 'Manage custom automations', type: 'boolean' }
     ]
   },
   {
@@ -134,7 +135,7 @@ export function defaultPermissionsForRole(roleKey) {
       team: { manage: true },
       roles: { manage: true },
       workspace: { view: true, edit: true },
-      automation: { manage: true },
+      automation: { manage: true, custom: true },
       settings: { view: true },
       support: { view: true },
       billing: { view: true, manage: true }
@@ -151,7 +152,7 @@ export function defaultPermissionsForRole(roleKey) {
     team: { manage: false },
     roles: { manage: false },
     workspace: { view: true, edit: false },
-    automation: { manage: false },
+    automation: { manage: false, custom: false },
     settings: { view: true },
     support: { view: true },
     billing: { view: true, manage: false }
@@ -241,6 +242,15 @@ export function normalizePermissions(raw, roleKey = 'agent') {
       // Older role JSON gated Automation through workspace.edit.
       manage: automationSource
         ? bool(automationSource.manage, defaults.automation.manage)
+        : workspaceEdit,
+      // Older roles without automation.custom inherit from manage / workspace.edit.
+      custom: automationSource
+        ? bool(
+          Object.prototype.hasOwnProperty.call(automationSource, 'custom')
+            ? automationSource.custom
+            : automationSource.manage,
+          defaults.automation.custom
+        )
         : workspaceEdit
     },
     settings: {
@@ -282,7 +292,7 @@ export function hasPermission(principal, path) {
   if (typeof value === 'string') return value !== 'none';
   // Fall back to legacy admin/agent ranks when permissions were not attached.
   if (['channels.manage', 'channels.templates', 'channels.payments', 'channels.optin', 'channels.import', 'integrations.manage',
-    'developer.manage', 'team.manage', 'roles.manage', 'workspace.edit', 'automation.manage',
+    'developer.manage', 'team.manage', 'roles.manage', 'workspace.edit', 'automation.manage', 'automation.custom',
     'billing.manage', 'contacts.delete', 'chats.delete'].includes(path)) {
     return ['owner', 'admin'].includes(principal.membership?.role);
   }
