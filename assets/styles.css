@@ -3788,37 +3788,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   display: grid;
   gap: 8px;
 }
-.automation-sample-menu {
-  display: grid;
-  gap: 6px;
-  max-height: 160px;
-  overflow: auto;
-}
-.automation-sample-option {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
-  padding: 8px 10px;
+.automation-sample-select {
   cursor: pointer;
-}
-.automation-sample-option:hover,
-.automation-sample-option:focus-visible {
-  border-color: #cfc3f5;
-  background: #faf8ff;
-}
-.automation-sample-option strong {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink);
-  word-break: break-word;
-}
-.automation-sample-option span {
-  font-size: 11px;
-  color: var(--muted);
 }
 .automation-sample-box {
   display: grid;

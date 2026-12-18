@@ -4160,65 +4160,84 @@
     sampleValues = [],
   } = {}) {
     const wrap = element("div", "automation-mappable-field");
-    const listId = `automation-sample-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const NEW_VALUE = "__new__";
+    const samples = Array.isArray(sampleValues) ? sampleValues : [];
+    const currentValue = String(value || "");
+    const currentSource = String(source || "").trim();
+
+    let selectedIndex = -1;
+    if (currentSource) {
+      selectedIndex = samples.findIndex((item) => item.token === currentSource);
+    }
+    if (selectedIndex < 0 && currentValue) {
+      selectedIndex = samples.findIndex((item) => item.value === currentValue);
+    }
+    const usingSample = selectedIndex >= 0;
+
+    const select = document.createElement("select");
+    select.className = "text-field automation-sample-select";
+    select.setAttribute("aria-label", "Choose previous sample or new value");
+
+    const newOption = document.createElement("option");
+    newOption.value = NEW_VALUE;
+    newOption.textContent = samples.length ? "New value…" : (placeholder || "New value…");
+    select.append(newOption);
+
+    if (samples.length) {
+      const group = document.createElement("optgroup");
+      group.label = "Previous samples";
+      samples.forEach((item, index) => {
+        const option = document.createElement("option");
+        option.value = `sample:${index}`;
+        const preview = String(item.optionLabel || item.value || "").trim() || "(empty)";
+        option.textContent = `${preview} — ${item.metaLabel}`;
+        option.title = `${item.metaLabel}: ${item.value}`;
+        group.append(option);
+      });
+      select.append(group);
+    }
+    select.value = usingSample ? `sample:${selectedIndex}` : NEW_VALUE;
+
     const input = createAutomationTextInput({
-      value,
-      placeholder: sampleValues.length
-        ? (placeholder || "Type a value or pick a previous sample…")
-        : (placeholder || "Type a value…"),
+      value: usingSample ? samples[selectedIndex].value : currentValue,
+      placeholder: placeholder || "Enter a new value…",
       maxlength,
       dataset: {
         ...dataset,
-        configSource: source || "",
+        configSource: usingSample ? samples[selectedIndex].token : "",
       },
       multiline,
       rows,
     });
-    if (!multiline) {
-      input.setAttribute("list", listId);
-      input.autocomplete = "off";
-    }
+    input.hidden = usingSample;
     input.addEventListener("input", () => {
-      const current = String(input.value || "");
-      const match = sampleValues.find((item) => item.value === current);
-      if (match) input.dataset.configSource = match.token;
-      else delete input.dataset.configSource;
+      delete input.dataset.configSource;
+      if (select.value !== NEW_VALUE) select.value = NEW_VALUE;
     });
-    wrap.append(input);
 
-    if (!multiline && sampleValues.length) {
-      const list = document.createElement("datalist");
-      list.id = listId;
-      sampleValues.forEach((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.label = item.metaLabel;
-        option.textContent = item.metaLabel;
-        list.append(option);
-      });
-      wrap.append(list);
-    }
+    const applySelection = () => {
+      if (select.value === NEW_VALUE) {
+        input.hidden = false;
+        delete input.dataset.configSource;
+        input.focus?.();
+        return;
+      }
+      const index = Number(String(select.value).replace(/^sample:/, ""));
+      const item = samples[index];
+      if (!item) {
+        select.value = NEW_VALUE;
+        input.hidden = false;
+        return;
+      }
+      input.value = item.value;
+      input.dataset.configSource = item.token;
+      input.hidden = true;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
 
-    if (sampleValues.length) {
-      const menu = element("div", "automation-sample-menu");
-      sampleValues.forEach((item) => {
-        const button = element("button", "automation-sample-option");
-        button.type = "button";
-        button.title = item.metaLabel;
-        button.append(element("strong", "", item.optionLabel));
-        button.append(element("span", "", item.metaLabel));
-        button.addEventListener("click", (event) => {
-          event.preventDefault();
-          input.value = item.value;
-          input.dataset.configSource = item.token;
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          input.dispatchEvent(new Event("change", { bubbles: true }));
-          input.focus?.();
-        });
-        menu.append(button);
-      });
-      wrap.append(menu);
-    }
+    select.addEventListener("change", applySelection);
+    wrap.append(select, input);
     return wrap;
   }
 
@@ -4480,8 +4499,8 @@
         "p",
         "field-hint automation-previous-response-hint",
         sampleValues.length
-          ? "Pick an actual previous sample in the same field, or type a new value."
-          : "Capture a sample on earlier steps first. Then pick that actual response here, or type a new value.",
+          ? "Use the dropdown to select a previous sample, or choose New value to type one."
+          : "Capture a sample on earlier steps first. Then select it from the dropdown, or choose New value.",
       ));
     }
 
