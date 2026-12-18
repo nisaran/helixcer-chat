@@ -3795,15 +3795,15 @@
 
   function automationMatchModeOptions() {
     return [
-      { value: "any", label: "Any message" },
+      { value: "any", label: "Any" },
+      { value: "exact", label: "Equal to" },
       { value: "contains", label: "Contains" },
-      { value: "exact", label: "Exactly matches" },
     ];
   }
 
   function normalizeAutomationMatchMode(value) {
     const mode = String(value || "").trim().toLowerCase();
-    if (mode === "contains" || mode === "exact") return mode;
+    if (mode === "contains" || mode === "exact" || mode === "equals" || mode === "equal") return mode === "contains" ? "contains" : "exact";
     return "any";
   }
 
@@ -3828,10 +3828,16 @@
   function defaultAutomationStepConfig(stepKey) {
     switch (String(stepKey || "")) {
       case "incoming_message":
-        return { matchMode: "any", matchText: "" };
+        return {
+          matchMode: "any",
+          matchText: "",
+          sampleMessage: "",
+          sampleContactName: "",
+          sampleContactPhone: "",
+        };
       case "filter_values":
       case "if_condition":
-        return { field: "message", matchMode: "contains", matchText: "" };
+        return { field: "message", matchMode: "contains", matchText: "", matchTextSource: "" };
       case "router":
         return { note: "" };
       case "send_reply":
@@ -3900,6 +3906,10 @@
     const next = { ...defaults, ...raw };
     if ("matchMode" in defaults) next.matchMode = normalizeAutomationMatchMode(next.matchMode);
     if ("matchText" in defaults) next.matchText = String(next.matchText || "").trim();
+    if ("matchTextSource" in defaults || next.matchTextSource) next.matchTextSource = String(next.matchTextSource || "").trim();
+    if ("sampleMessage" in defaults) next.sampleMessage = String(next.sampleMessage || "").trim();
+    if ("sampleContactName" in defaults) next.sampleContactName = String(next.sampleContactName || "").trim();
+    if ("sampleContactPhone" in defaults) next.sampleContactPhone = String(next.sampleContactPhone || "").trim();
     if ("field" in defaults) next.field = String(next.field || defaults.field || "message").trim() || defaults.field;
     if ("message" in defaults) next.message = String(next.message || "");
     if ("method" in defaults) {
@@ -3935,6 +3945,8 @@
       label: title,
       subtitle: String(node.subtitle || defaults.subtitle || ""),
       config: normalizeAutomationNodeConfig(stepKey, node.config),
+      sampleOutputs: normalizeAutomationSampleOutputs(node.sampleOutputs, stepKey),
+      sampleCapturedAt: String(node.sampleCapturedAt || ""),
       x: Number(node.x) || 80,
       y: Number(node.y) || 260,
     };
@@ -3957,13 +3969,13 @@
     const stepKey = String(node?.stepKey || "");
     if (stepKey === "incoming_message") {
       if (config.matchMode === "any") return "Any incoming message";
-      if (config.matchMode === "exact") return config.matchText ? `Exactly “${config.matchText}”` : "Exactly matches…";
+      if (config.matchMode === "exact") return config.matchText ? `Equal to “${config.matchText}”` : "Equal to…";
       return config.matchText ? `Contains “${config.matchText}”` : "Contains…";
     }
     if (stepKey === "filter_values" || stepKey === "if_condition") {
       const field = config.field || "message";
       if (config.matchMode === "any") return `Any ${field}`;
-      if (config.matchMode === "exact") return config.matchText ? `${field} equals “${config.matchText}”` : `${field} equals…`;
+      if (config.matchMode === "exact") return config.matchText ? `${field} equal to “${config.matchText}”` : `${field} equal to…`;
       return config.matchText ? `${field} contains “${config.matchText}”` : `${field} contains…`;
     }
     if (stepKey === "send_reply") {
@@ -4037,9 +4049,26 @@
     return `{{${String(nodeId || "").trim()}.${String(fieldKey || "").trim()}}}`;
   }
 
-  function previousAutomationStepOutputs(nodeId, draft = state.automationCustomDraft) {
+  function normalizeAutomationSampleOutputs(raw, stepKey = "") {
+    const samples = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      Object.entries(raw).forEach(([key, value]) => {
+        const sampleKey = String(key || "").trim();
+        if (!sampleKey) return;
+        const text = value == null ? "" : String(value);
+        if (!text.trim()) return;
+        samples[sampleKey] = text;
+      });
+    }
+    automationStepOutputFields(stepKey).forEach((field) => {
+      if (!(field.key in samples)) return;
+      samples[field.key] = String(samples[field.key]);
+    });
+    return samples;
+  }
+
+  function automationAncestorNodeIds(nodeId, draft = state.automationCustomDraft) {
     if (!draft?.nodes?.length || !nodeId) return [];
-    const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
     const incoming = new Map();
     (draft.edges || []).forEach((edge) => {
       if (!incoming.has(edge.to)) incoming.set(edge.to, []);
@@ -4055,25 +4084,37 @@
       ordered.push(id);
       (incoming.get(id) || []).forEach((parentId) => stack.push(parentId));
     }
-    ordered.reverse();
-    const outputs = [];
-    ordered.forEach((id) => {
+    return ordered.reverse();
+  }
+
+  function previousAutomationSampleValues(nodeId, draft = state.automationCustomDraft) {
+    if (!draft?.nodes?.length || !nodeId) return [];
+    const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
+    const samples = [];
+    automationAncestorNodeIds(nodeId, draft).forEach((id) => {
       const node = byId[id];
       if (!node) return;
       const stepLabel = String(node.label || node.title || automationStepDefaults(node.stepKey).title);
-      automationStepOutputFields(node.stepKey).forEach((field) => {
-        outputs.push({
+      const sampleMap = normalizeAutomationSampleOutputs(node.sampleOutputs, node.stepKey);
+      const fields = automationStepOutputFields(node.stepKey);
+      const fieldLabels = Object.fromEntries(fields.map((field) => [field.key, field.label]));
+      Object.entries(sampleMap).forEach(([fieldKey, value]) => {
+        const text = String(value || "").trim();
+        if (!text) return;
+        samples.push({
           nodeId: id,
           stepKey: node.stepKey,
           stepLabel,
-          fieldKey: field.key,
-          fieldLabel: field.label,
-          token: automationResponseToken(id, field.key),
-          optionLabel: `${stepLabel} → ${field.label}`,
+          fieldKey,
+          fieldLabel: fieldLabels[fieldKey] || fieldKey,
+          value: text,
+          token: automationResponseToken(id, fieldKey),
+          optionLabel: text.length > 80 ? `${text.slice(0, 77)}…` : text,
+          metaLabel: `${stepLabel} · ${fieldLabels[fieldKey] || fieldKey}`,
         });
       });
     });
-    return outputs;
+    return samples;
   }
 
   function createAutomationFieldLabel(text, control) {
@@ -4114,75 +4155,75 @@
     return input;
   }
 
-  function createAutomationPreviousResponseSelect(previousOutputs, { replace = false, input = null } = {}) {
-    const select = document.createElement("select");
-    select.className = "text-field automation-previous-response-select";
-    select.setAttribute("aria-label", "Use previous response");
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = previousOutputs.length
-      ? (replace ? "Select previous response…" : "Insert previous response…")
-      : "No previous responses yet";
-    placeholder.disabled = !previousOutputs.length;
-    placeholder.selected = true;
-    select.append(placeholder);
-    if (!previousOutputs.length) {
-      select.disabled = true;
-      return select;
-    }
-    previousOutputs.forEach((item) => {
-      const option = document.createElement("option");
-      option.value = item.token;
-      option.textContent = item.optionLabel;
-      select.append(option);
-    });
-    select.addEventListener("change", () => {
-      const token = select.value;
-      if (!token || !input) {
-        select.value = "";
-        return;
-      }
-      if (replace || !String(input.value || "").trim()) {
-        input.value = token;
-      } else if (input.selectionStart != null && typeof input.setRangeText === "function") {
-        input.setRangeText(token, input.selectionStart, input.selectionEnd, "end");
-      } else {
-        input.value = `${input.value}${token}`;
-      }
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-      select.value = "";
-      input.focus?.();
-    });
-    return select;
-  }
-
-  function createAutomationMappableControl({
+  function createAutomationEditableSampleControl({
     value = "",
+    source = "",
     placeholder = "",
     maxlength,
     dataset = {},
     multiline = false,
     rows = 3,
-    previousOutputs = [],
-    mapMode = "insert",
+    sampleValues = [],
   } = {}) {
     const wrap = element("div", "automation-mappable-field");
+    const listId = `automation-sample-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const input = createAutomationTextInput({
       value,
-      placeholder,
+      placeholder: sampleValues.length
+        ? (placeholder || "Type a value or pick a previous sample…")
+        : (placeholder || "Type a value…"),
       maxlength,
-      dataset,
+      dataset: {
+        ...dataset,
+        configSource: source || "",
+      },
       multiline,
       rows,
     });
+    if (!multiline) {
+      input.setAttribute("list", listId);
+      input.autocomplete = "off";
+    }
+    input.addEventListener("input", () => {
+      const current = String(input.value || "");
+      const match = sampleValues.find((item) => item.value === current);
+      if (match) input.dataset.configSource = match.token;
+      else delete input.dataset.configSource;
+    });
     wrap.append(input);
-    if (previousOutputs.length || mapMode) {
-      const picker = createAutomationPreviousResponseSelect(previousOutputs, {
-        replace: mapMode === "replace",
-        input,
+
+    if (!multiline && sampleValues.length) {
+      const list = document.createElement("datalist");
+      list.id = listId;
+      sampleValues.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = item.value;
+        option.label = item.metaLabel;
+        option.textContent = item.metaLabel;
+        list.append(option);
       });
-      wrap.append(picker);
+      wrap.append(list);
+    }
+
+    if (sampleValues.length) {
+      const menu = element("div", "automation-sample-menu");
+      sampleValues.forEach((item) => {
+        const button = element("button", "automation-sample-option");
+        button.type = "button";
+        button.title = item.metaLabel;
+        button.append(element("strong", "", item.optionLabel));
+        button.append(element("span", "", item.metaLabel));
+        button.addEventListener("click", (event) => {
+          event.preventDefault();
+          input.value = item.value;
+          input.dataset.configSource = item.token;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          input.focus?.();
+        });
+        menu.append(button);
+      });
+      wrap.append(menu);
     }
     return wrap;
   }
@@ -4194,31 +4235,123 @@
     return label;
   }
 
+  function buildAutomationSampleOutputsFromConfig(node) {
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    const stepKey = String(node.stepKey || "");
+    const samples = { ...normalizeAutomationSampleOutputs(node.sampleOutputs, stepKey) };
+    if (stepKey === "incoming_message") {
+      if (config.matchText) samples.message = config.matchText;
+      if (config.sampleMessage) samples.message = config.sampleMessage;
+      if (config.sampleContactName) samples["contact.name"] = config.sampleContactName;
+      if (config.sampleContactPhone) samples["contact.phone"] = config.sampleContactPhone;
+    } else if (stepKey === "send_reply" && config.message) {
+      samples.message = config.message;
+    } else if (stepKey === "send_interactive_list") {
+      const row = (config.rows || []).find((item) => item.title) || (config.rows || [])[0];
+      if (row) {
+        samples.selected_row_id = row.id || "row_1";
+        samples.selected_row_title = row.title || "";
+        samples.selected_row_description = row.description || "";
+      }
+    } else if (stepKey === "filter_values" || stepKey === "if_condition") {
+      if (config.matchText) samples.matched = config.matchText;
+      if (config.field) samples.field = config.field;
+    } else if (stepKey === "update_contact") {
+      if (config.value) {
+        if (config.field === "tags") samples["contact.tags"] = config.value;
+        else if (config.field === "company") samples["contact.company"] = config.value;
+        else samples["contact.name"] = config.value;
+      }
+    } else if (stepKey === "assign_chat" && config.assignee) {
+      samples.assignee = config.assignee;
+    } else if (stepKey === "api_request") {
+      if (config.sampleStatus) samples["response.status"] = config.sampleStatus;
+      if (config.sampleBody) samples["response.body"] = config.sampleBody;
+      if (config.sampleJson) samples["response.json"] = config.sampleJson;
+    }
+    return normalizeAutomationSampleOutputs(samples, stepKey);
+  }
+
+  async function captureCustomAutomationStepSample() {
+    const draft = state.automationCustomDraft;
+    const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+    if (!node) return;
+    syncCustomAutomationDraftFromDom();
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    node.config = config;
+    let samples = buildAutomationSampleOutputsFromConfig(node);
+
+    if (node.stepKey === "api_request") {
+      const url = String(config.url || "").trim();
+      if (!url) {
+        showToast("URL required", "Enter an API URL before capturing a sample response.", true);
+        return;
+      }
+      try {
+        const headers = {};
+        const rawHeaders = String(config.headers || "").trim();
+        if (rawHeaders) {
+          const parsed = JSON.parse(rawHeaders);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("Headers must be a JSON object.");
+          }
+          Object.entries(parsed).forEach(([key, value]) => {
+            headers[key] = String(value);
+          });
+        }
+        const init = { method: config.method || "POST", headers };
+        if (!["GET", "HEAD"].includes(init.method) && config.body) init.body = config.body;
+        const response = await fetch(url, init);
+        const body = await response.text();
+        samples["response.status"] = String(response.status);
+        samples["response.body"] = body.slice(0, 4000);
+        try {
+          samples["response.json"] = JSON.stringify(JSON.parse(body)).slice(0, 4000);
+        } catch {
+          samples["response.json"] = body.slice(0, 4000);
+        }
+        showToast("Sample captured", `API responded with status ${response.status}.`);
+      } catch (error) {
+        showToast("Capture failed", error?.message || "Could not run the API request for a sample.", true);
+        return;
+      }
+    } else {
+      if (!Object.keys(samples).length) {
+        showToast("Nothing to capture", "Fill this step first, then capture a sample response.", true);
+        return;
+      }
+      showToast("Sample captured", "Downstream steps can pick these actual sample values.");
+    }
+
+    node.sampleOutputs = samples;
+    node.sampleCapturedAt = new Date().toISOString();
+    renderAutomationBuilderInspector();
+    renderCustomAutomationBuilder();
+  }
+
   function renderAutomationBuilderNodeFields(node) {
     const host = $("automationBuilderNodeFields");
     if (!host || !node) return;
     host.replaceChildren();
     const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
     const stepKey = String(node.stepKey || "");
-    const previousOutputs = previousAutomationStepOutputs(node.id);
+    const sampleValues = previousAutomationSampleValues(node.id);
     const canMap = stepKey !== "incoming_message";
+    const ownSamples = normalizeAutomationSampleOutputs(node.sampleOutputs, stepKey);
 
-    const appendMatchFields = ({ includeField = false, modeKey = "matchMode", textKey = "matchText", modeLabel = "Match", textLabel = "Text" } = {}) => {
+    const appendMatchFields = ({ includeField = false, modeKey = "matchMode", textKey = "matchText", modeLabel = "Match", textLabel = "Value" } = {}) => {
       if (includeField) {
-        const fieldOptions = [
-          { value: "message", label: "Message text" },
-          { value: "list_reply", label: "Interactive list reply" },
-          { value: "button_reply", label: "Button reply" },
-        ];
-        if (previousOutputs.length) {
-          fieldOptions.push({ value: "__prev_sep__", label: "── Previous responses ──", disabled: true });
-          previousOutputs.forEach((item) => {
-            fieldOptions.push({ value: item.token, label: item.optionLabel });
-          });
-        }
         host.append(createAutomationMappedFieldLabel(
           "Field",
-          createAutomationSelect(fieldOptions, config.field || "message", { configKey: "field" }),
+          createAutomationSelect(
+            [
+              { value: "message", label: "Message text" },
+              { value: "list_reply", label: "Interactive list reply" },
+              { value: "button_reply", label: "Button reply" },
+            ],
+            ["message", "list_reply", "button_reply"].includes(config.field) ? config.field : "message",
+            { configKey: "field" },
+          ),
         ));
       }
       const modeSelect = createAutomationSelect(
@@ -4228,17 +4361,17 @@
       );
       host.append(createAutomationMappedFieldLabel(modeLabel, modeSelect));
       const valueControl = canMap
-        ? createAutomationMappableControl({
+        ? createAutomationEditableSampleControl({
           value: config[textKey] || "",
-          placeholder: modeKey === "ifMode" ? "Value when this option is selected…" : "Text to match…",
+          source: config[`${textKey}Source`] || "",
+          placeholder: "Type a value or pick a previous sample…",
           maxlength: 500,
           dataset: { configKey: textKey },
-          previousOutputs,
-          mapMode: "insert",
+          sampleValues,
         })
         : createAutomationTextInput({
           value: config[textKey] || "",
-          placeholder: modeKey === "ifMode" ? "Value when this option is selected…" : "Text to match…",
+          placeholder: "Text to match…",
           maxlength: 500,
           dataset: { configKey: textKey },
         });
@@ -4252,33 +4385,77 @@
     };
 
     const appendMapped = (label, options) => {
+      const key = options?.dataset?.configKey;
       host.append(createAutomationMappedFieldLabel(
         label,
         canMap
-          ? createAutomationMappableControl({ ...options, previousOutputs })
+          ? createAutomationEditableSampleControl({
+            ...options,
+            source: options.source || (key ? config[`${key}Source`] : "") || "",
+            sampleValues,
+          })
           : createAutomationTextInput(options),
       ));
     };
 
     if (stepKey === "incoming_message") {
-      appendMatchFields({ modeLabel: "Message match", textLabel: "Match text" });
-      host.append(element("p", "field-hint", "Any runs on every message. Contains and Exactly matches filter by the customer’s text."));
-      return;
-    }
-
-    if (previousOutputs.length) {
-      host.append(element(
-        "p",
-        "field-hint automation-previous-response-hint",
-        "Use previous responses to fill filters, API fields, and other actions from earlier steps.",
+      appendMatchFields({ modeLabel: "Match", textLabel: "Value" });
+      host.append(createAutomationMappedFieldLabel(
+        "Sample message",
+        createAutomationTextInput({
+          value: config.sampleMessage || config.matchText || "",
+          placeholder: "Example customer message used as sample output…",
+          maxlength: 500,
+          dataset: { configKey: "sampleMessage" },
+        }),
       ));
+      host.append(createAutomationMappedFieldLabel(
+        "Sample contact name",
+        createAutomationTextInput({
+          value: config.sampleContactName || "",
+          placeholder: "Example contact name…",
+          maxlength: 120,
+          dataset: { configKey: "sampleContactName" },
+        }),
+      ));
+      host.append(element("p", "field-hint", "Use Any, Equal to, or Contains. Capture sample to pass the actual message into later steps."));
     } else {
       host.append(element(
         "p",
         "field-hint automation-previous-response-hint",
-        "Add earlier steps first, then map their responses into this action.",
+        sampleValues.length
+          ? "Pick an actual previous sample in the same field, or type a new value."
+          : "Capture a sample on earlier steps first. Then pick that actual response here, or type a new value.",
       ));
     }
+
+    const sampleBox = element("div", "automation-sample-box");
+    const sampleHead = element("div", "automation-sample-box-head");
+    sampleHead.append(element("strong", "", "Sample response"));
+    const capture = element("button", "secondary-button");
+    capture.type = "button";
+    capture.dataset.action = "automation-builder-capture-sample";
+    capture.textContent = stepKey === "api_request" ? "Run & capture" : "Capture sample";
+    sampleHead.append(capture);
+    sampleBox.append(sampleHead);
+    if (Object.keys(ownSamples).length) {
+      const list = element("div", "automation-sample-list");
+      Object.entries(ownSamples).forEach(([key, value]) => {
+        const row = element("div", "automation-sample-list-row");
+        row.append(element("span", "", key));
+        row.append(element("code", "", value.length > 120 ? `${value.slice(0, 117)}…` : value));
+        list.append(row);
+      });
+      sampleBox.append(list);
+      if (node.sampleCapturedAt) {
+        sampleBox.append(element("p", "field-hint", `Captured ${new Date(node.sampleCapturedAt).toLocaleString()}`));
+      }
+    } else {
+      sampleBox.append(element("p", "field-hint", "No sample yet. Capture this step’s response to use it in later actions."));
+    }
+    host.append(sampleBox);
+
+    if (stepKey === "incoming_message") return;
 
     if (stepKey === "filter_values" || stepKey === "if_condition") {
       appendMatchFields({ includeField: true, modeLabel: "Condition", textLabel: "Value" });
@@ -4344,22 +4521,22 @@
         card.dataset.rowIndex = String(index);
         card.append(createAutomationMappedFieldLabel(
           `Option ${index + 1} title`,
-          createAutomationMappableControl({
+          createAutomationEditableSampleControl({
             value: row.title || "",
             placeholder: "Title",
             maxlength: 24,
             dataset: { configKey: "rowTitle", rowIndex: String(index) },
-            previousOutputs,
+            sampleValues,
           }),
         ));
         card.append(createAutomationMappedFieldLabel(
           "Description",
-          createAutomationMappableControl({
+          createAutomationEditableSampleControl({
             value: row.description || "",
             placeholder: "Optional description",
             maxlength: 72,
             dataset: { configKey: "rowDescription", rowIndex: String(index) },
-            previousOutputs,
+            sampleValues,
           }),
         ));
         const ifMode = createAutomationSelect(
@@ -4368,12 +4545,12 @@
           { configKey: "rowIfMode", rowIndex: String(index) },
         );
         card.append(createAutomationMappedFieldLabel("If selected matches", ifMode));
-        const ifValue = createAutomationMappableControl({
+        const ifValue = createAutomationEditableSampleControl({
           value: row.ifValue || "",
-          placeholder: "Optional follow-up match value…",
+          placeholder: "Type a value or pick a previous sample…",
           maxlength: 200,
           dataset: { configKey: "rowIfValue", rowIndex: String(index) },
-          previousOutputs,
+          sampleValues,
         });
         const ifWrap = createAutomationMappedFieldLabel("If value", ifValue);
         ifWrap.hidden = normalizeAutomationMatchMode(row.ifMode) === "any";
@@ -4491,43 +4668,61 @@
       next[key] = transform(field.value);
     };
 
+    const setMapped = (key) => {
+      const field = readKey(key);
+      if (!field) return;
+      next[key] = String(field.value ?? "");
+      const source = String(field.dataset?.configSource || "").trim();
+      if (source) next[`${key}Source`] = source;
+      else delete next[`${key}Source`];
+    };
+
     if (stepKey === "incoming_message") {
       setIfPresent("matchMode", normalizeAutomationMatchMode);
       setIfPresent("matchText", (value) => String(value || "").trim());
+      setIfPresent("sampleMessage", (value) => String(value || "").trim());
+      setIfPresent("sampleContactName", (value) => String(value || "").trim());
+      setIfPresent("sampleContactPhone", (value) => String(value || "").trim());
       return next;
     }
     if (stepKey === "filter_values" || stepKey === "if_condition") {
       setIfPresent("field", (value) => String(value || "message").trim() || "message");
       setIfPresent("matchMode", normalizeAutomationMatchMode);
-      setIfPresent("matchText", (value) => String(value || "").trim());
+      setMapped("matchText");
+      next.matchText = String(next.matchText || "").trim();
       return next;
     }
     if (stepKey === "router") {
-      setIfPresent("note", (value) => String(value || "").trim());
+      setMapped("note");
+      next.note = String(next.note || "").trim();
       return next;
     }
     if (stepKey === "send_reply") {
-      setIfPresent("message", (value) => String(value || ""));
+      setMapped("message");
       return next;
     }
     if (stepKey === "send_interactive_list") {
-      setIfPresent("header", (value) => String(value || "").trim());
-      setIfPresent("body", (value) => String(value || ""));
-      setIfPresent("footer", (value) => String(value || "").trim());
-      setIfPresent("buttonLabel", (value) => String(value || "").trim() || "Options");
+      setMapped("header");
+      setMapped("body");
+      setMapped("footer");
+      setMapped("buttonLabel");
+      next.header = String(next.header || "").trim();
+      next.footer = String(next.footer || "").trim();
+      next.buttonLabel = String(next.buttonLabel || "").trim() || "Options";
       const rowCount = host.querySelectorAll(".automation-interactive-row").length;
       const rows = [];
       for (let index = 0; index < rowCount; index += 1) {
-        const title = host.querySelector(`[data-config-key="rowTitle"][data-row-index="${index}"]`)?.value || "";
-        const description = host.querySelector(`[data-config-key="rowDescription"][data-row-index="${index}"]`)?.value || "";
+        const titleField = host.querySelector(`[data-config-key="rowTitle"][data-row-index="${index}"]`);
+        const descriptionField = host.querySelector(`[data-config-key="rowDescription"][data-row-index="${index}"]`);
         const ifMode = host.querySelector(`[data-config-key="rowIfMode"][data-row-index="${index}"]`)?.value || "any";
-        const ifValue = host.querySelector(`[data-config-key="rowIfValue"][data-row-index="${index}"]`)?.value || "";
+        const ifValueField = host.querySelector(`[data-config-key="rowIfValue"][data-row-index="${index}"]`);
         rows.push({
           id: `row_${index + 1}`,
-          title: String(title).trim(),
-          description: String(description).trim(),
+          title: String(titleField?.value || "").trim(),
+          description: String(descriptionField?.value || "").trim(),
           ifMode: normalizeAutomationMatchMode(ifMode),
-          ifValue: String(ifValue).trim(),
+          ifValue: String(ifValueField?.value || "").trim(),
+          ifValueSource: String(ifValueField?.dataset?.configSource || "").trim(),
         });
       }
       next.rows = normalizeInteractiveListRows(rows);
@@ -4538,18 +4733,21 @@
         const method = String(value || "POST").trim().toUpperCase();
         return ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) ? method : "POST";
       });
-      setIfPresent("url", (value) => String(value || "").trim());
-      setIfPresent("headers", (value) => String(value || ""));
-      setIfPresent("body", (value) => String(value || ""));
+      setMapped("url");
+      setMapped("headers");
+      setMapped("body");
+      next.url = String(next.url || "").trim();
       return next;
     }
     if (stepKey === "update_contact") {
       setIfPresent("field", (value) => String(value || "tags").trim() || "tags");
-      setIfPresent("value", (value) => String(value || "").trim());
+      setMapped("value");
+      next.value = String(next.value || "").trim();
       return next;
     }
     if (stepKey === "assign_chat") {
-      setIfPresent("assignee", (value) => String(value || "").trim());
+      setMapped("assignee");
+      next.assignee = String(next.assignee || "").trim();
       return next;
     }
     return next;
@@ -25810,6 +26008,11 @@
           "automation-builder-delete-node": () => deleteSelectedCustomAutomationNode(),
           "automation-builder-add-list-row": () => addCustomAutomationListRow(),
           "automation-builder-remove-list-row": () => removeCustomAutomationListRow(actionButton.dataset.rowIndex),
+          "automation-builder-capture-sample": () => {
+            captureCustomAutomationStepSample().catch((error) => {
+              showToast("Capture failed", error?.message || "Could not capture a sample response.", true);
+            });
+          },
           "copy-invite-link": copyInviteLink,
           "open-api-key": openApiKeyDialog,
           "close-api-key": closeApiKeyDialog,

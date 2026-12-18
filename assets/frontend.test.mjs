@@ -1758,15 +1758,17 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /What starts this automation\?/);
   assert.match(app, /key: "incoming_message"/);
   assert.match(app, /matchMode: "any"/);
+  assert.match(app, /\{ value: "any", label: "Any" \}/);
+  assert.match(app, /\{ value: "exact", label: "Equal to" \}/);
   assert.match(app, /\{ value: "contains", label: "Contains" \}/);
-  assert.match(app, /\{ value: "exact", label: "Exactly matches" \}/);
   assert.match(app, /key: "send_interactive_list"/);
   assert.match(app, /key: "api_request"/);
   assert.match(app, /key: "if_condition"/);
-  assert.match(app, /function previousAutomationStepOutputs/);
-  assert.match(app, /function createAutomationMappableControl/);
-  assert.match(app, /Insert previous response/);
-  assert.match(app, /Use previous responses to fill filters, API fields/);
+  assert.match(app, /function previousAutomationSampleValues/);
+  assert.match(app, /function createAutomationEditableSampleControl/);
+  assert.match(app, /function captureCustomAutomationStepSample/);
+  assert.match(app, /Pick an actual previous sample in the same field/);
+  assert.match(app, /"automation-builder-capture-sample"/);
   assert.match(app, /function renderAutomationBuilderNodeFields/);
   assert.match(app, /function readAutomationBuilderNodeConfig/);
   assert.match(app, /"automation-custom-select-all-channels"/);
@@ -1797,7 +1799,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-flow-node/);
   assert.match(styles, /\.automation-interactive-row/);
   assert.match(styles, /\.automation-mappable-field/);
-  assert.match(styles, /\.automation-previous-response-select/);
+  assert.match(styles, /\.automation-sample-option/);
+  assert.match(styles, /\.automation-sample-box/);
 });
 
 test("roles path survives reload and stays aligned with setRoute", () => {
