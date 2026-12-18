@@ -4269,37 +4269,16 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     return created.message;
   };
 
-  const greetingOnChannel = automationAppliesToChannel(settings.greetingChannelIds, channel?.channelId);
-  const oooOnChannel = automationAppliesToChannel(settings.oooChannelIds, channel?.channelId);
-
-  if (greetingOnChannel && shouldSendGreeting({
-    enabled: settings.greetingEnabled,
-    intervalHours: settings.greetingIntervalHours,
-    previousInboundAt
-  })) {
-    const recentGreeting = await env.DB.prepare(`SELECT log_id FROM automation_send_log
-      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type='greeting'
-        AND sent_at>=?3 LIMIT 1`)
-      .bind(workspaceId, conversationId, new Date(Date.now() - (settings.greetingIntervalHours * 60 * 60 * 1000)).toISOString())
-      .first();
-    if (!recentGreeting) await sendAutomation('greeting', settings.greetingMessage);
+  // Active custom-automation sessions own the conversation: only continue/invalid/
+  // expired handling runs — no greeting, OOO, or fresh trigger restarts.
+  let session = await getAutomationConversationSession(env, workspaceId, conversationId);
+  if (!session) {
+    session = await recoverAutomationSessionFromLastOutbound(env, {
+      workspaceId,
+      conversationId,
+      customForChannel
+    });
   }
-
-  if (oooOnChannel && shouldSendOutOfOffice({
-    enabled: settings.oooEnabled,
-    timezone: settings.oooTimezone,
-    startTime: settings.oooStartTime,
-    endTime: settings.oooEndTime
-  })) {
-    let dayKey = '';
-    try { dayKey = localDayKey(new Date(), settings.oooTimezone); } catch { dayKey = new Date().toISOString().slice(0, 10); }
-    const alreadyToday = await env.DB.prepare(`SELECT log_id FROM automation_send_log
-      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type='ooo' AND day_key=?3 LIMIT 1`)
-      .bind(workspaceId, conversationId, dayKey).first();
-    if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
-  }
-
-  const session = await getAutomationConversationSession(env, workspaceId, conversationId);
   if (session) {
     const expiresAtMs = Date.parse(String(session.expires_at || ''));
     const expired = !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now();
@@ -4349,6 +4328,36 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     }
   }
 
+  const greetingOnChannel = automationAppliesToChannel(settings.greetingChannelIds, channel?.channelId);
+  const oooOnChannel = automationAppliesToChannel(settings.oooChannelIds, channel?.channelId);
+
+  if (greetingOnChannel && shouldSendGreeting({
+    enabled: settings.greetingEnabled,
+    intervalHours: settings.greetingIntervalHours,
+    previousInboundAt
+  })) {
+    const recentGreeting = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type='greeting'
+        AND sent_at>=?3 LIMIT 1`)
+      .bind(workspaceId, conversationId, new Date(Date.now() - (settings.greetingIntervalHours * 60 * 60 * 1000)).toISOString())
+      .first();
+    if (!recentGreeting) await sendAutomation('greeting', settings.greetingMessage);
+  }
+
+  if (oooOnChannel && shouldSendOutOfOffice({
+    enabled: settings.oooEnabled,
+    timezone: settings.oooTimezone,
+    startTime: settings.oooStartTime,
+    endTime: settings.oooEndTime
+  })) {
+    let dayKey = '';
+    try { dayKey = localDayKey(new Date(), settings.oooTimezone); } catch { dayKey = new Date().toISOString().slice(0, 10); }
+    const alreadyToday = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type='ooo' AND day_key=?3 LIMIT 1`)
+      .bind(workspaceId, conversationId, dayKey).first();
+    if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
+  }
+
   for (const automation of customForChannel) {
     try {
       await runCustomAutomation(env, {
@@ -4384,6 +4393,85 @@ async function getAutomationConversationSession(env, workspaceId, conversationId
       .first();
   } catch (error) {
     console.warn('automation_session_read_failed', {
+      workspaceId,
+      conversationId,
+      message: String(error?.message || error)
+    });
+    return null;
+  }
+}
+
+/**
+ * If the sessions table row is missing (e.g. upsert failed or older deploy),
+ * rebuild a waiting session from the latest custom automation outbound that is
+ * still within that automation's session window.
+ */
+async function recoverAutomationSessionFromLastOutbound(env, {
+  workspaceId,
+  conversationId,
+  customForChannel
+}) {
+  if (!Array.isArray(customForChannel) || !customForChannel.length) return null;
+  try {
+    const row = await env.DB.prepare(`SELECT l.rule_type, l.message_id, l.sent_at, m.message_type
+      FROM automation_send_log l
+      LEFT JOIN messages m ON m.message_id=l.message_id AND m.workspace_id=l.workspace_id
+      WHERE l.workspace_id=?1 AND l.conversation_id=?2 AND l.rule_type LIKE 'custom:%'
+        AND l.rule_type NOT LIKE 'custom-invalid:%' AND l.rule_type NOT LIKE 'custom-expired:%'
+      ORDER BY l.sent_at DESC LIMIT 1`)
+      .bind(workspaceId, conversationId)
+      .first();
+    if (!row?.rule_type || !row?.sent_at) return null;
+    const rulePrefix = String(row.rule_type || '');
+    if (!rulePrefix.startsWith('custom:')) return null;
+    const idHint = rulePrefix.slice('custom:'.length);
+    const automation = customForChannel.find((item) => {
+      const id = String(item?.id || '');
+      return id && (id === idHint || id.startsWith(idHint) || idHint.startsWith(id.slice(0, 80)));
+    });
+    if (!automation) return null;
+    const minutes = normalizeAutomationSessionMinutes(automation.sessionMinutes, 30);
+    const sentAtMs = Date.parse(String(row.sent_at));
+    if (!Number.isFinite(sentAtMs)) return null;
+    const expiresAtMs = sentAtMs + (minutes * 60 * 1000);
+    if (expiresAtMs <= Date.now()) return null;
+
+    const messageType = String(row.message_type || '').trim().toLowerCase();
+    const nodes = Array.isArray(automation.nodes) ? automation.nodes : [];
+    let waitingNode = null;
+    if (messageType === 'interactive_list') {
+      waitingNode = [...nodes].reverse().find((node) => {
+        const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+        return stepKey === 'send_interactive_list';
+      }) || null;
+    } else {
+      waitingNode = [...nodes].reverse().find((node) => {
+        const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+        return stepKey === 'send_reply' || stepKey === 'send_interactive_list';
+      }) || null;
+    }
+    if (!waitingNode?.id) return null;
+
+    const recovered = {
+      session_id: `recovered:${row.message_id || crypto.randomUUID()}`,
+      workspace_id: workspaceId,
+      conversation_id: conversationId,
+      automation_id: String(automation.id || ''),
+      waiting_node_id: String(waitingNode.id),
+      expires_at: new Date(expiresAtMs).toISOString(),
+      created_at: String(row.sent_at),
+      updated_at: String(row.sent_at)
+    };
+    await upsertAutomationConversationSession(env, {
+      workspaceId,
+      conversationId,
+      automationId: recovered.automation_id,
+      waitingNodeId: recovered.waiting_node_id,
+      sessionMinutes: Math.max(1, Math.ceil((expiresAtMs - Date.now()) / 60000))
+    });
+    return recovered;
+  } catch (error) {
+    console.warn('automation_session_recover_failed', {
       workspaceId,
       conversationId,
       message: String(error?.message || error)
@@ -4472,7 +4560,10 @@ async function runCustomAutomation(env, {
     const waitingNodeId = String(activeSession.waiting_node_id || '');
     const waitingNode = (Array.isArray(automation.nodes) ? automation.nodes : [])
       .find((node) => String(node?.id || '') === waitingNodeId) || null;
-    if (waitingNode && !interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
+    const waitingStep = String(waitingNode?.stepKey || waitingNode?.step_key || '').trim();
+    // Free-text while waiting on an interactive list is always an invalid reply.
+    if (waitingStep === 'send_interactive_list'
+      && !interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
       const invalidText = String(automation.invalidReplyMessage || '').trim();
       if (invalidText && sendAutomation) {
         await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
@@ -4481,6 +4572,20 @@ async function runCustomAutomation(env, {
     }
     queue = nextCustomAutomationNodes(automation, waitingNodeId);
     if (!queue.length) {
+      // Valid list selection (or reply) with no further steps ends the session quietly.
+      // Invalid replies already returned above for interactive lists.
+      if (waitingStep === 'send_interactive_list'
+        && interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
+        await clearAutomationConversationSession(env, workspaceId, conversationId);
+        return;
+      }
+      if (waitingStep === 'send_reply') {
+        const invalidText = String(automation.invalidReplyMessage || '').trim();
+        if (invalidText && sendAutomation) {
+          await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+        }
+        return;
+      }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
       return;
     }

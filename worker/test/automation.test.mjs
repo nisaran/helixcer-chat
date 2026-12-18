@@ -299,6 +299,7 @@ test('interactiveListReplyMatches validates list option replies', () => {
   assert.equal(interactiveListReplyMatches(node, 'Sales', ''), true);
   assert.equal(interactiveListReplyMatches(node, '', 'row_support'), true);
   assert.equal(interactiveListReplyMatches(node, 'Billing', ''), false);
+  assert.equal(interactiveListReplyMatches(node, 'Okay', ''), false);
   assert.equal(interactiveListReplyMatches({ stepKey: 'send_reply', config: {} }, 'anything', ''), true);
 });
 
