@@ -289,7 +289,9 @@ function platformInvoiceView(row = {}) {
     workspaceId: String(row.workspace_id || ''),
     companyName: companyName || clientName,
     clientName,
-    clientSlug: String(row.client_slug || row.workspace_slug || '').trim()
+    clientSlug: String(row.client_slug || row.workspace_slug || '').trim(),
+    contactEmail: String(row.contact_email || row.owner_email || '').trim(),
+    contactPhone: String(row.contact_phone || row.phone || '').trim()
   };
 }
 
@@ -544,7 +546,15 @@ export async function listPlatformInvoices(env, url) {
     const result = await env.DB.prepare(`SELECT i.*,
         COALESCE(NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS company_name,
         COALESCE(NULLIF(w.billing_name,''), NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS client_name,
-        w.slug AS client_slug
+        w.slug AS client_slug,
+        w.phone AS contact_phone,
+        COALESCE(
+          (SELECT u.email FROM memberships m JOIN users u ON u.user_id=m.user_id
+            WHERE m.workspace_id=w.workspace_id AND m.role='owner' ORDER BY m.created_at LIMIT 1),
+          (SELECT inv.email FROM invitations inv WHERE inv.workspace_id=w.workspace_id
+            AND inv.role='owner' AND inv.status='pending' ORDER BY inv.created_at DESC LIMIT 1),
+          ''
+        ) AS contact_email
       FROM workspace_invoices i
       LEFT JOIN workspaces w ON w.workspace_id=i.workspace_id
       WHERE ${where}
