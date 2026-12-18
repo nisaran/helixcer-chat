@@ -3485,7 +3485,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   font-weight: 750;
   color: var(--muted);
 }
-.automation-custom-card em.is-on { color: var(--green); }
+.automation-custom-card em.is-draft { color: var(--muted); }
+.automation-draft-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--muted);
+  padding: 4px 0;
+  white-space: nowrap;
+}
 .automation-builder-surface {
   display: grid;
   gap: 12px;

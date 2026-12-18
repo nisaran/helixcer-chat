@@ -1799,6 +1799,17 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function renderCustomAutomationBuilder/);
   assert.match(app, /CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0"/);
   assert.match(app, /function canUseCustomAutomations/);
+  assert.match(app, /customAutomations: \[\]/);
+  assert.match(app, /async function saveCustomAutomations/);
+  assert.match(app, /async function persistCustomAutomationDraft/);
+  assert.match(app, /updateAutomation\(\{ customAutomations \}\)/);
+  assert.match(app, /async function maybeMigrateCustomAutomationsFromLocalStorage/);
+  assert.match(app, /element\("em", "is-draft", "Draft"\)/);
+  assert.match(app, /enabled: false,\s*status: "draft"/);
+  assert.doesNotMatch(app, /automationCustomEnabled/);
+  assert.match(html, /id="automationCustomDraftBadge"/);
+  assert.match(html, /Saved as drafts for this workspace/);
+  assert.doesNotMatch(html, /id="automationCustomEnabled"/);
   assert.match(app, /greetingChannelIds: editingOoo \? current\.greetingChannelIds : selectedAutomationChannelIds\("greeting"\)/);
   assert.match(app, /oooChannelIds: editingOoo \? selectedAutomationChannelIds\("ooo"\) : current\.oooChannelIds/);
   assert.match(app, /function renderAutomationChannelOptions/);
@@ -1815,6 +1826,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-sample-picker/);
   assert.match(styles, /\.automation-sample-box/);
   assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
+  assert.match(styles, /\.automation-draft-badge/);
+  assert.match(styles, /\.automation-custom-card em\.is-draft/);
   assert.doesNotMatch(styles, /\.automation-sample-menu/);
 });
 

@@ -934,6 +934,7 @@
           oooStartTime: "18:00",
           oooEndTime: "09:00",
           oooChannelIds: [],
+          customAutomations: [],
         };
       }
       return { item: clone(this.data.automationSettings) };
@@ -941,12 +942,26 @@
 
     async updateAutomation(payload) {
       await smallDelay(120);
-      this.data.automationSettings = {
+      const next = {
         ...(this.data.automationSettings || {}),
         ...payload,
-        greetingChannelIds: normalizeAllowedChannelIds(payload?.greetingChannelIds),
-        oooChannelIds: normalizeAllowedChannelIds(payload?.oooChannelIds),
       };
+      if (payload?.greetingChannelIds !== undefined) {
+        next.greetingChannelIds = normalizeAllowedChannelIds(payload.greetingChannelIds);
+      }
+      if (payload?.oooChannelIds !== undefined) {
+        next.oooChannelIds = normalizeAllowedChannelIds(payload.oooChannelIds);
+      }
+      if (payload?.customAutomations !== undefined) {
+        next.customAutomations = Array.isArray(payload.customAutomations)
+          ? payload.customAutomations.map((item) => ({
+            ...item,
+            enabled: false,
+            status: "draft",
+          }))
+          : [];
+      }
+      this.data.automationSettings = next;
       return { ok: true, item: clone(this.data.automationSettings) };
     }
 
@@ -3449,12 +3464,14 @@
       oooStartTime: "18:00",
       oooEndTime: "09:00",
       oooChannelIds: [],
+      customAutomations: [],
     };
   }
 
   function normalizeAutomationSettings(raw = {}) {
     const item = raw && typeof raw === "object" ? raw : {};
     const interval = Number(item.greetingIntervalHours);
+    const customRaw = item.customAutomations ?? item.custom_automations;
     return {
       ...defaultAutomationSettings(),
       greetingEnabled: Boolean(item.greetingEnabled),
@@ -3467,6 +3484,9 @@
       oooStartTime: String(item.oooStartTime || "18:00"),
       oooEndTime: String(item.oooEndTime || "09:00"),
       oooChannelIds: normalizeAllowedChannelIds(item.oooChannelIds ?? item.ooo_channel_ids),
+      customAutomations: Array.isArray(customRaw)
+        ? customRaw.filter((entry) => entry && entry.id).map((entry) => normalizeCustomAutomationDraft(entry))
+        : [],
     };
   }
 
@@ -3699,6 +3719,12 @@
 
   function loadCustomAutomations() {
     if (!canUseCustomAutomations()) return [];
+    const settings = normalizeAutomationSettings(state.automationSettings || defaultAutomationSettings());
+    return Array.isArray(settings.customAutomations) ? settings.customAutomations.slice() : [];
+  }
+
+  function readLocalCustomAutomations() {
+    if (!canUseCustomAutomations()) return [];
     try {
       const raw = JSON.parse(localStorage.getItem(customAutomationStorageKey()) || "[]");
       return Array.isArray(raw)
@@ -3709,9 +3735,41 @@
     }
   }
 
-  function saveCustomAutomations(items) {
-    if (!canUseCustomAutomations()) return;
-    localStorage.setItem(customAutomationStorageKey(), JSON.stringify(items || []));
+  function clearLocalCustomAutomations() {
+    try {
+      localStorage.removeItem(customAutomationStorageKey());
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function saveCustomAutomations(items) {
+    if (!canUseCustomAutomations() || !state.api) return null;
+    const customAutomations = (items || []).map((item) => normalizeCustomAutomationDraft(item));
+    const response = await state.api.updateAutomation({ customAutomations });
+    state.automationSettings = normalizeAutomationSettings(response?.item || {
+      ...(state.automationSettings || defaultAutomationSettings()),
+      customAutomations,
+    });
+    state.automationSettingsLoaded = true;
+    clearLocalCustomAutomations();
+    return state.automationSettings.customAutomations;
+  }
+
+  async function maybeMigrateCustomAutomationsFromLocalStorage() {
+    if (!canUseCustomAutomations() || !state.api || !state.automationSettingsLoaded) return;
+    const serverItems = loadCustomAutomations();
+    if (serverItems.length) {
+      clearLocalCustomAutomations();
+      return;
+    }
+    const localItems = readLocalCustomAutomations();
+    if (!localItems.length) return;
+    try {
+      await saveCustomAutomations(localItems);
+    } catch (error) {
+      console.warn("Unable to migrate local custom automation drafts", error);
+    }
   }
 
   function renderAutomationCustomSection() {
@@ -3746,7 +3804,7 @@
           "",
           `${(item.nodes || []).length} steps · ${channelCount} channel${channelCount === 1 ? "" : "s"}`,
         ));
-        const status = element("em", item.enabled ? "is-on" : "", item.enabled ? "On" : "Off");
+        const status = element("em", "is-draft", "Draft");
         card.append(copy, status);
         list.append(card);
       });
@@ -3761,6 +3819,7 @@
       id: newCustomAutomationId(),
       name,
       enabled: false,
+      status: "draft",
       channelIds: [],
       updatedAt: new Date().toISOString(),
       nodes: [],
@@ -3772,9 +3831,10 @@
     const draft = {
       id: String(item.id || newCustomAutomationId()),
       name: String(item.name || "Untitled automation").trim() || "Untitled automation",
-      enabled: Boolean(item.enabled),
+      enabled: false,
+      status: "draft",
       channelIds: normalizeAllowedChannelIds(item.channelIds ?? item.channel_ids),
-      updatedAt: String(item.updatedAt || new Date().toISOString()),
+      updatedAt: String(item.updatedAt || item.updated_at || new Date().toISOString()),
       nodes: Array.isArray(item.nodes) ? item.nodes.map((node) => normalizeCustomAutomationNode(node)) : [],
       edges: Array.isArray(item.edges)
         ? item.edges
@@ -4913,7 +4973,8 @@
     const draft = state.automationCustomDraft;
     if (!draft) return;
     draft.name = String($("automationCustomName")?.value || "").trim() || "Untitled automation";
-    draft.enabled = Boolean($("automationCustomEnabled")?.checked);
+    draft.enabled = false;
+    draft.status = "draft";
     draft.channelIds = selectedAutomationChannelIds("custom");
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
@@ -5024,7 +5085,8 @@
     const empty = $("automationBuilderEmpty");
     if (!draft || !canvas || !edges) return;
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
-    if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
+    const draftBadge = $("automationCustomDraftBadge");
+    if (draftBadge) draftBadge.textContent = "Draft";
     renderAutomationChannelOptions("custom", draft.channelIds || []);
     const channelIds = normalizeAllowedChannelIds(draft.channelIds);
     const hasChannels = channelIds.length > 0;
@@ -5192,7 +5254,7 @@
     openCustomAutomationBuilder(defaultCustomAutomationDraft());
   }
 
-  function persistCustomAutomationDraft() {
+  async function persistCustomAutomationDraft() {
     if (!canUseCustomAutomations() || !state.automationCustomDraft) return;
     syncCustomAutomationDraftFromDom();
     const draft = normalizeCustomAutomationDraft({
@@ -5203,26 +5265,47 @@
       showToast("Choose channels", "Select at least one applicable channel before saving this automation.", true);
       return;
     }
-    const items = loadCustomAutomations();
-    const index = items.findIndex((item) => item.id === draft.id);
-    if (index >= 0) items[index] = draft;
-    else items.unshift(draft);
-    saveCustomAutomations(items);
-    state.automationCustomDraft = draft;
-    state.automationCustomId = draft.id;
-    showToast("Custom automation saved", `${draft.name} is saved as a draft for this workspace.`);
-    renderAutomationCustomSection();
-    renderCustomAutomationBuilder();
+    const saveButton = $("automationCustomSave");
+    const deleteButton = $("automationCustomDelete");
+    setActionButtonBusy(saveButton, true, "Saving…");
+    if (deleteButton) deleteButton.disabled = true;
+    try {
+      const items = loadCustomAutomations();
+      const index = items.findIndex((item) => item.id === draft.id);
+      if (index >= 0) items[index] = draft;
+      else items.unshift(draft);
+      await saveCustomAutomations(items);
+      state.automationCustomDraft = draft;
+      state.automationCustomId = draft.id;
+      showToast("Custom automation saved", `${draft.name} is saved as a draft for this workspace.`);
+      renderAutomationCustomSection();
+      renderCustomAutomationBuilder();
+    } catch (error) {
+      showToast("Custom automation was not saved", error.message || "Unable to save draft.", true);
+    } finally {
+      setActionButtonBusy(saveButton, false, "Save");
+      if (deleteButton) deleteButton.disabled = false;
+    }
   }
 
-  function deleteCustomAutomationDraft() {
+  async function deleteCustomAutomationDraft() {
     if (!canUseCustomAutomations() || !state.automationCustomDraft) return;
     const id = state.automationCustomDraft.id;
     const name = state.automationCustomDraft.name || "This automation";
-    const items = loadCustomAutomations().filter((item) => item.id !== id);
-    saveCustomAutomations(items);
-    showToast("Custom automation deleted", `${name} was removed.`);
-    showAutomationPicker();
+    const saveButton = $("automationCustomSave");
+    const deleteButton = $("automationCustomDelete");
+    setActionButtonBusy(deleteButton, true, "Deleting…");
+    if (saveButton) saveButton.disabled = true;
+    try {
+      const items = loadCustomAutomations().filter((item) => item.id !== id);
+      await saveCustomAutomations(items);
+      showToast("Custom automation deleted", `${name} was removed.`);
+      showAutomationPicker();
+    } catch (error) {
+      showToast("Custom automation was not deleted", error.message || "Unable to delete draft.", true);
+      setActionButtonBusy(deleteButton, false, "Delete");
+      if (saveButton) saveButton.disabled = false;
+    }
   }
 
   function chooseCustomAutomationStep(stepKey) {
@@ -5366,6 +5449,7 @@
       const response = await state.api.getAutomation();
       state.automationSettings = normalizeAutomationSettings(response?.item || response);
       state.automationSettingsLoaded = true;
+      await maybeMigrateCustomAutomationsFromLocalStorage();
       if (state.automationEditor === "greeting" || state.automationEditor === "ooo") renderAutomationSettings();
       else {
         setAutomationFormBusy(false);

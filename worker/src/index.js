@@ -285,6 +285,7 @@ import {
   defaultAutomationSettings,
   localDayKey,
   parseAutomationChannelIds,
+  parseCustomAutomations,
   parseTimeToMinutes,
   renderAutomationMessage,
   serializeAutomationSettings,
@@ -4055,7 +4056,8 @@ async function updateAutomationSettings(env, workspaceId, payload, principal) {
   if (!isPlainObject(payload)) throw httpError(400, 'Automation settings must be an object.');
   rejectUnknownKeys(payload, new Set([
     'greetingEnabled', 'greetingMessage', 'greetingIntervalHours', 'greetingChannelIds',
-    'oooEnabled', 'oooMessage', 'oooTimezone', 'oooStartTime', 'oooEndTime', 'oooChannelIds'
+    'oooEnabled', 'oooMessage', 'oooTimezone', 'oooStartTime', 'oooEndTime', 'oooChannelIds',
+    'customAutomations'
   ]), 'automation settings');
   const current = await getAutomationSettings(env, workspaceId);
   const next = { ...current };
@@ -4099,6 +4101,9 @@ async function updateAutomationSettings(env, workspaceId, payload, principal) {
       env, workspaceId, payload.oooChannelIds, 'Out of office channels'
     );
   }
+  if (payload.customAutomations !== undefined) {
+    next.customAutomations = parseCustomAutomations(payload.customAutomations);
+  }
   if (next.greetingEnabled && !next.greetingMessage) {
     throw httpError(400, 'Enter a greeting message before enabling greeting automation.');
   }
@@ -4113,44 +4118,88 @@ async function updateAutomationSettings(env, workspaceId, payload, principal) {
   }
   const now = new Date().toISOString();
   const updatedBy = String(principal?.user?.email || principal?.user?.displayName || '').slice(0, 254);
-  await env.DB.prepare(`INSERT INTO workspace_automation_settings
-      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,greeting_channel_ids_json,
-       ooo_enabled,ooo_message,ooo_timezone,ooo_start_time,ooo_end_time,ooo_channel_ids_json,
-       updated_at,updated_by)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
-    ON CONFLICT(workspace_id) DO UPDATE SET
-      greeting_enabled=excluded.greeting_enabled,
-      greeting_message=excluded.greeting_message,
-      greeting_interval_hours=excluded.greeting_interval_hours,
-      greeting_channel_ids_json=excluded.greeting_channel_ids_json,
-      ooo_enabled=excluded.ooo_enabled,
-      ooo_message=excluded.ooo_message,
-      ooo_timezone=excluded.ooo_timezone,
-      ooo_start_time=excluded.ooo_start_time,
-      ooo_end_time=excluded.ooo_end_time,
-      ooo_channel_ids_json=excluded.ooo_channel_ids_json,
-      updated_at=excluded.updated_at,
-      updated_by=excluded.updated_by`)
-    .bind(
-      workspaceId,
-      next.greetingEnabled ? 1 : 0,
-      next.greetingMessage,
-      next.greetingIntervalHours,
-      JSON.stringify(next.greetingChannelIds || []),
-      next.oooEnabled ? 1 : 0,
-      next.oooMessage,
-      next.oooTimezone,
-      next.oooStartTime,
-      next.oooEndTime,
-      JSON.stringify(next.oooChannelIds || []),
-      now,
-      updatedBy
-    ).run();
+  const customAutomationsJson = JSON.stringify(next.customAutomations || []);
+  try {
+    await env.DB.prepare(`INSERT INTO workspace_automation_settings
+        (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,greeting_channel_ids_json,
+         ooo_enabled,ooo_message,ooo_timezone,ooo_start_time,ooo_end_time,ooo_channel_ids_json,
+         custom_automations_json,updated_at,updated_by)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+      ON CONFLICT(workspace_id) DO UPDATE SET
+        greeting_enabled=excluded.greeting_enabled,
+        greeting_message=excluded.greeting_message,
+        greeting_interval_hours=excluded.greeting_interval_hours,
+        greeting_channel_ids_json=excluded.greeting_channel_ids_json,
+        ooo_enabled=excluded.ooo_enabled,
+        ooo_message=excluded.ooo_message,
+        ooo_timezone=excluded.ooo_timezone,
+        ooo_start_time=excluded.ooo_start_time,
+        ooo_end_time=excluded.ooo_end_time,
+        ooo_channel_ids_json=excluded.ooo_channel_ids_json,
+        custom_automations_json=excluded.custom_automations_json,
+        updated_at=excluded.updated_at,
+        updated_by=excluded.updated_by`)
+      .bind(
+        workspaceId,
+        next.greetingEnabled ? 1 : 0,
+        next.greetingMessage,
+        next.greetingIntervalHours,
+        JSON.stringify(next.greetingChannelIds || []),
+        next.oooEnabled ? 1 : 0,
+        next.oooMessage,
+        next.oooTimezone,
+        next.oooStartTime,
+        next.oooEndTime,
+        JSON.stringify(next.oooChannelIds || []),
+        customAutomationsJson,
+        now,
+        updatedBy
+      ).run();
+  } catch (error) {
+    if (!/no such column/i.test(String(error?.message || error))) throw error;
+    if (payload.customAutomations !== undefined) {
+      throw httpError(503, 'Custom automation drafts are not available yet. Apply the latest database migration and try again.');
+    }
+    await env.DB.prepare(`INSERT INTO workspace_automation_settings
+        (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,greeting_channel_ids_json,
+         ooo_enabled,ooo_message,ooo_timezone,ooo_start_time,ooo_end_time,ooo_channel_ids_json,
+         updated_at,updated_by)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+      ON CONFLICT(workspace_id) DO UPDATE SET
+        greeting_enabled=excluded.greeting_enabled,
+        greeting_message=excluded.greeting_message,
+        greeting_interval_hours=excluded.greeting_interval_hours,
+        greeting_channel_ids_json=excluded.greeting_channel_ids_json,
+        ooo_enabled=excluded.ooo_enabled,
+        ooo_message=excluded.ooo_message,
+        ooo_timezone=excluded.ooo_timezone,
+        ooo_start_time=excluded.ooo_start_time,
+        ooo_end_time=excluded.ooo_end_time,
+        ooo_channel_ids_json=excluded.ooo_channel_ids_json,
+        updated_at=excluded.updated_at,
+        updated_by=excluded.updated_by`)
+      .bind(
+        workspaceId,
+        next.greetingEnabled ? 1 : 0,
+        next.greetingMessage,
+        next.greetingIntervalHours,
+        JSON.stringify(next.greetingChannelIds || []),
+        next.oooEnabled ? 1 : 0,
+        next.oooMessage,
+        next.oooTimezone,
+        next.oooStartTime,
+        next.oooEndTime,
+        JSON.stringify(next.oooChannelIds || []),
+        now,
+        updatedBy
+      ).run();
+  }
   await audit(env, principal, 'update', 'automation', workspaceId, {
     greetingEnabled: next.greetingEnabled,
     oooEnabled: next.oooEnabled,
     greetingChannelCount: (next.greetingChannelIds || []).length,
-    oooChannelCount: (next.oooChannelIds || []).length
+    oooChannelCount: (next.oooChannelIds || []).length,
+    customAutomationCount: (next.customAutomations || []).length
   });
   return getAutomationSettings(env, workspaceId);
 }
