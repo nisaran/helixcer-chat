@@ -250,6 +250,7 @@ import {
   sendPlatformNotification
 } from './platform-notifications.js';
 import {
+  WHATSAPP_OPT_IN,
   applyWhatsAppOptInFromInbound,
   assertWhatsAppMarketingAllowed,
   getMessageOptInSettings,
@@ -2331,8 +2332,10 @@ async function ensureWhatsAppConversation(env, workspaceId, channel, recipient, 
     const contactId = crypto.randomUUID();
     const name = String(displayName || recipient).slice(0, 120);
     try {
-      await env.DB.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
-        VALUES (?1,?2,?3,?3,?4)`).bind(contactId, name, now, workspaceId).run();
+      await env.DB.prepare(`INSERT INTO contacts
+          (contact_id,display_name,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+        VALUES (?1,?2,?3,?4,'default',?4,?4,?5)`)
+        .bind(contactId, name, WHATSAPP_OPT_IN, now, workspaceId).run();
       const created = await ensureContactIdentity(env, workspaceId, contactId, {
         platform: 'whatsapp', profileId: recipient, phoneNumber: recipient, displayName: name,
         channelId: channel.channelId, scopedProfileId: recipient, isPrimary: true
@@ -9686,7 +9689,7 @@ async function deleteConversation(env, workspaceId, conversationId, principal) {
 
 async function createContact(env, workspaceId, payload, principal) {
   if (!isPlainObject(payload)) throw httpError(400, 'Contact must be a JSON object.');
-  rejectUnknownKeys(payload, new Set(['displayName', 'name', 'company', 'tags', 'channelId', 'channelProfileId', 'platformIds', 'identities']), 'contact');
+  rejectUnknownKeys(payload, new Set(['displayName', 'name', 'company', 'tags', 'whatsappOptIn', 'channelId', 'channelProfileId', 'platformIds', 'identities']), 'contact');
   if (payload.displayName !== undefined && payload.name !== undefined &&
       String(payload.displayName).trim() !== String(payload.name).trim()) {
     throw httpError(400, 'Display name and name must match when both are supplied.');
@@ -9696,6 +9699,16 @@ async function createContact(env, workspaceId, payload, principal) {
   const displayName = cleanRequired(suppliedName, 'Display name', 120);
   const company = payload.company === undefined ? '' : cleanOptionalText(payload.company, 'Company', 160);
   const tags = payload.tags === undefined ? [] : validateContactTags(payload.tags);
+  let whatsappOptIn = WHATSAPP_OPT_IN;
+  let whatsappOptInSource = 'default';
+  if (payload.whatsappOptIn !== undefined) {
+    const nextOptIn = normalizeWhatsAppOptInStatus(payload.whatsappOptIn);
+    if (payload.whatsappOptIn !== '' && payload.whatsappOptIn != null && !nextOptIn) {
+      throw httpError(400, 'WhatsApp Opt-In must be Opt-In, Opt-Out, or empty.');
+    }
+    whatsappOptIn = nextOptIn || WHATSAPP_OPT_IN;
+    whatsappOptInSource = nextOptIn ? 'manual' : 'default';
+  }
   if (payload.platformIds !== undefined &&
       (payload.identities !== undefined || payload.channelId !== undefined || payload.channelProfileId !== undefined)) {
     throw httpError(400, 'Use platformIds or legacy identity/channel fields, not both.');
@@ -9728,9 +9741,9 @@ async function createContact(env, workspaceId, payload, principal) {
   try {
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO contacts
-          (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
-        VALUES (?1,?2,?3,?4,?5,?5,?6)`)
-        .bind(contactId, displayName, company, JSON.stringify(tags), now, workspaceId),
+          (contact_id,display_name,company,tags_json,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?6,?8)`)
+        .bind(contactId, displayName, company, JSON.stringify(tags), whatsappOptIn, now, whatsappOptInSource, workspaceId),
       ...(flatMutation?.statements || [])
     ]);
   } catch (error) {
@@ -13709,8 +13722,10 @@ async function storeInbound(env, channel, event, rawPayload) {
       const contactId = crypto.randomUUID();
       const name = String(event.displayName || event.channelProfileId).slice(0, 120);
       try {
-        await env.DB.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
-          VALUES (?1,?2,?3,?3,?4)`).bind(contactId, name, now, channel.workspaceId).run();
+        await env.DB.prepare(`INSERT INTO contacts
+            (contact_id,display_name,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+          VALUES (?1,?2,?3,?4,'default',?4,?4,?5)`)
+          .bind(contactId, name, WHATSAPP_OPT_IN, now, channel.workspaceId).run();
         const created = await ensureContactIdentity(env, channel.workspaceId, contactId, {
           platform, profileId, channelId: channel.channelId, scopedProfileId: profileId,
           phoneNumber: platform === 'whatsapp' && /^\d{6,20}$/.test(profileId) ? profileId : '',
@@ -13858,8 +13873,10 @@ async function ingestWhatsAppCoexistenceContacts(env, channel, contactSyncs) {
     if (!identity) {
       const contactId = crypto.randomUUID();
       try {
-        await env.DB.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
-          VALUES (?1,?2,?3,?3,?4)`).bind(contactId, displayName, now, channel.workspaceId).run();
+        await env.DB.prepare(`INSERT INTO contacts
+            (contact_id,display_name,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+          VALUES (?1,?2,?3,?4,'default',?4,?4,?5)`)
+          .bind(contactId, displayName, WHATSAPP_OPT_IN, now, channel.workspaceId).run();
         const created = await ensureContactIdentity(env, channel.workspaceId, contactId, {
           platform: 'whatsapp',
           profileId: phone,
@@ -14015,8 +14032,10 @@ async function storeWhatsAppBusinessAppEcho(env, channel, event, rawPayload) {
         const contactId = crypto.randomUUID();
         const name = String(event.displayName || profileId).slice(0, 120);
         try {
-          await env.DB.prepare(`INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id)
-            VALUES (?1,?2,?3,?3,?4)`).bind(contactId, name, now, channel.workspaceId).run();
+          await env.DB.prepare(`INSERT INTO contacts
+              (contact_id,display_name,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+            VALUES (?1,?2,?3,?4,'default',?4,?4,?5)`)
+            .bind(contactId, name, WHATSAPP_OPT_IN, now, channel.workspaceId).run();
           const created = await ensureContactIdentity(env, channel.workspaceId, contactId, {
             platform: 'whatsapp', profileId, channelId: channel.channelId, scopedProfileId: profileId,
             phoneNumber: /^\d{6,20}$/.test(profileId) ? profileId : '',
@@ -14592,7 +14611,9 @@ async function seedDemo(env, workspaceId, principal) {
   await env.DB.batch([
     env.DB.prepare(`INSERT OR IGNORE INTO channels (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
       VALUES (?1,'Website chat','web_chat',1,'["text"]','{}','DEMO_WEB',?2,?2,?3)`).bind(channelId, now, workspaceId),
-    env.DB.prepare('INSERT INTO contacts (contact_id,display_name,created_at,updated_at,workspace_id) VALUES (?1,?2,?3,?3,?4)').bind(contactId, 'Demo customer', now, workspaceId),
+    env.DB.prepare(`INSERT INTO contacts
+        (contact_id,display_name,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,?3,?4,'default',?4,?4,?5)`).bind(contactId, 'Demo customer', WHATSAPP_OPT_IN, now, workspaceId),
     env.DB.prepare(`INSERT INTO contact_identities
         (identity_id,workspace_id,contact_id,platform,profile_id,display_name,metadata_json,created_at,updated_at)
       VALUES (?1,?2,?3,'web_chat',?4,'Demo customer','{"isPrimary":true}',?5,?5)`)
@@ -15242,9 +15263,9 @@ async function prepareCampaignRecipientTarget(env, workspaceId, channel, platfor
   } else {
     contactId = crypto.randomUUID();
     await env.DB.prepare(`INSERT INTO contacts
-        (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
-      VALUES (?1,?2,?3,?4,?5,?5,?6)`)
-      .bind(contactId, displayName, company, JSON.stringify(tags), now, workspaceId).run();
+        (contact_id,display_name,company,tags_json,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,?3,?4,?5,?6,'default',?6,?6,?7)`)
+      .bind(contactId, displayName, company, JSON.stringify(tags), WHATSAPP_OPT_IN, now, workspaceId).run();
     const created = await ensureContactIdentity(env, workspaceId, contactId, {
       platform, profileId, channelId: channel.channelId, scopedProfileId: profileId,
       phoneNumber: platform === 'whatsapp' ? profileId : '',
@@ -15515,9 +15536,9 @@ async function importInteraktConversation(env, workspaceId, channel, conversatio
   if (!identity) {
     const contactId = crypto.randomUUID();
     await env.DB.prepare(`INSERT INTO contacts
-        (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
-      VALUES (?1,?2,?3,?4,?5,?5,?6)`)
-      .bind(contactId, displayName, company, JSON.stringify(tags), now, workspaceId).run();
+        (contact_id,display_name,company,tags_json,whatsapp_opt_in,whatsapp_opt_in_updated_at,whatsapp_opt_in_source,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,?3,?4,?5,?6,'default',?6,?6,?7)`)
+      .bind(contactId, displayName, company, JSON.stringify(tags), WHATSAPP_OPT_IN, now, workspaceId).run();
     const created = await ensureContactIdentity(env, workspaceId, contactId, {
       platform: 'whatsapp', profileId, channelId: channel.channelId, scopedProfileId: profileId,
       phoneNumber: profileId, displayName, isPrimary: true
