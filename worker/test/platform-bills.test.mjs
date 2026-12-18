@@ -112,6 +112,9 @@ test('platform bills list filters by client, payment status and bill date range'
   assert.equal(all.items.length, 3);
   assert.equal(all.items[0].paymentStatus, 'paid');
   assert.ok(all.items.every(item => item.clientName));
+  assert.ok(all.items.every(item => item.companyName));
+  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.companyName, 'Acme');
+  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.clientName, 'Acme Billing');
 
   const client = await listPlatformInvoices(env, url('?workspaceId=ws-b&pageSize=100'));
   assert.equal(client.total, 1);
