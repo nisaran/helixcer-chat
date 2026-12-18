@@ -8965,11 +8965,11 @@
     }
     if (templateActions) bubble.append(templateActions);
     if (paymentActions) bubble.append(paymentActions);
+    if (interactiveListActions) bubble.append(interactiveListActions);
     const foot = element("div", "message-foot");
     const statusCluster = message.direction === "outbound" ? createOutboundStatusCluster(message) : null;
     foot.append(createMessageFootMain(route, message.timestamp, outboundSender, statusCluster));
     bubble.append(foot);
-    if (interactiveListActions) bubble.append(interactiveListActions);
     const errorText = String(message.error || "").trim();
     if (errorText && ["failed", "error"].includes(String(message.status || "").toLocaleLowerCase())) {
       bubble.append(element("p", "message-error", errorText));
