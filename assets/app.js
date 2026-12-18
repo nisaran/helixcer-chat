@@ -954,11 +954,14 @@
       }
       if (payload?.customAutomations !== undefined) {
         next.customAutomations = Array.isArray(payload.customAutomations)
-          ? payload.customAutomations.map((item) => ({
-            ...item,
-            enabled: false,
-            status: "draft",
-          }))
+          ? payload.customAutomations.map((item) => {
+            const enabled = Boolean(item?.enabled);
+            return {
+              ...item,
+              enabled,
+              status: enabled ? "on" : "off",
+            };
+          })
           : [];
       }
       this.data.automationSettings = next;
@@ -3804,7 +3807,7 @@
           "",
           `${(item.nodes || []).length} steps · ${channelCount} channel${channelCount === 1 ? "" : "s"}`,
         ));
-        const status = element("em", "is-draft", "Draft");
+        const status = element("em", item.enabled ? "is-on" : "", item.enabled ? "On" : "Off");
         card.append(copy, status);
         list.append(card);
       });
@@ -3819,7 +3822,7 @@
       id: newCustomAutomationId(),
       name,
       enabled: false,
-      status: "draft",
+      status: "off",
       channelIds: [],
       updatedAt: new Date().toISOString(),
       nodes: [],
@@ -3828,11 +3831,12 @@
   }
 
   function normalizeCustomAutomationDraft(item = {}) {
+    const enabled = Boolean(item.enabled);
     const draft = {
       id: String(item.id || newCustomAutomationId()),
       name: String(item.name || "Untitled automation").trim() || "Untitled automation",
-      enabled: false,
-      status: "draft",
+      enabled,
+      status: enabled ? "on" : "off",
       channelIds: normalizeAllowedChannelIds(item.channelIds ?? item.channel_ids),
       updatedAt: String(item.updatedAt || item.updated_at || new Date().toISOString()),
       nodes: Array.isArray(item.nodes) ? item.nodes.map((node) => normalizeCustomAutomationNode(node)) : [],
@@ -4973,8 +4977,8 @@
     const draft = state.automationCustomDraft;
     if (!draft) return;
     draft.name = String($("automationCustomName")?.value || "").trim() || "Untitled automation";
-    draft.enabled = false;
-    draft.status = "draft";
+    draft.enabled = Boolean($("automationCustomEnabled")?.checked);
+    draft.status = draft.enabled ? "on" : "off";
     draft.channelIds = selectedAutomationChannelIds("custom");
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
@@ -5085,8 +5089,7 @@
     const empty = $("automationBuilderEmpty");
     if (!draft || !canvas || !edges) return;
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
-    const draftBadge = $("automationCustomDraftBadge");
-    if (draftBadge) draftBadge.textContent = "Draft";
+    if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
     renderAutomationChannelOptions("custom", draft.channelIds || []);
     const channelIds = normalizeAllowedChannelIds(draft.channelIds);
     const hasChannels = channelIds.length > 0;
@@ -5277,11 +5280,16 @@
       await saveCustomAutomations(items);
       state.automationCustomDraft = draft;
       state.automationCustomId = draft.id;
-      showToast("Custom automation saved", `${draft.name} is saved as a draft for this workspace.`);
+      showToast(
+        "Custom automation saved",
+        draft.enabled
+          ? `${draft.name} is on for this workspace.`
+          : `${draft.name} is saved for this workspace.`,
+      );
       renderAutomationCustomSection();
       renderCustomAutomationBuilder();
     } catch (error) {
-      showToast("Custom automation was not saved", error.message || "Unable to save draft.", true);
+      showToast("Custom automation was not saved", error.message || "Unable to save automation.", true);
     } finally {
       setActionButtonBusy(saveButton, false, "Save");
       if (deleteButton) deleteButton.disabled = false;

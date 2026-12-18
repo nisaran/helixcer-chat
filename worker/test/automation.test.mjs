@@ -242,7 +242,7 @@ test('PATCH /api/automation requires channels when enabling greeting', async () 
   database.close();
 });
 
-test('parseCustomAutomations forces draft-only status', () => {
+test('parseCustomAutomations preserves enabled status', () => {
   const parsed = parseCustomAutomations([
     {
       id: 'auto_1',
@@ -252,15 +252,25 @@ test('parseCustomAutomations forces draft-only status', () => {
       channelIds: ['wa-1'],
       nodes: [{ id: 'n1' }],
       edges: []
+    },
+    {
+      id: 'auto_2',
+      name: 'Paused flow',
+      enabled: false,
+      channelIds: ['wa-2'],
+      nodes: [],
+      edges: []
     }
   ]);
-  assert.equal(parsed.length, 1);
-  assert.equal(parsed[0].enabled, false);
-  assert.equal(parsed[0].status, 'draft');
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].enabled, true);
+  assert.equal(parsed[0].status, 'on');
+  assert.equal(parsed[1].enabled, false);
+  assert.equal(parsed[1].status, 'off');
   assert.deepEqual(parsed[0].channelIds, ['wa-1']);
 });
 
-test('PATCH /api/automation stores custom automation drafts', async () => {
+test('PATCH /api/automation stores custom automations with enabled flag', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
   const headers = {
@@ -292,8 +302,8 @@ test('PATCH /api/automation stores custom automation drafts', async () => {
   assert.equal(body.ok, true);
   assert.equal(body.item.customAutomations.length, 1);
   assert.equal(body.item.customAutomations[0].id, 'auto_draft_1');
-  assert.equal(body.item.customAutomations[0].enabled, false);
-  assert.equal(body.item.customAutomations[0].status, 'draft');
+  assert.equal(body.item.customAutomations[0].enabled, true);
+  assert.equal(body.item.customAutomations[0].status, 'on');
 
   const greetingResponse = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation', {
     method: 'PATCH',
@@ -308,5 +318,6 @@ test('PATCH /api/automation stores custom automation drafts', async () => {
   assert.equal(greetingBody.item.greetingMessage, 'Hello again');
   assert.equal(greetingBody.item.customAutomations.length, 1);
   assert.equal(greetingBody.item.customAutomations[0].id, 'auto_draft_1');
+  assert.equal(greetingBody.item.customAutomations[0].enabled, true);
   database.close();
 });

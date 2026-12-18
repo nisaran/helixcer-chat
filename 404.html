@@ -1372,7 +1372,7 @@
             <div class="automation-custom-toolbar">
               <div>
                 <strong>Custom automations</strong>
-                <span class="subtle">Build multi-step flows with triggers, filters, routers, and actions. Saved as drafts for this workspace.</span>
+                <span class="subtle">Build multi-step flows with triggers, filters, routers, and actions.</span>
               </div>
               <button class="primary-button" type="button" id="automationCreateCustom" data-action="automation-create-custom">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -1487,7 +1487,7 @@
               </label>
               <strong id="automationCustomBuilderTitle" class="visually-hidden">Custom automation builder</strong>
             </div>
-            <span class="automation-draft-badge" id="automationCustomDraftBadge">Draft</span>
+            <label class="switch-control"><input type="checkbox" id="automationCustomEnabled"><span aria-hidden="true"></span><em>On</em></label>
             <button class="secondary-button" type="button" id="automationCustomDelete" data-action="automation-custom-delete">Delete</button>
             <button class="primary-button" type="button" id="automationCustomSave" data-action="automation-custom-save">Save</button>
           </div>
@@ -1547,7 +1547,7 @@
               <button class="danger-button" type="button" data-action="automation-builder-delete-node">Delete step</button>
             </aside>
           </div>
-          <p class="subtle automation-builder-note">Custom automations are saved for this workspace as drafts. Execution will be enabled after testing.</p>
+          <p class="subtle automation-builder-note">Turn On and Save to keep this automation active for the selected channels.</p>
         </section>
       </section>
 
