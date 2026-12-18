@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { handleRequest } from '../src/index.js';
+import { handleRequest, runCustomAutomation } from '../src/index.js';
 import {
   automationAppliesToChannel,
   buildWhatsAppInteractiveList,
@@ -396,5 +396,81 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
   assert.equal(greetingBody.item.customAutomations.length, 1);
   assert.equal(greetingBody.item.customAutomations[0].id, 'auto_draft_1');
   assert.equal(greetingBody.item.customAutomations[0].enabled, true);
+  database.close();
+});
+
+test('runCustomAutomation assign_chat sets conversation assignee', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-agent','sub-agent','agent@example.com','Agent Ada','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-agent',?1,'user-agent','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-assign','Assign WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-assign','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-assign','ct-assign','wa-assign','open','','Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const automation = {
+    id: 'auto_assign_1',
+    enabled: true,
+    channelIds: ['wa-assign'],
+    sessionMinutes: 30,
+    nodes: [
+      {
+        id: 'n_trigger',
+        type: 'trigger',
+        stepKey: 'incoming_message',
+        config: { matchMode: 'any', matchText: '' }
+      },
+      {
+        id: 'n_assign',
+        type: 'action',
+        stepKey: 'assign_chat',
+        config: { assignee: 'agent@example.com' }
+      }
+    ],
+    edges: [{ id: 'e1', from: 'n_trigger', to: 'n_assign' }]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-assign',
+    channel: { channelId: 'wa-assign', connectorType: 'whatsapp_cloud', name: 'Assign WhatsApp' },
+    inbound: { conversationId: 'cv-assign', text: 'hello' },
+    inboundText: 'hello',
+    context: { contactName: 'Customer', company: '', channelName: 'Assign WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: null
+  });
+
+  const row = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-assign' AND workspace_id=?1`
+  ).get(workspaceId);
+  assert.equal(row.assigned_to, 'agent@example.com');
+
+  const event = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-assign' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.match(String(event?.text || ''), /Agent Ada/);
   database.close();
 });

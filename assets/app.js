@@ -3920,7 +3920,7 @@
       { key: "send_interactive_list", type: "action", label: "Interactive list", subtitle: "Send a list with optional if conditions", group: "Action" },
       { key: "api_request", type: "action", label: "API request", subtitle: "Call an external HTTP endpoint", group: "Action" },
       { key: "update_contact", type: "action", label: "Update contact", subtitle: "Change contact fields or tags", group: "Action" },
-      { key: "assign_chat", type: "action", label: "Assign conversation", subtitle: "Assign to a team member", group: "Action" },
+      { key: "assign_chat", type: "action", label: "Assign chat", subtitle: "Assign to a team member", group: "Action" },
     ];
   }
 
@@ -4086,7 +4086,14 @@
       return config.value ? `Set ${config.field || "field"}` : "Update contact fields";
     }
     if (stepKey === "assign_chat") {
-      return config.assignee ? `Assign to ${config.assignee}` : "Assign conversation";
+      if (!config.assignee) return "Assign chat";
+      const member = assignmentMembers().find((item) => (
+        item.email === config.assignee || item.displayName === config.assignee
+      ));
+      const label = member
+        ? (member.displayName || member.email)
+        : config.assignee;
+      return `Assign to ${label}`;
     }
     return String(node?.subtitle || automationStepDefaults(stepKey).subtitle || "");
   }
@@ -4886,12 +4893,21 @@
     }
 
     if (stepKey === "assign_chat") {
-      appendMapped("Assignee", {
-        value: config.assignee || "",
-        placeholder: "Team member email or name",
-        maxlength: 120,
-        dataset: { configKey: "assignee" },
-      });
+      const selected = String(config.assignee || "").trim();
+      const options = [
+        { value: "", label: "Select teammate…" },
+        ...assignmentMembers().map((member) => ({
+          value: String(member.email || "").trim(),
+          label: String(member.displayName || member.email || "").trim() || member.email,
+        })).filter((option) => option.value),
+      ];
+      if (selected && !options.some((option) => option.value === selected)) {
+        options.push({ value: selected, label: selected });
+      }
+      host.append(createAutomationMappedFieldLabel(
+        "Assignee",
+        createAutomationSelect(options, selected, { configKey: "assignee" }),
+      ));
       return;
     }
 
@@ -4986,8 +5002,9 @@
       return next;
     }
     if (stepKey === "assign_chat") {
-      setMapped("assignee");
+      setIfPresent("assignee", (value) => String(value || "").trim());
       next.assignee = String(next.assignee || "").trim();
+      delete next.assigneeSource;
       return next;
     }
     return next;
@@ -5435,6 +5452,13 @@
     setAutomationBuilderExpanded(true);
     layoutCustomAutomationFlow(state.automationCustomDraft);
     renderCustomAutomationBuilder();
+    if (hasPermission("team.manage")) {
+      loadTeam().then(() => {
+        const selectedId = state.automationBuilderSelectedNodeId;
+        const selected = state.automationCustomDraft?.nodes?.find((node) => node.id === selectedId);
+        if (selected?.stepKey === "assign_chat") renderAutomationBuilderInspector();
+      }).catch(() => {});
+    }
   }
 
   function createCustomAutomation() {
