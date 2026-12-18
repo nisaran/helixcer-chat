@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-builder-full">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-flow-align">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-automation-builder-full" defer></script>
+  <script src="/assets/app.js?v=20261218-automation-flow-align" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1510,8 +1510,10 @@
               <button type="button" title="Fit view" data-action="automation-builder-fit">⊡</button>
             </aside>
             <div class="automation-builder-canvas-wrap" id="automationBuilderCanvasWrap">
-              <svg class="automation-builder-edges" id="automationBuilderEdges" aria-hidden="true"></svg>
-              <div class="automation-builder-canvas" id="automationBuilderCanvas"></div>
+              <div class="automation-builder-scale" id="automationBuilderScale">
+                <svg class="automation-builder-edges" id="automationBuilderEdges" aria-hidden="true"></svg>
+                <div class="automation-builder-canvas" id="automationBuilderCanvas"></div>
+              </div>
               <div class="automation-builder-empty" id="automationBuilderEmpty" hidden>
                 <p class="eyebrow">Start from scratch</p>
                 <strong>Add a trigger to begin</strong>
