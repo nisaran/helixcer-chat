@@ -179,3 +179,120 @@ export function shouldSendOutOfOffice({ enabled, timezone, startTime, endTime, n
   }
   return isWithinDailyWindow(localMinutes, start, end);
 }
+
+export function normalizeAutomationMatchMode(raw) {
+  const mode = String(raw || '').trim().toLowerCase();
+  if (mode === 'exact' || mode === 'equal' || mode === 'equals' || mode === 'equal_to') return 'exact';
+  if (mode === 'contains' || mode === 'contain' || mode === 'includes') return 'contains';
+  return 'any';
+}
+
+export function matchAutomationText(mode, haystack, needle) {
+  const normalized = normalizeAutomationMatchMode(mode);
+  const text = String(haystack || '');
+  const value = String(needle || '');
+  if (normalized === 'any') return true;
+  if (!value) return false;
+  if (normalized === 'exact') return text.trim().toLowerCase() === value.trim().toLowerCase();
+  return text.toLowerCase().includes(value.toLowerCase());
+}
+
+export function inboundMessageText(inbound) {
+  return String(
+    inbound?.message?.text
+    || inbound?.preview
+    || inbound?.text
+    || ''
+  ).trim();
+}
+
+export function customAutomationTriggerMatches(automation, inboundText) {
+  const nodes = Array.isArray(automation?.nodes) ? automation.nodes : [];
+  const trigger = nodes.find((node) => {
+    const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+    const type = String(node?.type || '').trim();
+    return type === 'trigger'
+      || stepKey === 'incoming_message'
+      || stepKey === 'message_received';
+  });
+  if (!trigger) return false;
+  const config = trigger.config && typeof trigger.config === 'object' ? trigger.config : {};
+  return matchAutomationText(config.matchMode ?? config.match_mode, inboundText, config.matchText ?? config.match_text);
+}
+
+export function filterInteractiveListRows(rows, inboundText) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list
+    .map((row, index) => ({
+      id: String(row?.id || `row_${index + 1}`).trim().slice(0, 200) || `row_${index + 1}`,
+      title: String(row?.title || '').trim().slice(0, 24),
+      description: String(row?.description || '').trim().slice(0, 72),
+      ifMode: normalizeAutomationMatchMode(row?.ifMode ?? row?.if_mode),
+      ifValue: String(row?.ifValue ?? row?.if_value ?? '').trim()
+    }))
+    .filter((row) => row.title)
+    .filter((row) => matchAutomationText(row.ifMode, inboundText, row.ifValue))
+    .slice(0, 10);
+}
+
+export function buildWhatsAppInteractiveList(config = {}, inboundText = '') {
+  const body = String(config.body || config.message || '').trim().slice(0, 1024)
+    || 'Please choose an option:';
+  const buttonLabel = String(config.buttonLabel || config.button_label || 'Options').trim().slice(0, 20) || 'Options';
+  const header = String(config.header || '').trim().slice(0, 60);
+  const footer = String(config.footer || '').trim().slice(0, 60);
+  const rows = filterInteractiveListRows(config.rows, inboundText);
+  if (!rows.length) return null;
+  const interactive = {
+    type: 'list',
+    body: { text: body },
+    action: {
+      button: buttonLabel,
+      sections: [{
+        title: 'Options',
+        rows: rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          ...(row.description ? { description: row.description } : {})
+        }))
+      }]
+    }
+  };
+  if (header) interactive.header = { type: 'text', text: header };
+  if (footer) interactive.footer = { text: footer };
+  return {
+    interactive,
+    previewText: `List · ${buttonLabel}`,
+    rows,
+    body,
+    header,
+    footer,
+    buttonLabel
+  };
+}
+
+export function nextCustomAutomationNodes(automation, fromNodeId) {
+  const edges = Array.isArray(automation?.edges) ? automation.edges : [];
+  const nodes = Array.isArray(automation?.nodes) ? automation.nodes : [];
+  const byId = new Map(nodes.map((node) => [String(node?.id || ''), node]));
+  return edges
+    .filter((edge) => String(edge?.from || '') === String(fromNodeId || ''))
+    .map((edge) => byId.get(String(edge?.to || '')))
+    .filter(Boolean);
+}
+
+export function customAutomationTriggerNode(automation) {
+  const nodes = Array.isArray(automation?.nodes) ? automation.nodes : [];
+  return nodes.find((node) => {
+    const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+    const type = String(node?.type || '').trim();
+    return type === 'trigger'
+      || stepKey === 'incoming_message'
+      || stepKey === 'message_received';
+  }) || null;
+}
+
+export function enabledCustomAutomationsForChannel(settings, channelId) {
+  const list = Array.isArray(settings?.customAutomations) ? settings.customAutomations : [];
+  return list.filter((item) => item?.enabled && automationAppliesToChannel(item.channelIds, channelId));
+}

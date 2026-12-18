@@ -282,8 +282,15 @@ import {
 import {
   AUTOMATION_TIMEZONES,
   automationAppliesToChannel,
+  buildWhatsAppInteractiveList,
+  customAutomationTriggerMatches,
+  customAutomationTriggerNode,
   defaultAutomationSettings,
+  enabledCustomAutomationsForChannel,
+  inboundMessageText,
   localDayKey,
+  matchAutomationText,
+  nextCustomAutomationNodes,
   parseAutomationChannelIds,
   parseCustomAutomations,
   parseTimeToMinutes,
@@ -4210,7 +4217,8 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
   const inboundMessageId = inbound?.messageId || inbound?.message?.messageId || '';
   if (!workspaceId || !conversationId) return;
   const settings = await getAutomationSettings(env, workspaceId);
-  if (!settings.greetingEnabled && !settings.oooEnabled) return;
+  const customForChannel = enabledCustomAutomationsForChannel(settings, channel?.channelId);
+  if (!settings.greetingEnabled && !settings.oooEnabled && !customForChannel.length) return;
 
   const previous = await env.DB.prepare(`SELECT MAX(timestamp) AS previous_at FROM messages
     WHERE workspace_id=?1 AND conversation_id=?2 AND direction='inbound'
@@ -4231,6 +4239,17 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     user: { userId: 'automation', email: '', displayName: 'Automation' },
     workspace: { workspaceId }
   };
+  const inboundText = inboundMessageText(inbound);
+
+  const logAutomationSend = async (ruleType, messageId) => {
+    const now = new Date().toISOString();
+    let dayKey = '';
+    try { dayKey = localDayKey(new Date(), settings.oooTimezone); } catch { dayKey = now.slice(0, 10); }
+    await env.DB.prepare(`INSERT INTO automation_send_log
+      (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+      VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+      .bind(crypto.randomUUID(), workspaceId, conversationId, ruleType, messageId, now, dayKey).run();
+  };
 
   const sendAutomation = async (ruleType, template) => {
     const text = renderAutomationMessage(template, context);
@@ -4243,13 +4262,7 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       message: created.message
     });
     await sendOrQueue(env, created.message.messageId);
-    const now = new Date().toISOString();
-    let dayKey = '';
-    try { dayKey = localDayKey(new Date(), settings.oooTimezone); } catch { dayKey = now.slice(0, 10); }
-    await env.DB.prepare(`INSERT INTO automation_send_log
-      (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
-      VALUES (?1,?2,?3,?4,?5,?6,?7)`)
-      .bind(crypto.randomUUID(), workspaceId, conversationId, ruleType, created.message.messageId, now, dayKey).run();
+    await logAutomationSend(ruleType, created.message.messageId);
     return created.message;
   };
 
@@ -4282,6 +4295,245 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       .bind(workspaceId, conversationId, dayKey).first();
     if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
   }
+
+  for (const automation of customForChannel) {
+    try {
+      await runCustomAutomation(env, {
+        workspaceId,
+        conversationId,
+        channel,
+        inbound,
+        inboundText,
+        context,
+        principal,
+        automation,
+        logAutomationSend
+      });
+    } catch (error) {
+      console.error('custom_automation_failed', {
+        workspaceId,
+        conversationId,
+        automationId: automation?.id || '',
+        message: String(error?.message || error)
+      });
+    }
+  }
+}
+
+async function runCustomAutomation(env, {
+  workspaceId,
+  conversationId,
+  channel,
+  inboundText,
+  context,
+  principal,
+  automation,
+  logAutomationSend
+}) {
+  if (!customAutomationTriggerMatches(automation, inboundText)) return;
+  const trigger = customAutomationTriggerNode(automation);
+  if (!trigger) return;
+  const ruleType = `custom:${String(automation.id || '').slice(0, 80)}`;
+  const recent = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+    WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type=?3
+      AND sent_at>=?4 LIMIT 1`)
+    .bind(workspaceId, conversationId, ruleType, new Date(Date.now() - (30 * 1000)).toISOString())
+    .first();
+  if (recent) return;
+
+  const queue = nextCustomAutomationNodes(automation, trigger.id);
+  const visited = new Set();
+  while (queue.length) {
+    const node = queue.shift();
+    const nodeId = String(node?.id || '');
+    if (!nodeId || visited.has(nodeId)) continue;
+    visited.add(nodeId);
+    const stepKey = String(node.stepKey || node.step_key || '').trim();
+    const type = String(node.type || '').trim();
+    const config = node.config && typeof node.config === 'object' ? node.config : {};
+
+    if (type === 'filter' || stepKey === 'filter_values' || stepKey === 'if_condition') {
+      const field = String(config.field || 'message').trim().toLowerCase();
+      const haystack = field === 'message' || !field ? inboundText : inboundText;
+      if (!matchAutomationText(config.matchMode ?? config.match_mode, haystack, config.matchText ?? config.match_text)) {
+        continue;
+      }
+      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      continue;
+    }
+
+    if (type === 'router' || stepKey === 'router') {
+      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      continue;
+    }
+
+    if (stepKey === 'send_reply' || (type === 'action' && stepKey === 'send_reply')) {
+      const template = String(config.message || '').trim();
+      if (!template) continue;
+      const text = renderAutomationMessage(template, context);
+      if (!text) continue;
+      const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, principal, crypto.randomUUID());
+      await broadcast(env, workspaceId, {
+        type: 'message.created',
+        conversationId,
+        messageId: created.message.messageId,
+        message: created.message
+      });
+      await sendOrQueue(env, created.message.messageId);
+      await logAutomationSend(ruleType, created.message.messageId);
+      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      continue;
+    }
+
+    if (stepKey === 'send_interactive_list') {
+      if (String(channel?.connectorType || '') !== 'whatsapp_cloud') {
+        console.warn('custom_automation_list_skipped_non_whatsapp', {
+          workspaceId,
+          automationId: automation.id,
+          connectorType: channel?.connectorType || ''
+        });
+        continue;
+      }
+      const renderedConfig = {
+        ...config,
+        header: renderAutomationMessage(config.header || '', context),
+        body: renderAutomationMessage(config.body || '', context),
+        footer: renderAutomationMessage(config.footer || '', context),
+        buttonLabel: String(config.buttonLabel || config.button_label || 'Options'),
+        rows: Array.isArray(config.rows) ? config.rows : []
+      };
+      const created = await createOutboundInteractiveList(
+        env,
+        workspaceId,
+        conversationId,
+        renderedConfig,
+        inboundText,
+        principal
+      );
+      if (created?.message) {
+        await broadcast(env, workspaceId, {
+          type: 'message.created',
+          conversationId,
+          messageId: created.message.messageId,
+          message: created.message
+        });
+        await sendOrQueue(env, created.message.messageId);
+        await logAutomationSend(ruleType, created.message.messageId);
+      }
+      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      continue;
+    }
+
+    // Unknown / unsupported action types are skipped without stopping the graph walk.
+    queue.push(...nextCustomAutomationNodes(automation, nodeId));
+  }
+}
+
+async function createOutboundInteractiveList(env, workspaceId, conversationId, config, inboundText, principal) {
+  const built = buildWhatsAppInteractiveList(config, inboundText);
+  if (!built) return null;
+  await assertConversationChannelAccess(env, workspaceId, conversationId, principal);
+  const target = await conversationDeliveryTarget(env, workspaceId, conversationId, {});
+  assertPrincipalChannelAccess(principal, target.channel_id);
+  if (target.connectorType !== 'whatsapp_cloud') {
+    throw httpError(409, 'Interactive lists are available only for WhatsApp conversations.');
+  }
+  if (!target.enabled) throw httpError(409, 'The WhatsApp channel is disabled.');
+  assertFreeformReplyAllowed(target.connectorType, target.last_inbound_at);
+  const sender = outboundSenderAttribution(principal);
+  const now = new Date().toISOString();
+  const messageId = crypto.randomUUID();
+  const storedPayload = {
+    interactiveList: {
+      header: built.header,
+      body: built.body,
+      footer: built.footer,
+      buttonLabel: built.buttonLabel,
+      rows: built.rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        description: row.description || ''
+      }))
+    },
+    senderName: sender.name
+  };
+  const encryptedPayload = await encryptOutboundPayload(
+    { interactiveList: storedPayload.interactiveList },
+    env.CHANNEL_CREDENTIALS_KEY,
+    workspaceId,
+    messageId
+  );
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO messages (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+        status,timestamp,payload_json,workspace_id,sender_login,sender_name)
+      VALUES (?1,?2,?3,?4,?5,'outbound','interactive_list',?6,'pending',?7,?8,?9,?10,?11)`)
+      .bind(
+        messageId,
+        conversationId,
+        target.contact_id,
+        target.channel_id,
+        target.identity_id,
+        built.previewText,
+        now,
+        JSON.stringify(storedPayload),
+        workspaceId,
+        sender.login,
+        sender.name
+      ),
+    env.DB.prepare(`INSERT INTO outbound_payloads (message_id,workspace_id,encrypted_payload,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?4)`).bind(messageId, workspaceId, encryptedPayload, now),
+    env.DB.prepare(`INSERT INTO outbox (outbox_id,message_id,attempts,max_attempts,next_attempt_at,status,last_error,created_at,updated_at,workspace_id)
+      VALUES (?1,?2,0,6,?3,'pending','',?4,?4,?5)`)
+      .bind(crypto.randomUUID(), messageId, now, now, workspaceId),
+    env.DB.prepare(`UPDATE conversations SET channel_id=?3,identity_id=?4,last_message_at=?5,updated_at=?5
+      WHERE conversation_id=?1 AND workspace_id=?2`)
+      .bind(conversationId, workspaceId, target.channel_id, target.identity_id, now)
+  ]);
+  if (target.identity_id) {
+    await touchIdentityBinding(env, workspaceId, target.identity_id, target.channel_id, 'outbound', conversationId, now);
+  }
+  return {
+    message: {
+      messageId,
+      conversationId,
+      channelId: target.channel_id,
+      contactIdentityId: target.identity_id || '',
+      identityId: target.identity_id || '',
+      direction: 'outbound',
+      messageType: 'interactive_list',
+      text: built.previewText,
+      status: 'pending',
+      timestamp: now,
+      senderName: sender.name,
+      senderLogin: sender.login,
+      interactiveList: interactiveListMessageView(storedPayload),
+      connectorType: target.connectorType,
+      channelName: target.channel_name || '',
+      channelProfileId: target.channel_profile_id || ''
+    }
+  };
+}
+
+function interactiveListMessageView(payload) {
+  const value = isPlainObject(payload?.interactiveList) ? payload.interactiveList : null;
+  if (!value) return null;
+  const rows = Array.isArray(value.rows)
+    ? value.rows
+      .map((row, index) => ({
+        id: String(row?.id || `row_${index + 1}`).slice(0, 200),
+        title: String(row?.title || '').slice(0, 24),
+        description: String(row?.description || '').slice(0, 72)
+      }))
+      .filter((row) => row.title)
+    : [];
+  if (!rows.length) return null;
+  return {
+    header: String(value.header || '').slice(0, 60),
+    body: String(value.body || '').slice(0, 1024),
+    footer: String(value.footer || '').slice(0, 60),
+    buttonLabel: String(value.buttonLabel || 'Options').slice(0, 20) || 'Options',
+    rows
+  };
 }
 
 function workspaceProfileView(row) {
@@ -9171,6 +9423,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
     const payload = safeJsonParse(row.payload_json, {});
     const template = row.message_type === 'template' ? templateMessageView(payload) : null;
     const paymentRequest = row.message_type === 'payment_request' ? paymentRequestMessageView(payload) : null;
+    const interactiveList = row.message_type === 'interactive_list' ? interactiveListMessageView(payload) : null;
     const senderName = messageSenderNameView(row, payload);
     const senderLogin = messageSenderLoginView(row, payload);
     const event = row.direction === 'internal' && isPlainObject(payload)
@@ -9196,6 +9449,7 @@ async function listMessages(env, workspaceId, conversationId, url) {
       attachment: messageAttachmentView(row.message_type, payload, row.message_id),
       ...(template ? { template } : {}),
       ...(paymentRequest ? { paymentRequest } : {}),
+      ...(interactiveList ? { interactiveList } : {}),
       ...(event ? { event } : {}),
       referral: messageReferralView(payload, row.provider_message_id),
       ...((() => {
@@ -12845,6 +13099,17 @@ async function dispatchOutbound(env, messageId) {
       throw nonRetryableError('The encrypted payment request payload could not be decrypted.');
     }
     result = await sendWhatsAppPaymentRequest(env, channel, row.channel_profile_id, outbound.paymentRequest, messageId);
+  } else if (channel.connectorType === 'whatsapp_cloud' && row.message_type === 'interactive_list') {
+    const stored = await env.DB.prepare(`SELECT encrypted_payload FROM outbound_payloads
+      WHERE message_id=?1 AND workspace_id=?2`).bind(messageId, row.workspace_id).first();
+    if (!stored?.encrypted_payload) throw nonRetryableError('The encrypted interactive list payload is unavailable.');
+    let outbound;
+    try {
+      outbound = await decryptOutboundPayload(stored.encrypted_payload, env.CHANNEL_CREDENTIALS_KEY, row.workspace_id, messageId);
+    } catch {
+      throw nonRetryableError('The encrypted interactive list payload could not be decrypted.');
+    }
+    result = await sendWhatsAppInteractiveList(env, channel, row.channel_profile_id, outbound.interactiveList, messageId);
   } else if (channel.connectorType === 'whatsapp_cloud' && ['image', 'video', 'audio', 'document'].includes(row.message_type)) {
     const stored = await env.DB.prepare(`SELECT encrypted_payload FROM outbound_payloads
       WHERE message_id=?1 AND workspace_id=?2`).bind(messageId, row.workspace_id).first();
@@ -13059,6 +13324,44 @@ async function sendWhatsAppPaymentRequest(env, channel, recipient, paymentReques
     interactive,
     messageId
   );
+  const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = safeJsonParse(await response.text(), {});
+  if (!response.ok) {
+    const code = data?.error?.code ? ` (${data.error.code})` : '';
+    const providerMessage = String(data?.error?.message || `HTTP ${response.status}`).slice(0, 300);
+    const error = new Error(`WhatsApp API${code}: ${providerMessage}`);
+    error.retryable = isRetryableWhatsAppStatus(response.status);
+    throw error;
+  }
+  return { status: 'submitted', providerMessageId: data.messages?.[0]?.id || '', httpStatus: response.status };
+}
+
+async function sendWhatsAppInteractiveList(env, channel, recipient, interactiveList, messageId) {
+  const credentials = await readChannelCredentials(env, channel);
+  const token = credentials.accessToken;
+  const phoneNumberId = channel.config?.phoneNumberId;
+  if (!token || !phoneNumberId) throw nonRetryableError('WhatsApp credentials are not configured.');
+  // Rows were already filtered when the outbound message was created; do not re-apply ifMode here.
+  const built = buildWhatsAppInteractiveList({
+    ...(interactiveList || {}),
+    rows: Array.isArray(interactiveList?.rows)
+      ? interactiveList.rows.map((row) => ({ ...row, ifMode: 'any', ifValue: '' }))
+      : []
+  }, '');
+  if (!built?.interactive) throw nonRetryableError('The interactive list payload is invalid.');
+  const version = metaApiVersion(channel.config?.apiVersion);
+  const body = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: normalizeWhatsAppRecipient(recipient),
+    type: 'interactive',
+    interactive: built.interactive,
+    ...(messageId ? { biz_opaque_callback_data: String(messageId).slice(0, 512) } : {})
+  };
   const response = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(phoneNumberId)}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

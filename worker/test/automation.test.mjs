@@ -5,7 +5,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { handleRequest } from '../src/index.js';
 import {
   automationAppliesToChannel,
+  buildWhatsAppInteractiveList,
+  customAutomationTriggerMatches,
+  enabledCustomAutomationsForChannel,
   isWithinDailyWindow,
+  matchAutomationText,
   parseAutomationChannelIds,
   parseCustomAutomations,
   parseTimeToMinutes,
@@ -268,6 +272,44 @@ test('parseCustomAutomations preserves enabled status', () => {
   assert.equal(parsed[1].enabled, false);
   assert.equal(parsed[1].status, 'off');
   assert.deepEqual(parsed[0].channelIds, ['wa-1']);
+});
+
+test('custom automation matching and interactive list payload', () => {
+  assert.equal(matchAutomationText('any', 'Hi', ''), true);
+  assert.equal(matchAutomationText('exact', 'Hi', 'hi'), true);
+  assert.equal(matchAutomationText('contains', 'Hello there', 'lo th'), true);
+  assert.equal(matchAutomationText('contains', 'Hello', 'bye'), false);
+
+  const automation = {
+    enabled: true,
+    channelIds: ['wa-1'],
+    nodes: [{
+      id: 't1',
+      type: 'trigger',
+      stepKey: 'incoming_message',
+      config: { matchMode: 'any', matchText: '' }
+    }],
+    edges: []
+  };
+  assert.equal(customAutomationTriggerMatches(automation, 'Hi'), true);
+  assert.deepEqual(
+    enabledCustomAutomationsForChannel({ customAutomations: [automation] }, 'wa-1').map((item) => item.channelIds),
+    [['wa-1']]
+  );
+  assert.equal(enabledCustomAutomationsForChannel({ customAutomations: [automation] }, 'wa-2').length, 0);
+
+  const list = buildWhatsAppInteractiveList({
+    body: 'Pick one',
+    buttonLabel: 'Menu',
+    rows: [
+      { id: 'a', title: 'Alpha', ifMode: 'any' },
+      { id: 'b', title: 'Beta', ifMode: 'exact', ifValue: 'Beta only' }
+    ]
+  }, 'hello');
+  assert.equal(list.interactive.type, 'list');
+  assert.equal(list.interactive.action.button, 'Menu');
+  assert.equal(list.interactive.action.sections[0].rows.length, 1);
+  assert.equal(list.interactive.action.sections[0].rows[0].title, 'Alpha');
 });
 
 test('PATCH /api/automation stores custom automations with enabled flag', async () => {
