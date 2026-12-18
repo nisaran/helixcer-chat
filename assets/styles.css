@@ -3496,23 +3496,20 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .message-interactive-list-actions {
   display: grid;
-  /* Solid rgba keeps separators visible where color-mix is unsupported. */
-  border-top: 1px solid rgba(17, 27, 33, .22);
-  border-bottom: 1px solid rgba(17, 27, 33, .22);
+  /* Mid grey reads on white + green bubbles in light and dark schemes. */
+  border-top: 1px solid #9aa4ae;
+  border-bottom: 1px solid #9aa4ae;
   margin: 4px -14px 0;
 }
 .message-row.is-outbound .message-interactive-list-actions {
-  border-top-color: rgba(11, 20, 26, .28);
-  border-bottom-color: rgba(11, 20, 26, .28);
+  border-top-color: #9aa4ae;
+  border-bottom-color: #9aa4ae;
 }
 @media (prefers-color-scheme: dark) {
-  .message-interactive-list-actions {
-    border-top-color: rgba(255, 255, 255, .34);
-    border-bottom-color: rgba(255, 255, 255, .34);
-  }
+  .message-interactive-list-actions,
   .message-row.is-outbound .message-interactive-list-actions {
-    border-top-color: rgba(255, 255, 255, .28);
-    border-bottom-color: rgba(255, 255, 255, .28);
+    border-top-color: #9aa4ae;
+    border-bottom-color: #9aa4ae;
   }
 }
 .message-interactive-list-action {
