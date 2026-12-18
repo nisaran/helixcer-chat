@@ -33,6 +33,12 @@ export function automationAppliesToChannel(channelIds, channelId) {
   return Boolean(id) && ids.includes(id);
 }
 
+export function normalizeAutomationSessionMinutes(raw, fallback = 30) {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(1440, Math.max(1, Math.round(value)));
+}
+
 export function parseCustomAutomations(raw) {
   let list = raw;
   if (typeof list === 'string' && list.trim()) {
@@ -55,6 +61,16 @@ export function parseCustomAutomations(raw) {
         enabled,
         status: enabled ? 'on' : 'off',
         channelIds: parseAutomationChannelIds(item.channelIds ?? item.channel_ids),
+        sessionMinutes: normalizeAutomationSessionMinutes(
+          item.sessionMinutes ?? item.session_minutes,
+          30
+        ),
+        sessionExpiredMessage: String(
+          item.sessionExpiredMessage ?? item.session_expired_message ?? ''
+        ).trim().slice(0, 4096),
+        invalidReplyMessage: String(
+          item.invalidReplyMessage ?? item.invalid_reply_message ?? ''
+        ).trim().slice(0, 4096),
         nodes: Array.isArray(item.nodes) ? item.nodes : [],
         edges: Array.isArray(item.edges) ? item.edges : [],
         updatedAt: String(item.updatedAt || item.updated_at || '')
@@ -202,8 +218,38 @@ export function inboundMessageText(inbound) {
     inbound?.message?.text
     || inbound?.preview
     || inbound?.text
+    || inbound?.listReplyTitle
+    || inbound?.buttonReplyTitle
     || ''
   ).trim();
+}
+
+export function inboundInteractiveReplyId(inbound) {
+  return String(
+    inbound?.listReplyId
+    || inbound?.buttonReplyId
+    || inbound?.message?.interactive?.list_reply?.id
+    || inbound?.message?.interactive?.button_reply?.id
+    || inbound?.interactive?.list_reply?.id
+    || inbound?.interactive?.button_reply?.id
+    || ''
+  ).trim();
+}
+
+/** True when an inbound reply matches the options of a waiting interactive-list node. */
+export function interactiveListReplyMatches(node, inboundText, replyId = '') {
+  const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+  if (stepKey !== 'send_interactive_list') return true;
+  const config = node?.config && typeof node.config === 'object' ? node.config : {};
+  const rows = Array.isArray(config.rows) ? config.rows : [];
+  if (!rows.length) return Boolean(String(inboundText || '').trim() || replyId);
+  const needle = String(inboundText || '').trim().toLowerCase();
+  const id = String(replyId || '').trim().toLowerCase();
+  return rows.some((row) => {
+    const rowId = String(row?.id || '').trim().toLowerCase();
+    const title = String(row?.title || '').trim().toLowerCase();
+    return (id && rowId && id === rowId) || (needle && title && needle === title);
+  });
 }
 
 export function customAutomationTriggerMatches(automation, inboundText) {

@@ -3826,6 +3826,12 @@
     return `auto_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  function normalizeAutomationSessionMinutes(raw, fallback = 30) {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return fallback;
+    return Math.min(1440, Math.max(1, Math.round(value)));
+  }
+
   function defaultCustomAutomationDraft(name = "New custom automation") {
     return {
       id: newCustomAutomationId(),
@@ -3833,6 +3839,9 @@
       enabled: false,
       status: "off",
       channelIds: [],
+      sessionMinutes: 30,
+      sessionExpiredMessage: "",
+      invalidReplyMessage: "",
       updatedAt: new Date().toISOString(),
       nodes: [],
       edges: [],
@@ -3847,6 +3856,16 @@
       enabled,
       status: enabled ? "on" : "off",
       channelIds: normalizeAllowedChannelIds(item.channelIds ?? item.channel_ids),
+      sessionMinutes: normalizeAutomationSessionMinutes(
+        item.sessionMinutes ?? item.session_minutes,
+        30
+      ),
+      sessionExpiredMessage: String(
+        item.sessionExpiredMessage ?? item.session_expired_message ?? ""
+      ).trim().slice(0, 4096),
+      invalidReplyMessage: String(
+        item.invalidReplyMessage ?? item.invalid_reply_message ?? ""
+      ).trim().slice(0, 4096),
       updatedAt: String(item.updatedAt || item.updated_at || new Date().toISOString()),
       nodes: Array.isArray(item.nodes) ? item.nodes.map((node) => normalizeCustomAutomationNode(node)) : [],
       edges: Array.isArray(item.edges)
@@ -5085,6 +5104,16 @@
     draft.enabled = Boolean($("automationCustomEnabled")?.checked);
     draft.status = draft.enabled ? "on" : "off";
     draft.channelIds = selectedAutomationChannelIds("custom");
+    draft.sessionMinutes = normalizeAutomationSessionMinutes(
+      $("automationSessionMinutes")?.value,
+      draft.sessionMinutes || 30
+    );
+    draft.sessionExpiredMessage = String($("automationSessionExpiredMessage")?.value || "")
+      .trim()
+      .slice(0, 4096);
+    draft.invalidReplyMessage = String($("automationInvalidReplyMessage")?.value || "")
+      .trim()
+      .slice(0, 4096);
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
       if (node) {
@@ -5197,6 +5226,15 @@
     const layout = AUTOMATION_FLOW_LAYOUT;
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
     if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
+    if ($("automationSessionMinutes")) {
+      $("automationSessionMinutes").value = String(draft.sessionMinutes || 30);
+    }
+    if ($("automationSessionExpiredMessage")) {
+      $("automationSessionExpiredMessage").value = draft.sessionExpiredMessage || "";
+    }
+    if ($("automationInvalidReplyMessage")) {
+      $("automationInvalidReplyMessage").value = draft.invalidReplyMessage || "";
+    }
     renderAutomationChannelOptions("custom", draft.channelIds || []);
     const channelIds = normalizeAllowedChannelIds(draft.channelIds);
     const hasChannels = channelIds.length > 0;
@@ -26856,6 +26894,12 @@
       updateAutomationSelectAllLabel("custom");
       renderCustomAutomationBuilder();
     });
+    ["automationSessionMinutes", "automationSessionExpiredMessage", "automationInvalidReplyMessage"]
+      .forEach((id) => {
+        $(id)?.addEventListener("change", () => {
+          syncCustomAutomationDraftFromDom();
+        });
+      });
     $("automationBuilderCanvasWrap")?.addEventListener("wheel", (event) => {
       if (!state.automationCustomDraft || $("automationCustomBuilder")?.hidden) return;
       event.preventDefault();

@@ -1503,6 +1503,26 @@
             <p class="field-hint" id="automationCustomChannelEmpty" hidden>No messaging channels are configured yet.</p>
             <p class="field-hint" id="automationCustomChannelRequiredHint">Choose one or more channels to start building this automation.</p>
           </div>
+          <div class="automation-builder-session" id="automationBuilderSession">
+            <div class="automation-builder-session-head">
+              <strong>Conversation session</strong>
+              <span class="subtle">After each outbound automation message, only continue this flow while the session is open. A later inbound starts a new run.</span>
+            </div>
+            <div class="automation-builder-session-grid">
+              <label class="field-label" for="automationSessionMinutes">
+                Session time (minutes)
+                <input class="text-field" type="number" id="automationSessionMinutes" min="1" max="1440" step="1" value="30">
+              </label>
+              <label class="field-label" for="automationSessionExpiredMessage">
+                Session expired message
+                <textarea class="text-field" id="automationSessionExpiredMessage" rows="2" maxlength="4096" placeholder="Your previous options expired. Please send a new message to start again."></textarea>
+              </label>
+              <label class="field-label" for="automationInvalidReplyMessage">
+                Invalid reply message
+                <textarea class="text-field" id="automationInvalidReplyMessage" rows="2" maxlength="4096" placeholder="That reply was not recognized. Please choose one of the options above."></textarea>
+              </label>
+            </div>
+          </div>
           <div class="automation-builder-layout">
             <aside class="automation-builder-tools" aria-label="Builder tools">
               <button type="button" title="Zoom in" data-action="automation-builder-zoom-in">+</button>
