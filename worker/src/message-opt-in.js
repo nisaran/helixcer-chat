@@ -59,6 +59,16 @@ export function normalizeWhatsAppOptInStatus(value) {
   return '';
 }
 
+/** Empty / Not set is treated as Opt-In for campaigns and API sends. */
+export function effectiveWhatsAppOptInStatus(value) {
+  const normalized = normalizeWhatsAppOptInStatus(value);
+  return normalized || WHATSAPP_OPT_IN;
+}
+
+export function isWhatsAppMarketingOptedOut(value) {
+  return normalizeWhatsAppOptInStatus(value) === WHATSAPP_OPT_OUT;
+}
+
 export function defaultMessageOptInSettings(workspaceId = '') {
   return {
     workspaceId: String(workspaceId || ''),
@@ -205,6 +215,7 @@ export async function applyWhatsAppOptInFromInbound(env, channel, inbound) {
 
 /**
  * Block campaign / external API WhatsApp sends when the contact has opted out.
+ * Empty / Not set is treated as Opt-In.
  */
 export async function assertWhatsAppMarketingAllowed(env, workspaceId, contactId, { channel } = {}) {
   if (channel && channel.connectorType && channel.connectorType !== 'whatsapp_cloud') return;
@@ -221,7 +232,7 @@ export async function assertWhatsAppMarketingAllowed(env, workspaceId, contactId
     if (/no such column|no such table/i.test(String(error?.message || error))) return;
     throw error;
   }
-  if (normalizeWhatsAppOptInStatus(row?.whatsapp_opt_in) === WHATSAPP_OPT_OUT) {
+  if (isWhatsAppMarketingOptedOut(row?.whatsapp_opt_in)) {
     throw httpError(409, 'Contact has opted out of WhatsApp campaign and API messages.');
   }
 }

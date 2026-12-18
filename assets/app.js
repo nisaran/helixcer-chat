@@ -4645,7 +4645,7 @@
       email: (raw.email && raw.email !== "—" ? raw.email : emailIdentity?.profileId) || "—",
       phone: (raw.phone && raw.phone !== "—" ? raw.phone : whatsappIdentity?.phoneNumber) || "—",
       tags: Array.isArray(raw.tags) ? raw.tags : [],
-      whatsappOptIn: normalizeWhatsAppOptInValue(raw.whatsappOptIn),
+      whatsappOptIn: normalizeWhatsAppOptInValue(raw.whatsappOptIn) || "Opt-In",
       whatsappOptInUpdatedAt: String(raw.whatsappOptInUpdatedAt || ""),
       whatsappOptInSource: String(raw.whatsappOptInSource || ""),
       status: raw.status || "active",
@@ -8138,7 +8138,7 @@
       option.textContent = label;
       select.append(option);
     });
-    select.value = normalizeWhatsAppOptInValue(selected) || "";
+    select.value = normalizeWhatsAppOptInValue(selected) || "Opt-In";
     wrap.append(caption, select);
     return wrap;
   }
