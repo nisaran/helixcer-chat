@@ -50,6 +50,7 @@ export const PERMISSION_CATALOG = [
       { key: 'manage', label: 'Manage channels', type: 'boolean' },
       { key: 'templates', label: 'Manage WhatsApp templates', type: 'boolean' },
       { key: 'payments', label: 'Manage WhatsApp payments', type: 'boolean' },
+      { key: 'optin', label: 'Manage Message Opt-In', type: 'boolean' },
       { key: 'import', label: 'Import chat history', type: 'boolean' }
     ]
   },
@@ -119,7 +120,7 @@ export function defaultPermissionsForRole(roleKey) {
       chats: { view: 'all', reply: 'all', assign: true, delete: true },
       contacts: { view: true, create: true, edit: true, delete: true },
       campaigns: { view: true, manage: true },
-      channels: { manage: true, templates: true, payments: true, import: true },
+      channels: { manage: true, templates: true, payments: true, optin: true, import: true },
       integrations: { manage: true },
       developer: { manage: true },
       team: { manage: true },
@@ -135,7 +136,7 @@ export function defaultPermissionsForRole(roleKey) {
     chats: { view: 'all', reply: 'all', assign: true, delete: false },
     contacts: { view: true, create: true, edit: true, delete: false },
     campaigns: { view: true, manage: true },
-    channels: { manage: false, templates: false, payments: false, import: false },
+    channels: { manage: false, templates: false, payments: false, optin: false, import: false },
     integrations: { manage: false },
     developer: { manage: false },
     team: { manage: false },
@@ -200,6 +201,9 @@ export function normalizePermissions(raw, roleKey = 'agent') {
       payments: Object.prototype.hasOwnProperty.call(channelsSource, 'payments')
         ? bool(channelsSource.payments, defaults.channels.payments)
         : channelManage,
+      optin: Object.prototype.hasOwnProperty.call(channelsSource, 'optin')
+        ? bool(channelsSource.optin, defaults.channels.optin)
+        : channelManage,
       import: Object.prototype.hasOwnProperty.call(channelsSource, 'import')
         ? bool(channelsSource.import, defaults.channels.import)
         : channelManage
@@ -257,7 +261,7 @@ export function hasPermission(principal, path) {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'string') return value !== 'none';
   // Fall back to legacy admin/agent ranks when permissions were not attached.
-  if (['channels.manage', 'channels.templates', 'channels.payments', 'channels.import', 'integrations.manage',
+  if (['channels.manage', 'channels.templates', 'channels.payments', 'channels.optin', 'channels.import', 'integrations.manage',
     'developer.manage', 'team.manage', 'roles.manage', 'workspace.edit', 'automation.manage',
     'contacts.delete', 'chats.delete'].includes(path)) {
     return ['owner', 'admin'].includes(principal.membership?.role);
@@ -281,7 +285,7 @@ export function requireAnyPermission(principal, paths) {
 }
 
 export function hasAnyChannelPermission(principal) {
-  return ['channels.manage', 'channels.templates', 'channels.payments', 'channels.import']
+  return ['channels.manage', 'channels.templates', 'channels.payments', 'channels.optin', 'channels.import']
     .some((path) => hasPermission(principal, path));
 }
 

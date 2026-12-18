@@ -113,6 +113,7 @@ test('role permission defaults and assigned chat scope normalize correctly', () 
   assert.equal(agent.automation.manage, false);
   assert.equal(agent.channels.templates, false);
   assert.equal(agent.channels.payments, false);
+  assert.equal(agent.channels.optin, false);
   assert.equal(agent.channels.import, false);
   assert.equal(agent.integrations.manage, false);
   assert.equal(agent.workspace.view, true);
@@ -122,6 +123,7 @@ test('role permission defaults and assigned chat scope normalize correctly', () 
   assert.equal(admin.automation.manage, true);
   assert.equal(admin.channels.templates, true);
   assert.equal(admin.channels.payments, true);
+  assert.equal(admin.channels.optin, true);
   assert.equal(admin.integrations.manage, true);
   const assignedOnly = normalizePermissions({
     chats: { view: 'assigned', reply: 'all', assign: true, delete: false },
@@ -141,17 +143,19 @@ test('legacy channel and workspace permissions expand to new page actions', () =
   assert.equal(legacy.channels.manage, true);
   assert.equal(legacy.channels.templates, true);
   assert.equal(legacy.channels.payments, true);
+  assert.equal(legacy.channels.optin, true);
   assert.equal(legacy.channels.import, true);
   assert.equal(legacy.automation.manage, true);
   assert.equal(legacy.workspace.view, true);
 
   const split = normalizePermissions({
-    channels: { manage: true, templates: false, payments: false, import: true },
+    channels: { manage: true, templates: false, payments: false, optin: false, import: true },
     workspace: { edit: true },
     automation: { manage: false }
   }, 'admin');
   assert.equal(split.channels.templates, false);
   assert.equal(split.channels.payments, false);
+  assert.equal(split.channels.optin, false);
   assert.equal(split.channels.import, true);
   assert.equal(split.automation.manage, false);
 });
