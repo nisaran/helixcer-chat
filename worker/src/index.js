@@ -309,7 +309,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-18-path-final-finish';
+const API_VERSION = '2026-12-18-multi-router-final';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4864,13 +4864,38 @@ async function runCustomAutomation(env, {
         continue;
       }
       progressed = true;
-      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      const nextNodes = nextCustomAutomationNodes(automation, nodeId);
+      if (!nextNodes.length) {
+        // Matched filter is a leaf — this router path finished.
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
+        break;
+      }
+      // Depth-first so nested router paths resolve before sibling branches.
+      queue.unshift(...nextNodes);
       continue;
     }
 
     if (type === 'router' || stepKey === 'router') {
       progressed = true;
-      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      const nextNodes = nextCustomAutomationNodes(automation, nodeId);
+      if (!nextNodes.length) {
+        // Empty router is a dead end — finish the session.
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
+        break;
+      }
+      // Depth-first across nested routers: finish/pause on the first completed
+      // path and do not keep walking sibling branches afterward.
+      queue.unshift(...nextNodes);
       continue;
     }
 
@@ -4899,7 +4924,7 @@ async function runCustomAutomation(env, {
         });
         pausedForSession = true;
       } else {
-        // Final step of this path — chat session finished; next inbound starts fresh.
+        // Final step of this path (any router depth) — chat session finished.
         await finishAutomationConversationSession(env, {
           workspaceId,
           conversationId,
@@ -4907,6 +4932,7 @@ async function runCustomAutomation(env, {
           logAutomationSend
         });
       }
+      // Stop sibling router branches once this path sent a reply.
       break;
     }
 
@@ -5027,13 +5053,37 @@ async function runCustomAutomation(env, {
         });
       }
       progressed = true;
-      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      const nextNodes = nextCustomAutomationNodes(automation, nodeId);
+      if (!nextNodes.length) {
+        // Assign is the final step on this router path — finish session, ignore siblings.
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
+        break;
+      }
+      queue.push(...nextNodes);
       continue;
     }
 
-    // Unknown / unsupported action types are skipped without stopping the graph walk.
+    // Unknown / unsupported action types are skipped without stopping the graph walk,
+    // unless they are a leaf — then this router path is finished.
     progressed = true;
-    queue.push(...nextCustomAutomationNodes(automation, nodeId));
+    {
+      const nextNodes = nextCustomAutomationNodes(automation, nodeId);
+      if (!nextNodes.length) {
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
+        break;
+      }
+      queue.push(...nextNodes);
+    }
   }
 
   if (pausedForSession) return;
