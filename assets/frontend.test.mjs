@@ -300,7 +300,8 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(channelNav, /data-route="message-opt-in"[\s\S]*?>Message Opt-In<\/span>/);
   assert.match(html, /id="whatsappTemplatesRoute" data-route-panel="whatsapp-templates"/);
   assert.match(html, /id="messageOptInRoute" data-route-panel="message-opt-in"/);
-  assert.doesNotMatch(html, /id="messageOptInChannelGrid"/);
+  assert.match(html, /id="messageOptInPlatformGrid"/);
+  assert.match(html, /id="messageOptInEditor"[^>]*hidden/);
   assert.match(html, /id="messageOptInForm"/);
   assert.match(html, /id="messageOptInWhatsappEnabled"/);
   assert.doesNotMatch(html, /id="contactEditWhatsappOptIn"/);
@@ -329,8 +330,9 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(app, /if \(route === "whatsapp-templates" \|\| route === "whatsapp-payments" \|\| route === "message-opt-in" \|\| route === "import-chat"\)[\s\S]*?channelDataNavToggle"\)\.setAttribute\("aria-expanded", "true"\)/);
   assert.match(app, /function loadMessageOptInSettings/);
   assert.match(app, /function saveMessageOptInSettings/);
-  assert.doesNotMatch(app, /function renderMessageOptInChannelCards/);
-  assert.doesNotMatch(app, /function openMessageOptInChannel/);
+  assert.match(app, /function renderMessageOptInPlatformCards/);
+  assert.match(app, /function openMessageOptInPlatform/);
+  assert.match(app, /function messageOptInPlatforms/);
   assert.match(styles, /\.nav-submenu/);
 });
 

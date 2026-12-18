@@ -188,6 +188,7 @@
     automationSettingsLoaded: false,
     automationSettingsLoading: false,
     messageOptInSettings: null,
+    messageOptInPlatform: "",
     messageOptInSettingsLoaded: false,
     messageOptInSettingsLoading: false,
     workspaceProfileLoading: false,
@@ -3662,14 +3663,79 @@
     };
   }
 
+  function messageOptInPlatforms() {
+    // Platform-level cards. Add more platforms here when opt-in is supported for them.
+    return [
+      {
+        id: "whatsapp",
+        label: "WhatsApp",
+        connectorType: "whatsapp_cloud",
+        summary: "Campaign and API template messages",
+      },
+    ];
+  }
+
   function setMessageOptInFormBusy(busy) {
     state.messageOptInSettingsLoading = busy;
     const editable = hasPermission("channels.optin") && state.messageOptInSettingsLoaded && !busy;
     const form = $("messageOptInForm");
     if (!form) return;
     form.querySelectorAll("input, textarea, button").forEach((node) => {
+      if (node.id === "messageOptInBack") return;
       node.disabled = !editable;
     });
+  }
+
+  function updateMessageOptInEditorHeading(platformId = state.messageOptInPlatform) {
+    const platform = messageOptInPlatforms().find((item) => item.id === platformId);
+    const title = $("messageOptInFormTitle");
+    const summary = $("messageOptInPlatformSummary");
+    if (title) title.textContent = platform?.label || "Message Opt-In";
+    if (summary) {
+      summary.textContent = platform
+        ? `Opt-in settings for ${platform.label} campaign and API messages.`
+        : "Opt-in settings for this platform.";
+    }
+  }
+
+  function renderMessageOptInPlatformCards() {
+    const grid = $("messageOptInPlatformGrid");
+    if (!grid) return;
+    const platforms = messageOptInPlatforms();
+    const settings = normalizeMessageOptInSettings(state.messageOptInSettings || {});
+    grid.replaceChildren();
+    platforms.forEach((platform) => {
+      const card = element("button", "whatsapp-payment-channel-card");
+      card.type = "button";
+      card.dataset.platform = platform.id;
+      card.dataset.action = "open-message-opt-in-platform";
+      card.setAttribute("aria-label", `Open Message Opt-In for ${platform.label}`);
+      const identity = element("div", "whatsapp-payment-channel-identity");
+      const copy = element("div");
+      copy.append(element("strong", "", platform.label));
+      copy.append(element("span", "", platform.summary || ""));
+      identity.append(providerLogo(platform.connectorType, "channel-logo"), copy);
+      const meta = element("div", "whatsapp-payment-channel-meta");
+      if (platform.id === "whatsapp" && state.messageOptInSettingsLoaded) {
+        meta.append(
+          element("span", settings.whatsappEnabled ? "is-set" : "", settings.whatsappEnabled ? "Enabled" : "Disabled"),
+          element("small", "", `${settings.whatsappOptOutPhrases[0] || "STOP"} opt-out`)
+        );
+      } else {
+        meta.append(element("span", "", "Configure"), element("small", "", "Platform"));
+      }
+      card.append(identity, meta);
+      grid.append(card);
+    });
+  }
+
+  function showMessageOptInPicker() {
+    const picker = $("messageOptInPlatformPicker");
+    const editor = $("messageOptInEditor");
+    if (picker) picker.hidden = false;
+    if (editor) editor.hidden = true;
+    state.messageOptInPlatform = "";
+    renderMessageOptInPlatformCards();
   }
 
   function renderMessageOptInSettings(settings = state.messageOptInSettings) {
@@ -3685,26 +3751,62 @@
   async function loadMessageOptInSettings({ force = false } = {}) {
     if (!state.api || state.authStatus !== "authenticated") return;
     if (state.messageOptInSettingsLoading || (state.messageOptInSettingsLoaded && !force)) {
-      if (state.messageOptInSettingsLoaded) renderMessageOptInSettings();
+      if (state.messageOptInSettingsLoaded && state.messageOptInPlatform === "whatsapp") {
+        renderMessageOptInSettings();
+      }
       return;
     }
-    $("messageOptInSaveState").textContent = "Loading…";
+    if ($("messageOptInSaveState")) $("messageOptInSaveState").textContent = "Loading…";
     setMessageOptInFormBusy(true);
     try {
       const response = await state.api.getMessageOptInSettings();
       state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || response);
       state.messageOptInSettingsLoaded = true;
-      renderMessageOptInSettings();
-      $("messageOptInSaveState").textContent = "";
+      if (state.messageOptInPlatform === "whatsapp") renderMessageOptInSettings();
+      else setMessageOptInFormBusy(false);
+      if ($("messageOptInSaveState")) $("messageOptInSaveState").textContent = "";
+      if ($("messageOptInPlatformPicker") && !$("messageOptInPlatformPicker").hidden) {
+        renderMessageOptInPlatformCards();
+      }
     } catch (error) {
-      $("messageOptInSaveState").textContent = "Unable to load Message Opt-In settings";
+      if ($("messageOptInSaveState")) $("messageOptInSaveState").textContent = "Unable to load Message Opt-In settings";
       setMessageOptInFormBusy(false);
       if (state.route === "message-opt-in") showToast("Message Opt-In settings were not loaded", error.message, true);
     }
   }
 
+  async function openMessageOptInPlatform(platformId) {
+    const platform = messageOptInPlatforms().find((item) => item.id === String(platformId || "").trim());
+    if (!platform) {
+      showToast("Platform unavailable", "That Message Opt-In platform is not available yet.", true);
+      return;
+    }
+    const picker = $("messageOptInPlatformPicker");
+    const editor = $("messageOptInEditor");
+    if (picker) picker.hidden = true;
+    if (editor) editor.hidden = false;
+    state.messageOptInPlatform = platform.id;
+    updateMessageOptInEditorHeading(platform.id);
+    await loadMessageOptInSettings({ force: true });
+    renderMessageOptInSettings();
+  }
+
+  async function renderMessageOptInPage({ keepEditor = false } = {}) {
+    const editorOpen = $("messageOptInEditor") && !$("messageOptInEditor").hidden;
+    if (keepEditor && editorOpen && state.messageOptInPlatform) {
+      await openMessageOptInPlatform(state.messageOptInPlatform);
+      return;
+    }
+    showMessageOptInPicker();
+    loadMessageOptInSettings({ force: !state.messageOptInSettingsLoaded }).catch(() => {});
+  }
+
   async function saveMessageOptInSettings(form) {
     if (!hasPermission("channels.optin") || state.messageOptInSettingsLoading) return;
+    if (state.messageOptInPlatform !== "whatsapp") {
+      showToast("Choose a platform", "Open a platform card before saving Message Opt-In.", true);
+      return;
+    }
     if (!form.reportValidity()) return;
     const data = new FormData(form);
     const payload = {
@@ -3748,6 +3850,7 @@
     state.automationSettings = null;
     state.automationSettingsLoaded = false;
     state.messageOptInSettings = null;
+    state.messageOptInPlatform = "";
     state.messageOptInSettingsLoaded = false;
     state.automationSettingsLoading = false;
     state.recentVerifyTokens.clear();
@@ -16189,7 +16292,7 @@
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
-    if (route === "message-opt-in") loadMessageOptInSettings().catch(() => {});
+    if (route === "message-opt-in") renderMessageOptInPage().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (integrationSlug === "website-widget") renderWebsiteWidgetIntegration();
     if (route === "campaigns") renderCampaignsPage();
@@ -24194,7 +24297,7 @@
     $("refreshButton").addEventListener("click", () => state.route === "whatsapp-templates"
       ? loadWhatsAppTemplateLibrary({ refresh: true })
       : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage({ keepEditor: true })
-      : state.route === "message-opt-in" ? loadMessageOptInSettings({ force: true })
+      : state.route === "message-opt-in" ? renderMessageOptInPage({ keepEditor: true })
       : state.route === "import-chat" ? renderImportChatPage()
       : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
       : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
@@ -24219,6 +24322,14 @@
     $("messageOptInForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       saveMessageOptInSettings(event.currentTarget);
+    });
+    $("messageOptInBack")?.addEventListener("click", () => showMessageOptInPicker());
+    $("messageOptInPlatformGrid")?.addEventListener("click", (event) => {
+      const card = event.target.closest("[data-platform][data-action='open-message-opt-in-platform']");
+      if (!card) return;
+      openMessageOptInPlatform(card.dataset.platform).catch((error) => {
+        showToast("Message Opt-In was not opened", error.message, true);
+      });
     });
     $("websiteWidgetForm")?.addEventListener("change", syncWebsiteWidgetCode);
     $("websiteWidgetForm")?.addEventListener("input", syncWebsiteWidgetCode);
