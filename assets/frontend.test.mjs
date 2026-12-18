@@ -1739,6 +1739,7 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /Create custom automation/);
   assert.match(html, /id="automationCustomBuilder"[^>]*hidden/);
   assert.match(html, /id="automationBuilderCanvas"/);
+  assert.match(html, /id="automationBuilderScale"/);
   assert.match(html, /id="automationBuilderEmpty"/);
   assert.match(html, /id="automationStepPicker"/);
   assert.match(html, /id="automationCustomChannelOptions"/);
@@ -1801,6 +1802,9 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function openAutomationBuiltinEditor/);
   assert.match(app, /function createCustomAutomation/);
   assert.match(app, /function renderCustomAutomationBuilder/);
+  assert.match(app, /function layoutCustomAutomationFlow/);
+  assert.match(app, /function automationFlowIconCenter/);
+  assert.match(app, /AUTOMATION_FLOW_LAYOUT/);
   assert.match(app, /CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0"/);
   assert.match(app, /function canUseCustomAutomations/);
   assert.match(app, /customAutomations: \[\]/);
@@ -1836,6 +1840,7 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
   assert.match(styles, /#automationRoute\.is-builder-open/);
   assert.match(styles, /overflow-x:\s*scroll/);
+  assert.match(styles, /\.automation-builder-scale/);
   assert.doesNotMatch(styles, /\.automation-custom-card em\.is-on/);
   assert.doesNotMatch(styles, /\.automation-sample-menu/);
 });

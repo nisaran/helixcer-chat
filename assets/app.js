@@ -4967,6 +4967,82 @@
     return next;
   }
 
+  const AUTOMATION_FLOW_LAYOUT = Object.freeze({
+    nodeWidth: 168,
+    iconSize: 54,
+    colGap: 240,
+    rowGap: 150,
+    originX: 72,
+    originY: 140,
+    plusSize: 28,
+    edgePlusSize: 24,
+  });
+
+  function automationFlowIconCenter(node) {
+    const layout = AUTOMATION_FLOW_LAYOUT;
+    return {
+      x: Number(node?.x) + layout.nodeWidth / 2,
+      y: Number(node?.y) + layout.iconSize / 2,
+    };
+  }
+
+  function layoutCustomAutomationFlow(draft) {
+    if (!draft?.nodes?.length) return;
+    const layout = AUTOMATION_FLOW_LAYOUT;
+    const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
+    const outgoing = new Map();
+    draft.edges.forEach((edge) => {
+      if (!byId[edge.from] || !byId[edge.to]) return;
+      if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+      outgoing.get(edge.from).push(edge);
+    });
+    const incomingCount = new Map(draft.nodes.map((node) => [node.id, 0]));
+    draft.edges.forEach((edge) => {
+      if (!byId[edge.to]) return;
+      incomingCount.set(edge.to, (incomingCount.get(edge.to) || 0) + 1);
+    });
+    const roots = draft.nodes.filter((node) => node.type === "trigger" || !(incomingCount.get(node.id) || 0));
+    const start = roots.find((node) => node.type === "trigger") || roots[0] || draft.nodes[0];
+    const placed = new Set();
+    const subtreeHeight = (nodeId, visiting = new Set()) => {
+      if (!nodeId || visiting.has(nodeId)) return 1;
+      visiting.add(nodeId);
+      const children = (outgoing.get(nodeId) || [])
+        .map((edge) => edge.to)
+        .filter((id) => byId[id] && !visiting.has(id));
+      if (!children.length) return 1;
+      return children.reduce((sum, childId) => sum + subtreeHeight(childId, new Set(visiting)), 0);
+    };
+    const place = (nodeId, depth, topRow) => {
+      const node = byId[nodeId];
+      if (!node || placed.has(nodeId)) return topRow;
+      placed.add(nodeId);
+      const children = (outgoing.get(nodeId) || [])
+        .map((edge) => edge.to)
+        .filter((id) => byId[id] && !placed.has(id));
+      const height = Math.max(1, subtreeHeight(nodeId));
+      const centerRow = topRow + (height - 1) / 2;
+      node.x = layout.originX + depth * layout.colGap;
+      node.y = Math.round(layout.originY + centerRow * layout.rowGap);
+      let childTop = topRow;
+      children.forEach((childId) => {
+        const childHeight = Math.max(1, subtreeHeight(childId));
+        place(childId, depth + 1, childTop);
+        childTop += childHeight;
+      });
+      return topRow + height;
+    };
+    if (start) place(start.id, 0, 0);
+    let orphanDepth = 0;
+    draft.nodes.forEach((node) => {
+      if (placed.has(node.id)) return;
+      node.x = layout.originX + orphanDepth * layout.colGap;
+      node.y = layout.originY + (placed.size + orphanDepth) * layout.rowGap;
+      placed.add(node.id);
+      orphanDepth += 1;
+    });
+  }
+
   function renumberCustomAutomationNodes(draft) {
     if (!draft?.nodes?.length) return;
     const ordered = draft.nodes
@@ -5095,8 +5171,10 @@
     const draft = state.automationCustomDraft;
     const canvas = $("automationBuilderCanvas");
     const edges = $("automationBuilderEdges");
+    const scale = $("automationBuilderScale");
     const empty = $("automationBuilderEmpty");
     if (!draft || !canvas || !edges) return;
+    const layout = AUTOMATION_FLOW_LAYOUT;
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
     if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
     renderAutomationChannelOptions("custom", draft.channelIds || []);
@@ -5128,11 +5206,17 @@
         }
       }
     }
-    canvas.style.transform = `scale(${state.automationBuilderZoom || 1})`;
+    const zoom = state.automationBuilderZoom || 1;
+    if (scale) scale.style.transform = `scale(${zoom})`;
+    canvas.style.transform = "";
     canvas.replaceChildren();
     if (!hasNodes) {
       edges.replaceChildren();
+      edges.setAttribute("width", "1100");
+      edges.setAttribute("height", "640");
       edges.setAttribute("viewBox", "0 0 1100 640");
+      edges.style.width = "1100px";
+      edges.style.height = "640px";
       canvas.style.minWidth = "1100px";
       canvas.style.minHeight = "640px";
       renderAutomationBuilderInspector();
@@ -5170,35 +5254,56 @@
       plus.dataset.insertMode = "append";
       plus.dataset.afterId = node.id;
       plus.textContent = "+";
-      const branchIndex = children.length;
-      plus.style.left = `${Number(node.x) + 188}px`;
-      plus.style.top = `${Number(node.y) + 16 + (node.type === "router" ? branchIndex * 40 : 0)}px`;
+      const center = automationFlowIconCenter(node);
+      const branchAdd = node.type === "router" && children.length > 0;
+      plus.style.left = branchAdd
+        ? `${Number(node.x) + layout.nodeWidth + 10}px`
+        : `${center.x + layout.colGap / 2 - layout.plusSize / 2}px`;
+      plus.style.top = `${center.y - layout.plusSize / 2 + (branchAdd ? children.length * 36 : 0)}px`;
       canvas.append(plus);
     });
-    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + 280));
-    const height = Math.max(640, ...draft.nodes.map((node) => Number(node.y) + 180));
+    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + layout.nodeWidth + layout.colGap));
+    const height = Math.max(640, ...draft.nodes.map((node) => Number(node.y) + 200));
     canvas.style.minWidth = `${width}px`;
     canvas.style.minHeight = `${height}px`;
+    edges.setAttribute("width", String(width));
+    edges.setAttribute("height", String(height));
     edges.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    edges.style.width = `${width}px`;
+    edges.style.height = `${height}px`;
     edges.replaceChildren();
     const marker = document.createElementNS("http://www.w3.org/2000/svg", "defs");
     marker.innerHTML = `<marker id="automationArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#8b93a7"/></marker>`;
     edges.append(marker);
     const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
+    const iconRadius = layout.iconSize / 2 + 2;
     draft.edges.forEach((edge) => {
       const from = byId[edge.from];
       const to = byId[edge.to];
       if (!from || !to) return;
-      const x1 = Number(from.x) + 84;
-      const y1 = Number(from.y) + 27;
-      const x2 = Number(to.x) + 84;
-      const y2 = Number(to.y) + 27;
-      const mid = (x1 + x2) / 2;
+      const start = automationFlowIconCenter(from);
+      const end = automationFlowIconCenter(to);
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const x1 = start.x + (dx / distance) * iconRadius;
+      const y1 = start.y + (dy / distance) * iconRadius;
+      const x2 = end.x - (dx / distance) * iconRadius;
+      const y2 = end.y - (dy / distance) * iconRadius;
+      const midX = (x1 + x2) / 2;
+      const midY = (y1 + y2) / 2;
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`);
+      const aligned = Math.abs(dy) < 1;
+      path.setAttribute(
+        "d",
+        aligned
+          ? `M ${x1} ${y1} L ${x2} ${y2}`
+          : `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`,
+      );
       path.setAttribute("fill", "none");
       path.setAttribute("stroke", "#8b93a7");
       path.setAttribute("stroke-width", "2");
+      path.setAttribute("stroke-linecap", "round");
       path.setAttribute("marker-end", "url(#automationArrow)");
       edges.append(path);
       const insert = element("button", "automation-flow-add is-on-edge");
@@ -5209,8 +5314,8 @@
       insert.dataset.edgeId = edge.id;
       insert.dataset.afterId = edge.from;
       insert.textContent = "+";
-      insert.style.left = `${mid - 14}px`;
-      insert.style.top = `${((y1 + y2) / 2) - 14}px`;
+      insert.style.left = `${midX - layout.edgePlusSize / 2}px`;
+      insert.style.top = `${midY - layout.edgePlusSize / 2}px`;
       canvas.append(insert);
     });
     renderAutomationBuilderInspector();
@@ -5256,6 +5361,7 @@
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = false;
     setAutomationBuilderExpanded(true);
+    layoutCustomAutomationFlow(state.automationCustomDraft);
     renderCustomAutomationBuilder();
   }
 
@@ -5349,12 +5455,13 @@
         label: `1. ${defaults.title}`,
         subtitle: defaults.subtitle,
         config: defaults.config,
-        x: 80,
-        y: 260,
+        x: AUTOMATION_FLOW_LAYOUT.originX,
+        y: AUTOMATION_FLOW_LAYOUT.originY,
       };
       draft.nodes.push(node);
       state.automationBuilderSelectedNodeId = node.id;
       closeAutomationStepPicker();
+      layoutCustomAutomationFlow(draft);
       renderCustomAutomationBuilder();
       return;
     }
@@ -5369,8 +5476,6 @@
       return;
     }
 
-    const siblings = draft.edges.filter((edge) => edge.from === insert.afterId);
-    const branchOffset = after?.type === "router" ? siblings.length * 140 : 0;
     const node = {
       id: `n_${Date.now().toString(36)}`,
       type: defaults.type,
@@ -5379,8 +5484,8 @@
       label: defaults.title,
       subtitle: defaults.subtitle,
       config: defaults.config,
-      x: Number(after?.x || 80) + 220,
-      y: Number(after?.y || 260) + (insert.mode === "append" && after?.type === "router" ? (siblings.length ? branchOffset : -70) : 0),
+      x: AUTOMATION_FLOW_LAYOUT.originX,
+      y: AUTOMATION_FLOW_LAYOUT.originY,
     };
 
     if (insert.mode === "insert" && insert.edgeId) {
@@ -5390,20 +5495,15 @@
         return;
       }
       const target = draft.nodes.find((item) => item.id === edge.to);
-      node.x = Math.round((Number(after?.x || 80) + Number(target?.x || Number(after?.x || 80) + 220)) / 2);
-      node.y = Math.round((Number(after?.y || 260) + Number(target?.y || 260)) / 2);
       draft.nodes.push(node);
       edge.to = node.id;
       draft.edges.push({ id: `e_${Date.now().toString(36)}`, from: node.id, to: target.id });
     } else {
       draft.nodes.push(node);
       draft.edges.push({ id: `e_${Date.now().toString(36)}`, from: after.id, to: node.id });
-      if (after.type === "router" && siblings.length === 0) {
-        // First router path sits slightly above the trunk for readability.
-        node.y = Number(after.y) - 70;
-      }
     }
 
+    layoutCustomAutomationFlow(draft);
     renumberCustomAutomationNodes(draft);
     state.automationBuilderSelectedNodeId = node.id;
     closeAutomationStepPicker();
@@ -5426,6 +5526,7 @@
         to: outgoing[0].to,
       });
     }
+    layoutCustomAutomationFlow(draft);
     renumberCustomAutomationNodes(draft);
     state.automationBuilderSelectedNodeId = "";
     closeAutomationStepPicker();
@@ -26363,7 +26464,13 @@
           },
           "automation-builder-fit": () => {
             state.automationBuilderZoom = 1;
+            if (state.automationCustomDraft) layoutCustomAutomationFlow(state.automationCustomDraft);
             renderCustomAutomationBuilder();
+            const wrap = $("automationBuilderCanvasWrap");
+            if (wrap) {
+              wrap.scrollLeft = 0;
+              wrap.scrollTop = 0;
+            }
           },
           "automation-builder-open-step-picker": () => openAutomationStepPicker({
             mode: actionButton.dataset.insertMode || "append",
