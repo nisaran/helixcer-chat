@@ -46,17 +46,20 @@ export function parseCustomAutomations(raw) {
   return list
     .filter((item) => item && typeof item === 'object' && String(item.id || '').trim())
     .slice(0, 50)
-    .map((item) => ({
-      ...item,
-      id: String(item.id || '').trim(),
-      name: String(item.name || 'Untitled automation').trim() || 'Untitled automation',
-      enabled: false,
-      status: 'draft',
-      channelIds: parseAutomationChannelIds(item.channelIds ?? item.channel_ids),
-      nodes: Array.isArray(item.nodes) ? item.nodes : [],
-      edges: Array.isArray(item.edges) ? item.edges : [],
-      updatedAt: String(item.updatedAt || item.updated_at || '')
-    }));
+    .map((item) => {
+      const enabled = Boolean(item.enabled);
+      return {
+        ...item,
+        id: String(item.id || '').trim(),
+        name: String(item.name || 'Untitled automation').trim() || 'Untitled automation',
+        enabled,
+        status: enabled ? 'on' : 'off',
+        channelIds: parseAutomationChannelIds(item.channelIds ?? item.channel_ids),
+        nodes: Array.isArray(item.nodes) ? item.nodes : [],
+        edges: Array.isArray(item.edges) ? item.edges : [],
+        updatedAt: String(item.updatedAt || item.updated_at || '')
+      };
+    });
 }
 
 export function defaultAutomationSettings(workspaceId = '') {
