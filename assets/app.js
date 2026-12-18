@@ -3986,6 +3986,96 @@
     return String(node?.subtitle || automationStepDefaults(stepKey).subtitle || "");
   }
 
+  function automationStepOutputFields(stepKey) {
+    switch (String(stepKey || "")) {
+      case "incoming_message":
+        return [
+          { key: "message", label: "Message text" },
+          { key: "contact.name", label: "Contact name" },
+          { key: "contact.phone", label: "Contact phone" },
+          { key: "contact.id", label: "Contact ID" },
+          { key: "channel.id", label: "Channel ID" },
+          { key: "list_reply", label: "Interactive list reply" },
+          { key: "button_reply", label: "Button reply" },
+        ];
+      case "filter_values":
+      case "if_condition":
+        return [
+          { key: "matched", label: "Matched value" },
+          { key: "field", label: "Checked field" },
+        ];
+      case "router":
+        return [{ key: "path", label: "Selected path" }];
+      case "send_reply":
+        return [{ key: "message", label: "Sent message" }];
+      case "send_interactive_list":
+        return [
+          { key: "selected_row_id", label: "Selected option ID" },
+          { key: "selected_row_title", label: "Selected option title" },
+          { key: "selected_row_description", label: "Selected option description" },
+        ];
+      case "api_request":
+        return [
+          { key: "response.status", label: "Response status" },
+          { key: "response.body", label: "Response body" },
+          { key: "response.json", label: "Response JSON" },
+        ];
+      case "update_contact":
+        return [
+          { key: "contact.name", label: "Contact name" },
+          { key: "contact.tags", label: "Contact tags" },
+          { key: "contact.company", label: "Contact company" },
+        ];
+      case "assign_chat":
+        return [{ key: "assignee", label: "Assignee" }];
+      default:
+        return [];
+    }
+  }
+
+  function automationResponseToken(nodeId, fieldKey) {
+    return `{{${String(nodeId || "").trim()}.${String(fieldKey || "").trim()}}}`;
+  }
+
+  function previousAutomationStepOutputs(nodeId, draft = state.automationCustomDraft) {
+    if (!draft?.nodes?.length || !nodeId) return [];
+    const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
+    const incoming = new Map();
+    (draft.edges || []).forEach((edge) => {
+      if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+      incoming.get(edge.to).push(edge.from);
+    });
+    const seen = new Set();
+    const ordered = [];
+    const stack = [...(incoming.get(nodeId) || [])];
+    while (stack.length) {
+      const id = stack.pop();
+      if (!id || seen.has(id) || id === nodeId) continue;
+      seen.add(id);
+      ordered.push(id);
+      (incoming.get(id) || []).forEach((parentId) => stack.push(parentId));
+    }
+    ordered.reverse();
+    const outputs = [];
+    ordered.forEach((id) => {
+      const node = byId[id];
+      if (!node) return;
+      const stepLabel = String(node.label || node.title || automationStepDefaults(node.stepKey).title);
+      automationStepOutputFields(node.stepKey).forEach((field) => {
+        outputs.push({
+          nodeId: id,
+          stepKey: node.stepKey,
+          stepLabel,
+          fieldKey: field.key,
+          fieldLabel: field.label,
+          token: automationResponseToken(id, field.key),
+          optionLabel: `${stepLabel} → ${field.label}`,
+        });
+      });
+    });
+    return outputs;
+  }
+
   function createAutomationFieldLabel(text, control) {
     const label = element("label", "field-label");
     label.append(document.createTextNode(text));
@@ -4003,6 +4093,7 @@
       const item = document.createElement("option");
       item.value = option.value;
       item.textContent = option.label;
+      if (option.disabled) item.disabled = true;
       if (option.value === value) item.selected = true;
       select.append(item);
     });
@@ -4023,26 +4114,111 @@
     return input;
   }
 
+  function createAutomationPreviousResponseSelect(previousOutputs, { replace = false, input = null } = {}) {
+    const select = document.createElement("select");
+    select.className = "text-field automation-previous-response-select";
+    select.setAttribute("aria-label", "Use previous response");
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = previousOutputs.length
+      ? (replace ? "Select previous response…" : "Insert previous response…")
+      : "No previous responses yet";
+    placeholder.disabled = !previousOutputs.length;
+    placeholder.selected = true;
+    select.append(placeholder);
+    if (!previousOutputs.length) {
+      select.disabled = true;
+      return select;
+    }
+    previousOutputs.forEach((item) => {
+      const option = document.createElement("option");
+      option.value = item.token;
+      option.textContent = item.optionLabel;
+      select.append(option);
+    });
+    select.addEventListener("change", () => {
+      const token = select.value;
+      if (!token || !input) {
+        select.value = "";
+        return;
+      }
+      if (replace || !String(input.value || "").trim()) {
+        input.value = token;
+      } else if (input.selectionStart != null && typeof input.setRangeText === "function") {
+        input.setRangeText(token, input.selectionStart, input.selectionEnd, "end");
+      } else {
+        input.value = `${input.value}${token}`;
+      }
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      select.value = "";
+      input.focus?.();
+    });
+    return select;
+  }
+
+  function createAutomationMappableControl({
+    value = "",
+    placeholder = "",
+    maxlength,
+    dataset = {},
+    multiline = false,
+    rows = 3,
+    previousOutputs = [],
+    mapMode = "insert",
+  } = {}) {
+    const wrap = element("div", "automation-mappable-field");
+    const input = createAutomationTextInput({
+      value,
+      placeholder,
+      maxlength,
+      dataset,
+      multiline,
+      rows,
+    });
+    wrap.append(input);
+    if (previousOutputs.length || mapMode) {
+      const picker = createAutomationPreviousResponseSelect(previousOutputs, {
+        replace: mapMode === "replace",
+        input,
+      });
+      wrap.append(picker);
+    }
+    return wrap;
+  }
+
+  function createAutomationMappedFieldLabel(text, control) {
+    const label = element("label", "field-label");
+    label.append(document.createTextNode(text));
+    label.append(control);
+    return label;
+  }
+
   function renderAutomationBuilderNodeFields(node) {
     const host = $("automationBuilderNodeFields");
     if (!host || !node) return;
     host.replaceChildren();
     const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
     const stepKey = String(node.stepKey || "");
+    const previousOutputs = previousAutomationStepOutputs(node.id);
+    const canMap = stepKey !== "incoming_message";
 
     const appendMatchFields = ({ includeField = false, modeKey = "matchMode", textKey = "matchText", modeLabel = "Match", textLabel = "Text" } = {}) => {
       if (includeField) {
-        host.append(createAutomationFieldLabel(
+        const fieldOptions = [
+          { value: "message", label: "Message text" },
+          { value: "list_reply", label: "Interactive list reply" },
+          { value: "button_reply", label: "Button reply" },
+        ];
+        if (previousOutputs.length) {
+          fieldOptions.push({ value: "__prev_sep__", label: "── Previous responses ──", disabled: true });
+          previousOutputs.forEach((item) => {
+            fieldOptions.push({ value: item.token, label: item.optionLabel });
+          });
+        }
+        host.append(createAutomationMappedFieldLabel(
           "Field",
-          createAutomationSelect(
-            [
-              { value: "message", label: "Message text" },
-              { value: "list_reply", label: "Interactive list reply" },
-              { value: "button_reply", label: "Button reply" },
-            ],
-            config.field || "message",
-            { configKey: "field" },
-          ),
+          createAutomationSelect(fieldOptions, config.field || "message", { configKey: "field" }),
         ));
       }
       const modeSelect = createAutomationSelect(
@@ -4050,14 +4226,23 @@
         config[modeKey] || "any",
         { configKey: modeKey },
       );
-      host.append(createAutomationFieldLabel(modeLabel, modeSelect));
-      const textInput = createAutomationTextInput({
-        value: config[textKey] || "",
-        placeholder: modeKey === "ifMode" ? "Value when this option is selected…" : "Text to match…",
-        maxlength: 500,
-        dataset: { configKey: textKey },
-      });
-      const textLabelEl = createAutomationFieldLabel(textLabel, textInput);
+      host.append(createAutomationMappedFieldLabel(modeLabel, modeSelect));
+      const valueControl = canMap
+        ? createAutomationMappableControl({
+          value: config[textKey] || "",
+          placeholder: modeKey === "ifMode" ? "Value when this option is selected…" : "Text to match…",
+          maxlength: 500,
+          dataset: { configKey: textKey },
+          previousOutputs,
+          mapMode: "insert",
+        })
+        : createAutomationTextInput({
+          value: config[textKey] || "",
+          placeholder: modeKey === "ifMode" ? "Value when this option is selected…" : "Text to match…",
+          maxlength: 500,
+          dataset: { configKey: textKey },
+        });
+      const textLabelEl = createAutomationMappedFieldLabel(textLabel, valueControl);
       textLabelEl.hidden = normalizeAutomationMatchMode(config[modeKey]) === "any";
       textLabelEl.dataset.matchTextWrap = "true";
       host.append(textLabelEl);
@@ -4066,10 +4251,33 @@
       });
     };
 
+    const appendMapped = (label, options) => {
+      host.append(createAutomationMappedFieldLabel(
+        label,
+        canMap
+          ? createAutomationMappableControl({ ...options, previousOutputs })
+          : createAutomationTextInput(options),
+      ));
+    };
+
     if (stepKey === "incoming_message") {
       appendMatchFields({ modeLabel: "Message match", textLabel: "Match text" });
       host.append(element("p", "field-hint", "Any runs on every message. Contains and Exactly matches filter by the customer’s text."));
       return;
+    }
+
+    if (previousOutputs.length) {
+      host.append(element(
+        "p",
+        "field-hint automation-previous-response-hint",
+        "Use previous responses to fill filters, API fields, and other actions from earlier steps.",
+      ));
+    } else {
+      host.append(element(
+        "p",
+        "field-hint automation-previous-response-hint",
+        "Add earlier steps first, then map their responses into this action.",
+      ));
     }
 
     if (stepKey === "filter_values" || stepKey === "if_condition") {
@@ -4078,96 +4286,80 @@
     }
 
     if (stepKey === "router") {
-      host.append(createAutomationFieldLabel(
-        "Routing note",
-        createAutomationTextInput({
-          value: config.note || "",
-          placeholder: "Describe how paths should split…",
-          maxlength: 500,
-          dataset: { configKey: "note" },
-          multiline: true,
-          rows: 3,
-        }),
-      ));
+      appendMapped("Routing note", {
+        value: config.note || "",
+        placeholder: "Describe how paths should split…",
+        maxlength: 500,
+        dataset: { configKey: "note" },
+        multiline: true,
+        rows: 3,
+      });
       return;
     }
 
     if (stepKey === "send_reply") {
-      host.append(createAutomationFieldLabel(
-        "Reply message",
-        createAutomationTextInput({
-          value: config.message || "",
-          placeholder: "Message to send…",
-          maxlength: 2000,
-          dataset: { configKey: "message" },
-          multiline: true,
-          rows: 5,
-        }),
-      ));
+      appendMapped("Reply message", {
+        value: config.message || "",
+        placeholder: "Message to send…",
+        maxlength: 2000,
+        dataset: { configKey: "message" },
+        multiline: true,
+        rows: 5,
+      });
       return;
     }
 
     if (stepKey === "send_interactive_list") {
-      host.append(createAutomationFieldLabel(
-        "Header",
-        createAutomationTextInput({
-          value: config.header || "",
-          placeholder: "Optional header",
-          maxlength: 60,
-          dataset: { configKey: "header" },
-        }),
-      ));
-      host.append(createAutomationFieldLabel(
-        "Body",
-        createAutomationTextInput({
-          value: config.body || "",
-          placeholder: "List body text…",
-          maxlength: 1024,
-          dataset: { configKey: "body" },
-          multiline: true,
-          rows: 3,
-        }),
-      ));
-      host.append(createAutomationFieldLabel(
-        "Footer",
-        createAutomationTextInput({
-          value: config.footer || "",
-          placeholder: "Optional footer",
-          maxlength: 60,
-          dataset: { configKey: "footer" },
-        }),
-      ));
-      host.append(createAutomationFieldLabel(
-        "List button label",
-        createAutomationTextInput({
-          value: config.buttonLabel || "Options",
-          placeholder: "Options",
-          maxlength: 20,
-          dataset: { configKey: "buttonLabel" },
-        }),
-      ));
+      appendMapped("Header", {
+        value: config.header || "",
+        placeholder: "Optional header",
+        maxlength: 60,
+        dataset: { configKey: "header" },
+      });
+      appendMapped("Body", {
+        value: config.body || "",
+        placeholder: "List body text…",
+        maxlength: 1024,
+        dataset: { configKey: "body" },
+        multiline: true,
+        rows: 3,
+      });
+      appendMapped("Footer", {
+        value: config.footer || "",
+        placeholder: "Optional footer",
+        maxlength: 60,
+        dataset: { configKey: "footer" },
+      });
+      appendMapped("List button label", {
+        value: config.buttonLabel || "Options",
+        placeholder: "Options",
+        maxlength: 20,
+        dataset: { configKey: "buttonLabel" },
+      });
 
       const rowsWrap = element("div", "automation-interactive-rows");
       rowsWrap.append(element("strong", "", "List options"));
       (config.rows || []).forEach((row, index) => {
         const card = element("div", "automation-interactive-row");
         card.dataset.rowIndex = String(index);
-        card.append(createAutomationFieldLabel(
+        card.append(createAutomationMappedFieldLabel(
           `Option ${index + 1} title`,
-          createAutomationTextInput({
+          createAutomationMappableControl({
             value: row.title || "",
             placeholder: "Title",
             maxlength: 24,
             dataset: { configKey: "rowTitle", rowIndex: String(index) },
+            previousOutputs,
           }),
         ));
-        card.append(createAutomationFieldLabel(
+        card.append(createAutomationMappedFieldLabel(
           "Description",
-          createAutomationTextInput({
+          createAutomationMappableControl({
             value: row.description || "",
             placeholder: "Optional description",
             maxlength: 72,
             dataset: { configKey: "rowDescription", rowIndex: String(index) },
+            previousOutputs,
           }),
         ));
         const ifMode = createAutomationSelect(
@@ -4175,14 +4367,15 @@
           row.ifMode || "any",
           { configKey: "rowIfMode", rowIndex: String(index) },
         );
-        card.append(createAutomationFieldLabel("If selected matches", ifMode));
-        const ifValue = createAutomationTextInput({
+        card.append(createAutomationMappedFieldLabel("If selected matches", ifMode));
+        const ifValue = createAutomationMappableControl({
           value: row.ifValue || "",
           placeholder: "Optional follow-up match value…",
           maxlength: 200,
           dataset: { configKey: "rowIfValue", rowIndex: String(index) },
+          previousOutputs,
         });
-        const ifWrap = createAutomationFieldLabel("If value", ifValue);
+        const ifWrap = createAutomationMappedFieldLabel("If value", ifValue);
         ifWrap.hidden = normalizeAutomationMatchMode(row.ifMode) === "any";
         ifWrap.dataset.matchTextWrap = "true";
         card.append(ifWrap);
@@ -4210,7 +4403,7 @@
     }
 
     if (stepKey === "api_request") {
-      host.append(createAutomationFieldLabel(
+      host.append(createAutomationMappedFieldLabel(
         "Method",
         createAutomationSelect(
           [
@@ -4224,42 +4417,33 @@
           { configKey: "method" },
         ),
       ));
-      host.append(createAutomationFieldLabel(
-        "URL",
-        createAutomationTextInput({
-          value: config.url || "",
-          placeholder: "https://example.com/hook",
-          maxlength: 2000,
-          dataset: { configKey: "url" },
-        }),
-      ));
-      host.append(createAutomationFieldLabel(
-        "Headers (JSON)",
-        createAutomationTextInput({
-          value: config.headers || "",
-          placeholder: '{"Authorization":"Bearer …"}',
-          maxlength: 2000,
-          dataset: { configKey: "headers" },
-          multiline: true,
-          rows: 3,
-        }),
-      ));
-      host.append(createAutomationFieldLabel(
-        "Body",
-        createAutomationTextInput({
-          value: config.body || "",
-          placeholder: "Request body…",
-          maxlength: 4000,
-          dataset: { configKey: "body" },
-          multiline: true,
-          rows: 4,
-        }),
-      ));
+      appendMapped("URL", {
+        value: config.url || "",
+        placeholder: "https://example.com/hook",
+        maxlength: 2000,
+        dataset: { configKey: "url" },
+      });
+      appendMapped("Headers (JSON)", {
+        value: config.headers || "",
+        placeholder: '{"Authorization":"Bearer …"}',
+        maxlength: 2000,
+        dataset: { configKey: "headers" },
+        multiline: true,
+        rows: 3,
+      });
+      appendMapped("Body", {
+        value: config.body || "",
+        placeholder: "Request body…",
+        maxlength: 4000,
+        dataset: { configKey: "body" },
+        multiline: true,
+        rows: 4,
+      });
       return;
     }
 
     if (stepKey === "update_contact") {
-      host.append(createAutomationFieldLabel(
+      host.append(createAutomationMappedFieldLabel(
         "Field",
         createAutomationSelect(
           [
@@ -4272,28 +4456,22 @@
           { configKey: "field" },
         ),
       ));
-      host.append(createAutomationFieldLabel(
-        "Value",
-        createAutomationTextInput({
-          value: config.value || "",
-          placeholder: "Value to set…",
-          maxlength: 500,
-          dataset: { configKey: "value" },
-        }),
-      ));
+      appendMapped("Value", {
+        value: config.value || "",
+        placeholder: "Value to set…",
+        maxlength: 500,
+        dataset: { configKey: "value" },
+      });
       return;
     }
 
     if (stepKey === "assign_chat") {
-      host.append(createAutomationFieldLabel(
-        "Assignee",
-        createAutomationTextInput({
-          value: config.assignee || "",
-          placeholder: "Team member email or name",
-          maxlength: 120,
-          dataset: { configKey: "assignee" },
-        }),
-      ));
+      appendMapped("Assignee", {
+        value: config.assignee || "",
+        placeholder: "Team member email or name",
+        maxlength: 120,
+        dataset: { configKey: "assignee" },
+      });
       return;
     }
 
