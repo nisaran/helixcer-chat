@@ -281,11 +281,46 @@ function invoiceView(row = {}) {
   };
 }
 
-function platformInvoiceTaxType(sellerConfig = {}, buyer = {}, taxAmount) {
+function moneyOrZero(value) {
+  const amount = Number(String(value ?? '').trim());
+  if (!Number.isFinite(amount) || amount === 0) return '0';
+  return formatInvoiceMoney(amount);
+}
+
+function platformInvoiceTaxType(sellerConfig = {}, buyer = {}) {
+  const configured = String(sellerConfig.taxLabel || '').trim();
+  if (configured) return configured;
+  const buyerCountry = String(buyer?.country || '').trim();
+  if (buyerCountry && !isIndiaCountry(buyerCountry)) return 'VAT';
+  return 'GST';
+}
+
+function platformInvoiceTaxBreakdown(sellerConfig = {}, buyer = {}, taxAmount) {
+  const totalTax = moneyOrZero(taxAmount);
+  const taxType = platformInvoiceTaxType(sellerConfig, buyer);
+  const usesVat = /^vat$/i.test(taxType)
+    || (Boolean(String(buyer?.country || '').trim()) && !isIndiaCountry(buyer.country) && !/^gst$/i.test(taxType));
+  if (usesVat) {
+    return {
+      planTaxType: taxType,
+      sgtAmount: '0',
+      cgtAmount: '0',
+      igstAmount: '0',
+      vatAmount: totalTax,
+      cessAmount: '0',
+      totalTaxAmount: totalTax
+    };
+  }
   const gst = invoiceGstComponents(sellerConfig, buyer, taxAmount);
-  if (Number(gst.igst) > 0) return 'IGST';
-  if (Number(gst.sgst) > 0 || Number(gst.cgst) > 0) return 'CGST+SGST';
-  return '';
+  return {
+    planTaxType: taxType,
+    sgtAmount: moneyOrZero(gst.sgst),
+    cgtAmount: moneyOrZero(gst.cgst),
+    igstAmount: moneyOrZero(gst.igst),
+    vatAmount: '0',
+    cessAmount: '0',
+    totalTaxAmount: totalTax
+  };
 }
 
 function platformInvoiceView(row = {}, sellerConfig = {}) {
@@ -307,6 +342,7 @@ function platformInvoiceView(row = {}, sellerConfig = {}) {
   const paymentId = String(row.razorpay_payment_id || '').trim();
   const subscriptionId = String(row.razorpay_subscription_id || '').trim();
   const buyer = { state: clientState, country: clientCountry };
+  const taxBreakdown = platformInvoiceTaxBreakdown(sellerConfig, buyer, row.tax_amount);
   return {
     ...invoiceView(row),
     workspaceId: String(row.workspace_id || ''),
@@ -329,12 +365,17 @@ function platformInvoiceView(row = {}, sellerConfig = {}) {
     planDescription,
     planFrom: String(row.period_start || '').trim(),
     planTo: servicePeriodThrough(row.period_end),
-    planBaseAmount: String(row.base_amount || '0.00'),
-    planTaxType: platformInvoiceTaxType(sellerConfig, buyer, row.tax_amount),
-    planTaxRate: String(row.tax_percent || '0.00'),
-    planTaxAmount: String(row.tax_amount || '0.00'),
+    planBaseAmount: moneyOrZero(row.base_amount),
+    planTaxType: taxBreakdown.planTaxType,
+    planTaxRate: moneyOrZero(row.tax_percent),
+    sgtAmount: taxBreakdown.sgtAmount,
+    cgtAmount: taxBreakdown.cgtAmount,
+    igstAmount: taxBreakdown.igstAmount,
+    vatAmount: taxBreakdown.vatAmount,
+    cessAmount: taxBreakdown.cessAmount,
+    totalTaxAmount: taxBreakdown.totalTaxAmount,
     sac,
-    billTotalAmount: String(row.total_amount || '0.00'),
+    totalBillAmount: moneyOrZero(row.total_amount),
     paymentGateway: paymentId || subscriptionId ? 'Razorpay' : '',
     paymentId,
     subscriptionId
