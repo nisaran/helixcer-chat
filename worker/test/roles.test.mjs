@@ -119,12 +119,16 @@ test('role permission defaults and assigned chat scope normalize correctly', () 
   assert.equal(agent.workspace.view, true);
   assert.equal(agent.settings.view, true);
   assert.equal(agent.support.view, true);
+  assert.equal(agent.billing.view, true);
+  assert.equal(agent.billing.manage, false);
   const admin = defaultPermissionsForRole('admin');
   assert.equal(admin.automation.manage, true);
   assert.equal(admin.channels.templates, true);
   assert.equal(admin.channels.payments, true);
   assert.equal(admin.channels.optin, true);
   assert.equal(admin.integrations.manage, true);
+  assert.equal(admin.billing.view, true);
+  assert.equal(admin.billing.manage, true);
   const assignedOnly = normalizePermissions({
     chats: { view: 'assigned', reply: 'all', assign: true, delete: false },
     contacts: { view: true, create: false, edit: false, delete: false }
@@ -147,6 +151,8 @@ test('legacy channel and workspace permissions expand to new page actions', () =
   assert.equal(legacy.channels.import, true);
   assert.equal(legacy.automation.manage, true);
   assert.equal(legacy.workspace.view, true);
+  assert.equal(legacy.billing.view, true);
+  assert.equal(legacy.billing.manage, true);
 
   const split = normalizePermissions({
     channels: { manage: true, templates: false, payments: false, optin: false, import: true },
@@ -279,6 +285,10 @@ test('roles API returns permission catalog for signed-in owners', async () => {
   assert.ok(payload.catalog.some((group) => group.key === 'integrations'));
   assert.ok(payload.catalog.some((group) => group.key === 'settings'));
   assert.ok(payload.catalog.some((group) => group.key === 'support'));
+  assert.ok(payload.catalog.some((group) => group.key === 'billing'));
+  const billing = payload.catalog.find((group) => group.key === 'billing');
+  assert.ok(billing.fields.some((field) => field.key === 'view'));
+  assert.ok(billing.fields.some((field) => field.key === 'manage'));
   const channels = payload.catalog.find((group) => group.key === 'channels');
   assert.ok(channels.fields.some((field) => field.key === 'templates'));
   assert.ok(channels.fields.some((field) => field.key === 'payments'));

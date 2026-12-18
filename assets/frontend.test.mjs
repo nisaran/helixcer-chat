@@ -77,7 +77,13 @@ test("role-aware single-workspace UI includes team management and no billing sur
   assert.match(app, /key: "payments"/);
   assert.match(app, /key: "settings"/);
   assert.match(app, /key: "support"/);
+  assert.match(app, /key: "billing"/);
+  assert.match(app, /Buy, change, or cancel plans/);
   assert.match(app, /key: "view", label: "View workspace profile"/);
+  assert.match(html, /data-action="open-subscription"[^>]*data-permission="billing\.view"/);
+  assert.match(html, /data-action="open-bills"[^>]*data-permission="billing\.view"/);
+  assert.match(html, /id="campaignCreateButton"[^>]*data-permission="campaigns\.manage"/);
+  assert.match(html, /data-action="export-contacts"[^>]*data-permission="contacts\.view"/);
   assert.match(html, /id="inviteForm"/);
   assert.match(html, /id="inviteChannelAccess"/);
   assert.match(html, /id="inviteChannelOptions"/);

@@ -869,9 +869,11 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       }), cors);
     }
     if (url.pathname === '/api/signup/billing' && request.method === 'GET') {
+      requirePermission(principal, 'billing.view');
       return withCors(json(await signupBilling(env, workspaceId)), cors);
     }
     if (url.pathname === '/api/signup/invoices' && request.method === 'GET') {
+      requirePermission(principal, 'billing.view');
       const paymentsFor = async (subscriptionId) => listSubscriptionPayments(env, subscriptionId);
       return withCors(json(await listWorkspaceInvoices(env, workspaceId, {
         sync: true,
@@ -880,20 +882,25 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     }
     const invoiceMatch = url.pathname.match(/^\/api\/signup\/invoices\/([^/]+)$/);
     if (invoiceMatch && request.method === 'GET') {
+      requirePermission(principal, 'billing.view');
       const download = ['1', 'true', 'yes'].includes(String(url.searchParams.get('download') || '').toLowerCase());
       const response = await workspaceInvoiceDocument(env, workspaceId, decodeURIComponent(invoiceMatch[1]), { download });
       return withCors(response, cors);
     }
     if (url.pathname === '/api/signup/plan/quote' && request.method === 'POST') {
+      requirePermission(principal, 'billing.manage');
       return withCors(json(await quoteWorkspaceSubscription(env, principal, await readJson(request))), cors);
     }
     if (url.pathname === '/api/signup/plan' && request.method === 'POST') {
+      requirePermission(principal, 'billing.manage');
       return withCors(json(await chooseSignupPlan(env, principal, await readJson(request))), cors);
     }
     if (url.pathname === '/api/signup/razorpay/confirm' && request.method === 'POST') {
+      requirePermission(principal, 'billing.manage');
       return withCors(json(await confirmWorkspaceSubscription(env, principal, await readJson(request))), cors);
     }
     if (url.pathname === '/api/signup/razorpay/cancel' && request.method === 'POST') {
+      requirePermission(principal, 'billing.manage');
       return withCors(json(await cancelWorkspaceSubscription(env, principal)), cors);
     }
     if (url.pathname === '/api/me' && request.method === 'PATCH') {
@@ -1536,6 +1543,7 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json(outboundSendResponse(result), 202), cors);
     }
     if (['/api/contacts/export', '/api/contacts/export.csv'].includes(url.pathname) && request.method === 'GET') {
+      requirePermission(principal, 'contacts.view');
       return withCors(await exportContactsCsv(env, workspaceId), cors);
     }
     if (url.pathname === '/api/contacts/merge' && request.method === 'POST') {

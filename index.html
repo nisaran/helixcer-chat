@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-campaign-confirm-optout">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-roles-billing">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-campaign-confirm-optout" defer></script>
+  <script src="/assets/app.js?v=20261218-roles-billing" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -260,8 +260,8 @@
               <div class="user-menu-identity"><strong id="userMenuName">Account</strong><span id="userMenuEmail">—</span><em id="userMenuRole">Agent</em></div>
               <button type="button" data-action="open-profile">Profile</button>
               <button type="button" data-action="open-workspace" data-permission="workspace.view">Workspace</button>
-              <button type="button" data-action="open-subscription">Subscription</button>
-              <button type="button" data-action="open-bills">Bills and Payment</button>
+              <button type="button" data-action="open-subscription" data-permission="billing.view">Subscription</button>
+              <button type="button" data-action="open-bills" data-permission="billing.view">Bills and Payment</button>
               <button class="logout-button" type="button" data-action="logout">Sign out</button>
             </div>
           </div>
@@ -514,7 +514,7 @@
           <div><h2 id="contactsTitle">Contacts</h2></div>
           <div class="route-heading-actions">
             <button class="secondary-button" type="button" data-action="merge-contacts" data-permission="contacts.edit" id="contactMergeHeading">Merge Contacts</button>
-            <button class="secondary-button" type="button" data-action="export-contacts">Export contacts</button>
+            <button class="secondary-button" type="button" data-action="export-contacts" data-permission="contacts.view">Export contacts</button>
             <button class="primary-button" type="button" data-action="new-contact" data-permission="contacts.create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add contact</button>
           </div>
         </div>
@@ -616,7 +616,7 @@
           <div><p class="eyebrow">Customer outreach</p><h2 id="campaignsTitle">Campaigns</h2><p class="campaign-page-description">Manage customer campaigns and track every delivery.</p></div>
           <div class="route-heading-actions">
             <button class="secondary-button" type="button" data-action="campaign-show-history" id="campaignHistoryButton" hidden>Campaign history</button>
-            <button class="primary-button" type="button" data-action="campaign-show-create" id="campaignCreateButton"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create campaign</button>
+            <button class="primary-button" type="button" data-action="campaign-show-create" id="campaignCreateButton" data-permission="campaigns.manage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create campaign</button>
           </div>
         </div>
 
@@ -1688,7 +1688,7 @@
             </div>
           </dl>
           <p class="current-subscription-note" id="currentSubscriptionPending" hidden></p>
-          <button class="secondary-button compact-button" type="button" id="cancelSubscriptionButton" data-action="cancel-subscription" hidden>Cancel subscription</button>
+          <button class="secondary-button compact-button" type="button" id="cancelSubscriptionButton" data-action="cancel-subscription" data-permission="billing.manage" hidden>Cancel subscription</button>
         </section>
         <h3 class="plans-section-title">Plans</h3>
         <p class="auth-alert" id="plansPageError" hidden></p>
