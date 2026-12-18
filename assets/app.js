@@ -8566,19 +8566,69 @@
     const list = normalizeInteractiveList(message?.interactiveList);
     if (!list) return null;
     const card = element("div", "message-interactive-list-card");
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", `Interactive list · ${list.buttonLabel}`);
     if (list.header) card.append(element("strong", "message-interactive-list-header", list.header));
     if (list.body) card.append(element("p", "message-interactive-list-body", list.body));
-    const options = element("div", "message-interactive-list-options");
-    list.rows.forEach((row) => {
-      const option = element("div", "message-interactive-list-option");
-      option.append(element("strong", "", row.title));
-      if (row.description) option.append(element("span", "", row.description));
-      options.append(option);
-    });
-    card.append(options);
-    card.append(element("div", "message-interactive-list-button", list.buttonLabel));
     if (list.footer) card.append(element("span", "message-interactive-list-footer", list.footer));
     return card;
+  }
+
+  function renderInteractiveListActions(message) {
+    const list = normalizeInteractiveList(message?.interactiveList);
+    if (!list) return null;
+    const actions = element("div", "message-interactive-list-actions");
+    actions.setAttribute("role", "group");
+    actions.setAttribute("aria-label", "List options");
+    const messageId = String(message?.messageId || "").trim();
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "message-interactive-list-action";
+    const icon = element("span", "message-interactive-list-action-icon", "☰");
+    icon.setAttribute("aria-hidden", "true");
+    action.append(icon, document.createTextNode(list.buttonLabel));
+    action.dataset.action = "open-interactive-list-view";
+    if (messageId) action.dataset.messageId = messageId;
+    action.title = "View list options";
+    action.setAttribute("aria-label", `View ${list.buttonLabel}`);
+    action.setAttribute("aria-haspopup", "dialog");
+    action.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openInteractiveListView(messageId);
+    });
+    actions.append(action);
+    return actions;
+  }
+
+  function openInteractiveListView(messageId) {
+    const message = selectedMessageById(String(messageId || "").trim());
+    const list = normalizeInteractiveList(message?.interactiveList);
+    const dialog = $("interactiveListViewDialog");
+    if (!dialog || !list) {
+      showToast("List unavailable", "Reload the chat and try again.", true);
+      return;
+    }
+    const title = $("interactiveListViewTitle");
+    if (title) title.textContent = list.buttonLabel || "Options";
+    const copy = $("interactiveListViewCopy");
+    if (copy) {
+      copy.textContent = list.body
+        ? "View-only preview of the options customers see in WhatsApp."
+        : "View-only preview of this interactive list.";
+    }
+    const options = $("interactiveListViewOptions");
+    if (options) {
+      options.replaceChildren();
+      list.rows.forEach((row) => {
+        const item = element("div", "interactive-list-view-option");
+        item.append(element("strong", "", row.title));
+        if (row.description) item.append(element("span", "", row.description));
+        options.append(item);
+      });
+    }
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "open");
   }
 
   function renderPaymentRequestCard(message) {
@@ -8894,6 +8944,7 @@
     const paymentCard = renderPaymentRequestCard(message);
     const interactiveListCard = renderInteractiveListCard(message);
     const paymentActions = paymentCard ? renderPaymentRequestActions(message) : null;
+    const interactiveListActions = interactiveListCard ? renderInteractiveListActions(message) : null;
     let templateActions = null;
     const route = messageRoute(message, conversation) || defaultConversationRoute(conversation);
     if (paymentCard) {
@@ -8918,6 +8969,7 @@
     const statusCluster = message.direction === "outbound" ? createOutboundStatusCluster(message) : null;
     foot.append(createMessageFootMain(route, message.timestamp, outboundSender, statusCluster));
     bubble.append(foot);
+    if (interactiveListActions) bubble.append(interactiveListActions);
     const errorText = String(message.error || "").trim();
     if (errorText && ["failed", "error"].includes(String(message.status || "").toLocaleLowerCase())) {
       bubble.append(element("p", "message-error", errorText));
@@ -26252,6 +26304,8 @@
             actionButton.dataset.paymentIntent
           ),
           "close-payment-request-view": () => $("paymentRequestViewDialog")?.close(),
+          "open-interactive-list-view": () => openInteractiveListView(actionButton.dataset.messageId),
+          "close-interactive-list-view": () => $("interactiveListViewDialog")?.close(),
           "reload-payment-configs": () => state.paymentConversationId
             && loadConversationPaymentConfigurations(state.paymentConversationId),
           "open-note": openNoteDialog,
