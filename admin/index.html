@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261211-hide-plan-days">
-  <script src="/admin.js?v=20261211-hide-plan-days" defer></script>
+  <link rel="stylesheet" href="/admin.css?v=20261218-admin-bills">
+  <script src="/admin.js?v=20261218-admin-bills" defer></script>
   <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-billing-locale" type="image/png">
 </head>
 <body>
@@ -36,6 +36,7 @@
     <nav class="tabs" aria-label="Sections">
       <a class="tab" href="/overview" data-tab="overview">Overview</a>
       <a class="tab is-active" href="/clients" data-tab="clients">Clients</a>
+      <a class="tab" href="/bills" data-tab="bills">Bills</a>
       <a class="tab" href="/plans" data-tab="plans">Plans</a>
       <a class="tab" href="/billing-config" data-tab="billing-config">Billing Config</a>
       <a class="tab" href="/razorpay-config" data-tab="razorpay-config">Razorpay Config</a>
@@ -75,6 +76,71 @@
             </table>
           </div>
           <p class="empty" id="clientsEmpty" hidden>No client companies yet. Create the first one.</p>
+        </section>
+      </section>
+
+      <section data-panel="bills" hidden>
+        <div class="toolbar bills-toolbar">
+          <select class="input select" id="billsClientFilter" aria-label="Filter by client">
+            <option value="">All clients</option>
+          </select>
+          <select class="input select" id="billsPaymentStatusFilter" aria-label="Filter by payment status">
+            <option value="">All payment statuses</option>
+            <option value="paid">Paid</option>
+            <option value="unpaid">Unpaid</option>
+          </select>
+          <label class="field bills-date-field">From
+            <input class="input" id="billsDateFrom" type="date" aria-label="Bill date from">
+          </label>
+          <label class="field bills-date-field">To
+            <input class="input" id="billsDateTo" type="date" aria-label="Bill date to">
+          </label>
+          <button class="button button-secondary" type="button" id="billsApplyFilters">Apply</button>
+          <button class="button button-quiet" type="button" id="billsClearFilters">Clear</button>
+        </div>
+        <section class="surface">
+          <div class="surface-head">
+            <div>
+              <h2>Bills</h2>
+              <p class="copy">Tax invoices across client workspaces. Dates filter by bill date, not the service period.</p>
+            </div>
+            <span class="chip" id="billsCountChip">0</span>
+          </div>
+          <p class="empty" id="billsLoading" hidden>Loading bills…</p>
+          <p class="empty" id="billsError" hidden></p>
+          <div class="table-wrap" id="billsTableWrap" hidden>
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Client</th>
+                  <th>Bill date</th>
+                  <th>Payment</th>
+                  <th class="num">Amount</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="billsRows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="billsEmpty" hidden>No bills match these filters.</p>
+          <div class="bills-pagination" id="billsPagination" hidden>
+            <p class="subtle" id="billsPageMeta"></p>
+            <div class="bills-pagination-controls">
+              <label class="bills-page-size" for="billsPageSize">
+                <span>Rows</span>
+                <select class="input select compact-select" id="billsPageSize">
+                  <option value="100" selected>100</option>
+                  <option value="500">500</option>
+                  <option value="1000">1000</option>
+                  <option value="all">All</option>
+                </select>
+              </label>
+              <button class="button button-secondary" type="button" id="billsPrevPage">Prev</button>
+              <span class="chip" id="billsPageLabel">Page 1 of 1</span>
+              <button class="button button-secondary" type="button" id="billsNextPage">Next</button>
+            </div>
+          </div>
         </section>
       </section>
 

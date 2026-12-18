@@ -1,7 +1,15 @@
 'use strict';
 
 const API_BASE = (document.querySelector('meta[name="helixcer-api-base"]')?.content || '').replace(/\/$/, '');
-const state = { me: null, clients: [], detail: null, tab: 'clients', notifications: [], notificationWorkspaces: [] };
+const state = {
+  me: null,
+  clients: [],
+  detail: null,
+  tab: 'clients',
+  notifications: [],
+  notificationWorkspaces: [],
+  bills: { items: [], page: 1, pageSize: '100', total: 0, totalPages: 1, loading: false }
+};
 const $ = id => document.getElementById(id);
 
 function showGate(message) {
@@ -22,6 +30,7 @@ function showShell(me) {
 const PAGES = {
   overview: { path: '/overview', title: 'Overview' },
   clients: { path: '/clients', title: 'Clients' },
+  bills: { path: '/bills', title: 'Bills' },
   plans: { path: '/plans', title: 'Plans' },
   'billing-config': { path: '/billing-config', title: 'Billing Config' },
   'razorpay-config': { path: '/razorpay-config', title: 'Razorpay Config' },
@@ -162,6 +171,7 @@ function setTab(tab, { historyMode = 'push' } = {}) {
   if (tab === 'overview') loadOverview();
   if (tab === 'admins') loadAdmins();
   if (tab === 'clients') loadClients();
+  if (tab === 'bills') loadBillsPage();
   if (tab === 'notifications') loadNotifications();
   if (tab === 'plans') loadPlans();
   if (tab === 'billing-config') loadBillingConfig();
@@ -2002,6 +2012,232 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
       handleError(error);
     }
   });
+});
+
+/* Bills */
+function formatBillDate(value) {
+  const text = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return text || '—';
+  const [, year, month, day] = text.match(/^(\d{4})-(\d{2})-(\d{2})$/) || [];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const label = months[Number(month) - 1];
+  return label ? `${day}-${label}-${year}` : text;
+}
+
+function formatBillAmount(item) {
+  const currency = String(item?.currency || 'INR').toUpperCase() === 'INR' ? '₹' : `${item.currency || ''} `;
+  return `${currency}${item?.totalAmount || '0.00'}`;
+}
+
+function billsQuery() {
+  const params = new URLSearchParams();
+  const workspaceId = $('billsClientFilter')?.value || '';
+  const paymentStatus = $('billsPaymentStatusFilter')?.value || '';
+  const dateFrom = $('billsDateFrom')?.value || '';
+  const dateTo = $('billsDateTo')?.value || '';
+  if (workspaceId) params.set('workspaceId', workspaceId);
+  if (paymentStatus) params.set('paymentStatus', paymentStatus);
+  if (dateFrom) params.set('dateFrom', dateFrom);
+  if (dateTo) params.set('dateTo', dateTo);
+  params.set('page', String(state.bills.page || 1));
+  params.set('pageSize', String(state.bills.pageSize || '100'));
+  return params;
+}
+
+async function ensureBillsClientOptions() {
+  const select = $('billsClientFilter');
+  if (!select || select.dataset.loaded === '1') return;
+  const data = await api('/api/platform/clients');
+  const current = select.value;
+  select.replaceChildren();
+  const all = document.createElement('option');
+  all.value = '';
+  all.textContent = 'All clients';
+  select.append(all);
+  (data.items || []).forEach(item => {
+    const option = document.createElement('option');
+    option.value = item.workspaceId;
+    option.textContent = item.name || item.workspaceId;
+    select.append(option);
+  });
+  select.value = current;
+  select.dataset.loaded = '1';
+}
+
+function renderBills() {
+  const rows = $('billsRows');
+  const wrap = $('billsTableWrap');
+  const empty = $('billsEmpty');
+  const pagination = $('billsPagination');
+  const chip = $('billsCountChip');
+  if (!rows) return;
+  rows.replaceChildren();
+  const items = state.bills.items || [];
+  if (chip) chip.textContent = String(state.bills.total || 0);
+  if (!items.length) {
+    if (wrap) wrap.hidden = true;
+    if (pagination) pagination.hidden = true;
+    if (empty) empty.hidden = false;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  if (wrap) wrap.hidden = false;
+  items.forEach(item => {
+    const row = document.createElement('tr');
+    const invoice = cell(item.invoiceNumber || 'Invoice', 'name');
+    if (item.periodStart || item.periodEnd) {
+      const period = document.createElement('span');
+      period.className = 'sub';
+      period.textContent = `Service ${formatBillDate(item.periodStart)} – ${formatBillDate(servicePeriodEnd(item.periodEnd))}`;
+      invoice.append(period);
+    }
+    const client = cell(item.clientName || 'Client', 'name');
+    if (item.clientSlug) {
+      const slug = document.createElement('span');
+      slug.className = 'sub';
+      slug.textContent = item.clientSlug;
+      client.append(slug);
+    }
+    const payment = document.createElement('td');
+    const paymentChip = document.createElement('span');
+    paymentChip.className = `chip${item.paymentStatus === 'paid' ? ' is-paid' : ' is-unpaid'}`;
+    paymentChip.textContent = item.paymentStatus === 'paid' ? 'Paid' : 'Unpaid';
+    payment.append(paymentChip);
+    const actions = document.createElement('td');
+    actions.className = 'row-actions';
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.className = 'button button-secondary';
+    preview.textContent = 'Preview';
+    preview.addEventListener('click', () => previewBill(item.invoiceId));
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'button button-secondary';
+    download.textContent = 'Download';
+    download.addEventListener('click', () => downloadBill(item, download));
+    actions.append(preview, download);
+    row.append(invoice, client, cell(formatBillDate(item.invoiceDate)), payment, cell(formatBillAmount(item), 'num'), actions);
+    rows.append(row);
+  });
+  if (pagination) pagination.hidden = false;
+  const pageSize = state.bills.pageSize;
+  const total = state.bills.total || 0;
+  const page = state.bills.page || 1;
+  const totalPages = state.bills.totalPages || 1;
+  const start = total ? ((page - 1) * (pageSize === 'all' ? total : Number(pageSize) || 100)) + 1 : 0;
+  const end = start ? start + items.length - 1 : 0;
+  const meta = $('billsPageMeta');
+  if (meta) meta.textContent = total ? `${start}–${end} of ${total}` : '0 bills';
+  const label = $('billsPageLabel');
+  if (label) label.textContent = `Page ${page} of ${totalPages}`;
+  const prev = $('billsPrevPage');
+  const next = $('billsNextPage');
+  if (prev) prev.disabled = page <= 1 || pageSize === 'all';
+  if (next) next.disabled = page >= totalPages || pageSize === 'all';
+  const size = $('billsPageSize');
+  if (size && size.value !== String(pageSize)) size.value = String(pageSize);
+}
+
+function servicePeriodEnd(periodEnd) {
+  const raw = String(periodEnd || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const [year, month, day] = raw.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+}
+
+async function loadBills({ keepPage = false } = {}) {
+  if (!keepPage) state.bills.page = 1;
+  const loading = $('billsLoading');
+  const error = $('billsError');
+  const wrap = $('billsTableWrap');
+  const empty = $('billsEmpty');
+  const pagination = $('billsPagination');
+  if (error) {
+    error.hidden = true;
+    error.textContent = '';
+  }
+  if (empty) empty.hidden = true;
+  if (wrap) wrap.hidden = true;
+  if (pagination) pagination.hidden = true;
+  if (loading) loading.hidden = false;
+  state.bills.loading = true;
+  try {
+    await ensureBillsClientOptions();
+    const data = await api(`/api/platform/bills?${billsQuery()}`);
+    state.bills.items = data.items || [];
+    state.bills.page = Number(data.page) || 1;
+    state.bills.pageSize = data.pageSize === 'all' ? 'all' : String(data.pageSize || '100');
+    state.bills.total = Number(data.total) || 0;
+    state.bills.totalPages = Number(data.totalPages) || 1;
+    renderBills();
+  } catch (loadError) {
+    handleError(loadError);
+    if (error) {
+      error.hidden = false;
+      error.textContent = loadError.message || 'Bills could not be loaded.';
+    }
+  } finally {
+    state.bills.loading = false;
+    if (loading) loading.hidden = true;
+  }
+}
+
+function loadBillsPage() {
+  loadBills({ keepPage: true }).catch(() => {});
+}
+
+function previewBill(invoiceId) {
+  if (!invoiceId) return;
+  window.open(`${API_BASE}/api/platform/bills/${encodeURIComponent(invoiceId)}`, '_blank', 'noopener,noreferrer');
+}
+
+async function downloadBill(item, button) {
+  if (!item?.invoiceId || button?.disabled) return;
+  await withBusy(button, async () => {
+    const response = await fetch(`${API_BASE}/api/platform/bills/${encodeURIComponent(item.invoiceId)}?download=1`, {
+      credentials: 'include',
+      headers: { Accept: 'application/pdf' }
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(payload.error?.message || payload.error || `Download failed (${response.status})`), {
+        status: response.status
+      });
+    }
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = `${String(item.invoiceNumber || 'invoice').replace(/[^\w.-]+/g, '_')}.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(href);
+    toast('Invoice downloaded.');
+  }).catch(handleError);
+}
+
+$('billsApplyFilters')?.addEventListener('click', () => loadBills());
+$('billsClearFilters')?.addEventListener('click', () => {
+  if ($('billsClientFilter')) $('billsClientFilter').value = '';
+  if ($('billsPaymentStatusFilter')) $('billsPaymentStatusFilter').value = '';
+  if ($('billsDateFrom')) $('billsDateFrom').value = '';
+  if ($('billsDateTo')) $('billsDateTo').value = '';
+  loadBills();
+});
+$('billsPageSize')?.addEventListener('change', event => {
+  const value = String(event.currentTarget.value || '100');
+  state.bills.pageSize = ['100', '500', '1000', 'all'].includes(value) ? value : '100';
+  loadBills();
+});
+$('billsPrevPage')?.addEventListener('click', () => {
+  if (state.bills.page <= 1) return;
+  state.bills.page -= 1;
+  loadBills({ keepPage: true });
+});
+$('billsNextPage')?.addEventListener('click', () => {
+  state.bills.page += 1;
+  loadBills({ keepPage: true });
 });
 
 (async function boot() {

@@ -256,6 +256,10 @@ async function creditedInvoicePrice(env, plan, subscriptionRow, paymentId) {
   return creditedPlanPrice(plan.basePaise, plan.taxRateBps, creditBasePaise);
 }
 
+function invoicePaymentStatus(row = {}) {
+  return String(row.razorpay_payment_id || '').trim() ? 'paid' : 'unpaid';
+}
+
 function invoiceView(row = {}) {
   return {
     invoiceId: String(row.invoice_id || ''),
@@ -272,8 +276,33 @@ function invoiceView(row = {}) {
     invoiceDate: String(row.invoice_date || ''),
     periodStart: String(row.period_start || ''),
     periodEnd: String(row.period_end || ''),
-    createdAt: String(row.created_at || '')
+    createdAt: String(row.created_at || ''),
+    paymentStatus: invoicePaymentStatus(row)
   };
+}
+
+function platformInvoiceView(row = {}) {
+  return {
+    ...invoiceView(row),
+    workspaceId: String(row.workspace_id || ''),
+    clientName: String(row.client_name || row.workspace_name || '').trim() || 'Client',
+    clientSlug: String(row.client_slug || row.workspace_slug || '').trim()
+  };
+}
+
+function parseInvoiceDateParam(value, label) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw invoiceError(400, `${label} must be YYYY-MM-DD.`);
+  return text;
+}
+
+function parseBillsPageSize(value) {
+  const raw = String(value || '100').trim().toLowerCase();
+  if (raw === 'all') return 'all';
+  const size = Number(raw);
+  if ([100, 500, 1000].includes(size)) return size;
+  throw invoiceError(400, 'Page size must be 100, 500, 1000, or all.');
 }
 
 export async function issueWorkspaceInvoice(env, {
@@ -464,6 +493,83 @@ async function loadInvoiceForWorkspace(env, workspaceId, invoiceId) {
     WHERE workspace_id=?1 AND invoice_id=?2 LIMIT 1`).bind(workspaceId, invoiceId).first();
   if (!row) throw invoiceError(404, 'Invoice not found.');
   return row;
+}
+
+export async function listPlatformInvoices(env, url) {
+  const workspaceId = String(url.searchParams.get('workspaceId') || url.searchParams.get('clientId') || '').trim();
+  const paymentStatus = String(url.searchParams.get('paymentStatus') || '').trim().toLowerCase();
+  if (paymentStatus && paymentStatus !== 'paid' && paymentStatus !== 'unpaid') {
+    throw invoiceError(400, 'Payment status must be paid or unpaid.');
+  }
+  const dateFrom = parseInvoiceDateParam(url.searchParams.get('dateFrom') || url.searchParams.get('from'), 'From date');
+  const dateTo = parseInvoiceDateParam(url.searchParams.get('dateTo') || url.searchParams.get('to'), 'To date');
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw invoiceError(400, 'From date must be on or before the to date.');
+  }
+  const pageSize = parseBillsPageSize(url.searchParams.get('pageSize') || url.searchParams.get('limit'));
+  const page = Math.max(1, Number(url.searchParams.get('page') || 1) || 1);
+
+  const conditions = ['1=1'];
+  const params = [];
+  if (workspaceId) {
+    params.push(workspaceId);
+    conditions.push(`i.workspace_id=?${params.length}`);
+  }
+  if (paymentStatus === 'paid') conditions.push(`trim(i.razorpay_payment_id)<>''`);
+  if (paymentStatus === 'unpaid') conditions.push(`trim(i.razorpay_payment_id)=''`);
+  if (dateFrom) {
+    params.push(dateFrom);
+    conditions.push(`i.invoice_date>=?${params.length}`);
+  }
+  if (dateTo) {
+    params.push(dateTo);
+    conditions.push(`i.invoice_date<=?${params.length}`);
+  }
+  const where = conditions.join(' AND ');
+
+  try {
+    const countRow = await (params.length
+      ? env.DB.prepare(`SELECT count(*) AS total FROM workspace_invoices i WHERE ${where}`).bind(...params)
+      : env.DB.prepare(`SELECT count(*) AS total FROM workspace_invoices i WHERE ${where}`)
+    ).first();
+    const total = Number(countRow?.total || 0);
+    const limit = pageSize === 'all' ? Math.max(total, 1) : pageSize;
+    const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(total / limit));
+    const safePage = pageSize === 'all' ? 1 : Math.min(page, totalPages);
+    const offset = pageSize === 'all' ? 0 : (safePage - 1) * limit;
+    const listParams = [...params, limit, offset];
+    const result = await env.DB.prepare(`SELECT i.*,
+        COALESCE(NULLIF(w.billing_name,''), NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS client_name,
+        w.slug AS client_slug
+      FROM workspace_invoices i
+      LEFT JOIN workspaces w ON w.workspace_id=i.workspace_id
+      WHERE ${where}
+      ORDER BY i.invoice_date DESC, i.created_at DESC, i.invoice_id DESC
+      LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`)
+      .bind(...listParams).all();
+    return {
+      ok: true,
+      items: (result?.results || []).map(platformInvoiceView),
+      page: safePage,
+      pageSize,
+      total,
+      totalPages
+    };
+  } catch (error) {
+    if (missingTable(error)) {
+      return { ok: true, items: [], page: 1, pageSize, total: 0, totalPages: 1 };
+    }
+    throw error;
+  }
+}
+
+export async function platformInvoiceDocument(env, invoiceId, { download = false } = {}) {
+  const id = String(invoiceId || '').trim();
+  if (!id) throw invoiceError(400, 'Invoice id is required.');
+  const row = await env.DB.prepare(`SELECT * FROM workspace_invoices WHERE invoice_id=?1 LIMIT 1`)
+    .bind(id).first();
+  if (!row) throw invoiceError(404, 'Invoice not found.');
+  return workspaceInvoiceDocument(env, row.workspace_id, row.invoice_id, { download });
 }
 
 export function renderWorkspaceInvoiceHtml(env, invoiceRow, { config, plan, buyer }) {
