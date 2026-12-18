@@ -2029,11 +2029,16 @@ $('clientPlanForm')?.addEventListener('submit', async event => {
 /* Bills */
 function formatBillDate(value) {
   const text = String(value || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return text || '—';
-  const [, year, month, day] = text.match(/^(\d{4})-(\d{2})-(\d{2})$/) || [];
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const label = months[Number(month) - 1];
-  return label ? `${day}-${label}-${year}` : text;
+  if (!text) return '—';
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return `${iso[3]}-${iso[2]}-${iso[1]}`;
+  const named = text.match(/^(\d{2})-([A-Za-z]{3})-(\d{4})$/);
+  if (named) {
+    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    const month = months.indexOf(named[2].toLowerCase()) + 1;
+    if (month > 0) return `${named[1]}-${String(month).padStart(2, '0')}-${named[3]}`;
+  }
+  return text;
 }
 
 function formatBillAmount(item) {
@@ -2404,10 +2409,17 @@ function billsExportMoney(value) {
   return Number.isFinite(amount) ? String(amount) : '0';
 }
 
+function billsExportDate(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const formatted = formatBillDate(text);
+  return formatted === '—' ? '' : formatted;
+}
+
 function billsExportRow(item = {}) {
   return [
     item.invoiceNumber || '',
-    item.invoiceDate || '',
+    billsExportDate(item.invoiceDate),
     item.clientCompany || item.companyName || '',
     item.clientAddress1 || '',
     item.clientAddress2 || '',
@@ -2421,8 +2433,8 @@ function billsExportRow(item = {}) {
     item.placeOfSupply || '',
     item.planName || '',
     item.planDescription || '',
-    item.planFrom || item.periodStart || '',
-    item.planTo || servicePeriodEnd(item.periodEnd) || '',
+    billsExportDate(item.planFrom || item.periodStart),
+    billsExportDate(item.planTo || servicePeriodEnd(item.periodEnd)),
     billsExportMoney(item.planBaseAmount || item.baseAmount),
     item.planTaxType || '',
     billsExportMoney(item.planTaxRate || item.taxPercent),
