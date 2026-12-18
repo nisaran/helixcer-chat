@@ -281,9 +281,32 @@ function invoiceView(row = {}) {
   };
 }
 
-function platformInvoiceView(row = {}) {
+function platformInvoiceTaxType(sellerConfig = {}, buyer = {}, taxAmount) {
+  const gst = invoiceGstComponents(sellerConfig, buyer, taxAmount);
+  if (Number(gst.igst) > 0) return 'IGST';
+  if (Number(gst.sgst) > 0 || Number(gst.cgst) > 0) return 'CGST+SGST';
+  return '';
+}
+
+function platformInvoiceView(row = {}, sellerConfig = {}) {
   const companyName = String(row.company_name || row.workspace_name || '').trim();
   const clientName = String(row.client_name || '').trim() || companyName || 'Client';
+  const clientCompany = String(row.client_company || row.registered_name || '').trim() || companyName || clientName;
+  const clientAddress1 = String(row.client_address_1 || row.address_line1 || '').trim();
+  const clientAddress2 = String(row.client_address_2 || row.address_line2 || '').trim();
+  const clientCity = String(row.client_city || row.city || '').trim();
+  const clientState = String(row.client_state || row.state || '').trim();
+  const clientPostalCode = String(row.client_postal_code || row.postal_code || '').trim();
+  const clientCountry = String(row.client_country || row.country || '').trim();
+  const clientOutsideIndia = Boolean(clientCountry) && !isIndiaCountry(clientCountry);
+  const clientStateCode = clientOutsideIndia ? '' : gstStateCode(clientState);
+  const clientGstin = String(row.client_gstin || row.gstin || '').trim();
+  const planName = String(row.plan_name || '').trim();
+  const planDescription = String(row.plan_description || row.billing_description || '').trim();
+  const sac = String(row.sac || row.hsn_sac || '').trim();
+  const paymentId = String(row.razorpay_payment_id || '').trim();
+  const subscriptionId = String(row.razorpay_subscription_id || '').trim();
+  const buyer = { state: clientState, country: clientCountry };
   return {
     ...invoiceView(row),
     workspaceId: String(row.workspace_id || ''),
@@ -291,7 +314,30 @@ function platformInvoiceView(row = {}) {
     clientName,
     clientSlug: String(row.client_slug || row.workspace_slug || '').trim(),
     contactEmail: String(row.contact_email || row.owner_email || '').trim(),
-    contactPhone: String(row.contact_phone || row.phone || '').trim()
+    contactPhone: String(row.contact_phone || row.phone || '').trim(),
+    clientCompany,
+    clientAddress1,
+    clientAddress2,
+    clientCity,
+    clientState,
+    clientPostalCode,
+    clientCountry,
+    clientStateCode,
+    clientGstin,
+    placeOfSupply: clientOutsideIndia ? '' : invoicePlaceOfSupply(buyer),
+    planName,
+    planDescription,
+    planFrom: String(row.period_start || '').trim(),
+    planTo: servicePeriodThrough(row.period_end),
+    planBaseAmount: String(row.base_amount || '0.00'),
+    planTaxType: platformInvoiceTaxType(sellerConfig, buyer, row.tax_amount),
+    planTaxRate: String(row.tax_percent || '0.00'),
+    planTaxAmount: String(row.tax_amount || '0.00'),
+    sac,
+    billTotalAmount: String(row.total_amount || '0.00'),
+    paymentGateway: paymentId || subscriptionId ? 'Razorpay' : '',
+    paymentId,
+    subscriptionId
   };
 }
 
@@ -546,8 +592,19 @@ export async function listPlatformInvoices(env, url) {
     const result = await env.DB.prepare(`SELECT i.*,
         COALESCE(NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS company_name,
         COALESCE(NULLIF(w.billing_name,''), NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS client_name,
+        COALESCE(NULLIF(w.registered_name,''), NULLIF(w.name,''), 'Client') AS client_company,
         w.slug AS client_slug,
         w.phone AS contact_phone,
+        w.address_line1 AS client_address_1,
+        w.address_line2 AS client_address_2,
+        w.city AS client_city,
+        w.state AS client_state,
+        w.postal_code AS client_postal_code,
+        w.country AS client_country,
+        w.gstin AS client_gstin,
+        p.name AS plan_name,
+        COALESCE(NULLIF(pp.billing_description,''), NULLIF(p.description,''), '') AS plan_description,
+        p.hsn_sac AS sac,
         COALESCE(
           (SELECT u.email FROM memberships m JOIN users u ON u.user_id=m.user_id
             WHERE m.workspace_id=w.workspace_id AND m.role='owner' ORDER BY m.created_at LIMIT 1),
@@ -557,13 +614,21 @@ export async function listPlatformInvoices(env, url) {
         ) AS contact_email
       FROM workspace_invoices i
       LEFT JOIN workspaces w ON w.workspace_id=i.workspace_id
+      LEFT JOIN plans p ON p.plan_id=i.plan_id
+      LEFT JOIN plan_periods pp ON pp.plan_id=i.plan_id AND pp.period_key=i.period_key
       WHERE ${where}
       ORDER BY i.invoice_date DESC, i.created_at DESC, i.invoice_id DESC
       LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`)
       .bind(...listParams).all();
+    let sellerConfig = {};
+    try {
+      sellerConfig = (await getBillingConfig(env))?.item || {};
+    } catch {
+      sellerConfig = {};
+    }
     return {
       ok: true,
-      items: (result?.results || []).map(platformInvoiceView),
+      items: (result?.results || []).map(row => platformInvoiceView(row, sellerConfig)),
       page: safePage,
       pageSize,
       total,

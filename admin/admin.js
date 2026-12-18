@@ -2219,7 +2219,268 @@ async function downloadBill(item, button) {
   }).catch(handleError);
 }
 
+const BILLS_EXPORT_HEADERS = [
+  'bill_no',
+  'bill_date',
+  'client_company',
+  'client_address_1',
+  'client_address_2',
+  'client_city',
+  'client_state',
+  'client_postal_code',
+  'client_country',
+  'client_state_code',
+  'client_gstin',
+  'place_of_supply',
+  'plan_name',
+  'planc_description',
+  'plan_from',
+  'plan_to',
+  'plan_base_amount',
+  'plan_tax_type',
+  'plan_tax_rate',
+  'plan_tax_amount',
+  'sac',
+  'bill_total_amount',
+  'payment_gateway',
+  'payment_id',
+  'subscription_id'
+];
+
+function billsExportRow(item = {}) {
+  return [
+    item.invoiceNumber || '',
+    item.invoiceDate || '',
+    item.clientCompany || item.companyName || '',
+    item.clientAddress1 || '',
+    item.clientAddress2 || '',
+    item.clientCity || '',
+    item.clientState || '',
+    item.clientPostalCode || '',
+    item.clientCountry || '',
+    item.clientStateCode || '',
+    item.clientGstin || '',
+    item.placeOfSupply || '',
+    item.planName || '',
+    item.planDescription || '',
+    item.planFrom || item.periodStart || '',
+    item.planTo || servicePeriodEnd(item.periodEnd) || '',
+    item.planBaseAmount || item.baseAmount || '',
+    item.planTaxType || '',
+    item.planTaxRate || item.taxPercent || '',
+    item.planTaxAmount || item.taxAmount || '',
+    item.sac || '',
+    item.billTotalAmount || item.totalAmount || '',
+    item.paymentGateway || '',
+    item.paymentId || '',
+    item.subscriptionId || ''
+  ];
+}
+
+function xmlEscape(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function excelCellRef(colIndex, rowIndex) {
+  let cellRef = '';
+  let n = colIndex;
+  do {
+    cellRef = String.fromCharCode(65 + (n % 26)) + cellRef;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return `${cellRef}${rowIndex + 1}`;
+}
+
+function billsSheetXml(rows) {
+  const body = rows.map((row, rowIndex) => {
+    const cells = row.map((value, colIndex) => {
+      const cellRef = excelCellRef(colIndex, rowIndex);
+      const text = String(value ?? '');
+      if (text !== '' && /^-?\d+(\.\d+)?$/.test(text)) {
+        return `<c r="${cellRef}"><v>${xmlEscape(text)}</v></c>`;
+      }
+      return `<c r="${cellRef}" t="inlineStr"><is><t>${xmlEscape(text)}</t></is></c>`;
+    }).join('');
+    return `<row r="${rowIndex + 1}">${cells}</row>`;
+  }).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+    + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+    + `<sheetData>${body}</sheetData></worksheet>`;
+}
+
+function crc32Table() {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let value = i;
+    for (let bit = 0; bit < 8; bit += 1) value = (value & 1) ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
+    table[i] = value >>> 0;
+  }
+  return table;
+}
+
+const CRC32_TABLE = crc32Table();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function u16(value) {
+  const out = new Uint8Array(2);
+  out[0] = value & 0xff;
+  out[1] = (value >>> 8) & 0xff;
+  return out;
+}
+
+function u32(value) {
+  const out = new Uint8Array(4);
+  out[0] = value & 0xff;
+  out[1] = (value >>> 8) & 0xff;
+  out[2] = (value >>> 16) & 0xff;
+  out[3] = (value >>> 24) & 0xff;
+  return out;
+}
+
+function concatBytes(parts) {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  parts.forEach(part => {
+    out.set(part, offset);
+    offset += part.length;
+  });
+  return out;
+}
+
+function zipStore(files) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  files.forEach(file => {
+    const nameBytes = encoder.encode(file.name);
+    const data = typeof file.data === 'string' ? encoder.encode(file.data) : file.data;
+    const crc = crc32(data);
+    const local = concatBytes([
+      u32(0x04034b50),
+      u16(20),
+      u16(0),
+      u16(0),
+      u16(0),
+      u16(0),
+      u32(crc),
+      u32(data.length),
+      u32(data.length),
+      u16(nameBytes.length),
+      u16(0),
+      nameBytes,
+      data
+    ]);
+    localParts.push(local);
+    centralParts.push(concatBytes([
+      u32(0x02014b50),
+      u16(20),
+      u16(20),
+      u16(0),
+      u16(0),
+      u16(0),
+      u16(0),
+      u32(crc),
+      u32(data.length),
+      u32(data.length),
+      u16(nameBytes.length),
+      u16(0),
+      u16(0),
+      u16(0),
+      u16(0),
+      u32(0),
+      u32(offset),
+      nameBytes
+    ]));
+    offset += local.length;
+  });
+  const central = concatBytes(centralParts);
+  const end = concatBytes([
+    u32(0x06054b50),
+    u16(0),
+    u16(0),
+    u16(files.length),
+    u16(files.length),
+    u32(central.length),
+    u32(offset),
+    u16(0)
+  ]);
+  return concatBytes([...localParts, central, end]);
+}
+
+function downloadBillsXlsx(rows, filename) {
+  const sheet = billsSheetXml(rows);
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+    + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+    + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
+    + `<Default Extension="xml" ContentType="application/xml"/>`
+    + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
+    + `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+    + `</Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+    + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+    + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>`
+    + `</Relationships>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+    + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
+    + `<sheets><sheet name="Bills" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+    + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+    + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>`
+    + `</Relationships>`;
+  const bytes = zipStore([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: rels },
+    { name: 'xl/workbook.xml', data: workbook },
+    { name: 'xl/_rels/workbook.xml.rels', data: workbookRels },
+    { name: 'xl/worksheets/sheet1.xml', data: sheet }
+  ]);
+  const blob = new Blob([bytes], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(href);
+}
+
+async function exportBillsExcel(button) {
+  if (button?.disabled) return;
+  await withBusy(button, async () => {
+    await ensureBillsClientOptions();
+    const params = billsQuery();
+    params.set('page', '1');
+    params.set('pageSize', 'all');
+    const data = await api(`/api/platform/bills?${params}`);
+    const items = data.items || [];
+    if (!items.length) throw new Error('No bills match these filters.');
+    const rows = [BILLS_EXPORT_HEADERS, ...items.map(billsExportRow)];
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadBillsXlsx(rows, `helixcer-bills-${stamp}.xlsx`);
+    toast(`Exported ${items.length} bill${items.length === 1 ? '' : 's'}.`);
+  }).catch(handleError);
+}
+
 $('billsApplyFilters')?.addEventListener('click', () => loadBills());
+$('billsExport')?.addEventListener('click', event => {
+  exportBillsExcel(event.currentTarget).catch(() => {});
+});
 $('billsClearFilters')?.addEventListener('click', () => {
   if ($('billsClientFilter')) $('billsClientFilter').value = '';
   if ($('billsPaymentStatusFilter')) $('billsPaymentStatusFilter').value = '';

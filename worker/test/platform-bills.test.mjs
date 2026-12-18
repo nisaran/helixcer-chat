@@ -97,12 +97,13 @@ function url(search = '') {
 }
 
 async function seedInvoices(env) {
-  const plan = await createPlan(env, {
+  const created = await createPlan(env, {
     name: 'Growth',
     baseAmount: '999.00',
     taxPercent: '18.00',
     hsnSac: '998314'
   });
+  const plan = created.item || created;
   const first = await issueWorkspaceInvoice(env, {
     workspaceId: 'ws-a',
     paymentId: 'pay_a1',
@@ -137,10 +138,21 @@ test('platform bills list filters by client, payment status and bill date range'
   assert.equal(all.items[0].paymentStatus, 'paid');
   assert.ok(all.items.every(item => item.clientName));
   assert.ok(all.items.every(item => item.companyName));
-  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.companyName, 'Acme');
-  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.clientName, 'Acme Billing');
-  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.contactEmail, 'abc@abc.com');
-  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.contactPhone, '+919999999991');
+  const acme = all.items.find(item => item.workspaceId === 'ws-a');
+  assert.equal(acme?.companyName, 'Acme');
+  assert.equal(acme?.clientName, 'Acme Billing');
+  assert.equal(acme?.contactEmail, 'abc@abc.com');
+  assert.equal(acme?.contactPhone, '+919999999991');
+  assert.equal(acme?.clientCompany, 'Acme Pvt Ltd');
+  assert.equal(acme?.clientAddress1, '12 MG Road');
+  assert.equal(acme?.clientCity, 'Bengaluru');
+  assert.equal(acme?.clientState, 'Karnataka');
+  assert.equal(acme?.clientStateCode, '29');
+  assert.equal(acme?.placeOfSupply, 'Karnataka');
+  assert.equal(acme?.planName, 'Growth');
+  assert.equal(acme?.sac, '998314');
+  assert.equal(acme?.paymentGateway, 'Razorpay');
+  assert.ok(acme?.planTaxType === 'IGST' || acme?.planTaxType === 'CGST+SGST');
 
   const client = await listPlatformInvoices(env, url('?workspaceId=ws-b&pageSize=100'));
   assert.equal(client.total, 1);

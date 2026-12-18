@@ -168,6 +168,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .surface-head { display: flex; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .surface-head h2 { font-size: 16px; }
 .surface-head .copy { margin-top: 4px; max-width: 640px; }
+.surface-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .empty { padding: 28px 18px; color: var(--muted); text-align: center; }
 .subtle { color: var(--muted); font-size: 13px; margin: 0; }
 
