@@ -4863,9 +4863,31 @@ async function runCustomAutomation(env, {
     }
 
     if (stepKey === 'assign_chat') {
-      const assignee = String(config.assignee || '').trim();
-      if (assignee) {
-        try {
+      const assignModeRaw = String(config.assignMode || config.assign_mode || '').trim().toLowerCase();
+      const assignMode = assignModeRaw === 'role'
+        || (!assignModeRaw && String(config.assigneeRole || config.assignee_role || '').trim())
+        ? 'role'
+        : 'member';
+      let assignee = '';
+      try {
+        if (assignMode === 'role') {
+          const roleKey = String(config.assigneeRole || config.assignee_role || '').trim();
+          if (roleKey) {
+            const picked = await pickAvailableMemberForRole(env, workspaceId, roleKey);
+            assignee = String(picked?.email || '').trim();
+            if (!assignee) {
+              console.warn('custom_automation_assign_role_empty', {
+                workspaceId,
+                conversationId,
+                automationId: automation.id,
+                roleKey
+              });
+            }
+          }
+        } else {
+          assignee = String(config.assignee || '').trim();
+        }
+        if (assignee) {
           const result = await updateConversation(env, workspaceId, conversationId, {
             assignedTo: assignee
           }, principal);
@@ -4896,15 +4918,16 @@ async function runCustomAutomation(env, {
           if (result.assignmentNotify) {
             scheduleAssignmentPush(null, env, workspaceId, item, result.assignmentNotify);
           }
-        } catch (error) {
-          console.warn('custom_automation_assign_failed', {
-            workspaceId,
-            conversationId,
-            automationId: automation.id,
-            assignee,
-            message: cleanError(error)
-          });
         }
+      } catch (error) {
+        console.warn('custom_automation_assign_failed', {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          assignMode,
+          assignee,
+          message: cleanError(error)
+        });
       }
       progressed = true;
       queue.push(...nextCustomAutomationNodes(automation, nodeId));
@@ -16886,12 +16909,41 @@ export {
   normalizeFieldMapping
 } from './imports/interakt.js';
 
+/**
+ * Pick an active teammate for a role with the fewest open/pending chats.
+ * Ties break by display name, then email.
+ */
+async function pickAvailableMemberForRole(env, workspaceId, roleKey) {
+  const role = String(roleKey || '').trim();
+  if (!role) return null;
+  const row = await env.DB.prepare(`SELECT u.email,u.display_name,m.membership_id,
+      (SELECT COUNT(*) FROM conversations c
+        WHERE c.workspace_id=m.workspace_id
+          AND lower(c.assigned_to)=lower(u.email)
+          AND c.status IN ('open','pending')) AS open_count
+    FROM memberships m
+    JOIN users u ON u.user_id=m.user_id
+    WHERE m.workspace_id=?1 AND m.status='active' AND m.role=?2
+    ORDER BY open_count ASC, lower(u.display_name) ASC, lower(u.email) ASC
+    LIMIT 1`)
+    .bind(workspaceId, role)
+    .first();
+  if (!row?.email) return null;
+  return {
+    email: String(row.email || ''),
+    displayName: String(row.display_name || ''),
+    membershipId: String(row.membership_id || ''),
+    openCount: Number(row.open_count) || 0
+  };
+}
+
 export {
   outboundSenderAttribution,
   outboundSenderLabel,
   runCustomAutomation,
   expireAutomationSessions,
-  automationOutboundKeepsSession
+  automationOutboundKeepsSession,
+  pickAvailableMemberForRole
 };
 
 export function normalizeWhatsAppRecipient(value) {
