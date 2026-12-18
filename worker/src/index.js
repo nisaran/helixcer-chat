@@ -234,7 +234,12 @@ import {
   subscriptionBillingSummary,
   suspendExpiredBillingGrace
 } from './razorpay-billing.js';
-import { listWorkspaceInvoices, workspaceInvoiceDocument } from './subscription-invoices.js';
+import {
+  listPlatformInvoices,
+  listWorkspaceInvoices,
+  platformInvoiceDocument,
+  workspaceInvoiceDocument
+} from './subscription-invoices.js';
 import {
   createPlatformNotification,
   deletePlatformNotification,
@@ -823,6 +828,15 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
         if (request.method === 'PUT') {
           return withCors(json(await updateRazorpayPlanMappings(env, await readJson(request))), cors);
         }
+      }
+      if (url.pathname === '/api/platform/bills' && request.method === 'GET') {
+        return withCors(json(await listPlatformInvoices(env, url)), cors);
+      }
+      const platformBillMatch = url.pathname.match(/^\/api\/platform\/bills\/([^/]+)$/);
+      if (platformBillMatch && request.method === 'GET') {
+        const download = ['1', 'true', 'yes'].includes(String(url.searchParams.get('download') || '').toLowerCase());
+        const response = await platformInvoiceDocument(env, decodeURIComponent(platformBillMatch[1]), { download });
+        return withCors(response, cors);
       }
       return withCors(json({ ok: false, error: 'API route not found.' }, 404), cors);
     }
