@@ -110,6 +110,14 @@ export const PERMISSION_CATALOG = [
     fields: [
       { key: 'view', label: 'Access support', type: 'boolean' }
     ]
+  },
+  {
+    key: 'billing',
+    label: 'Billing',
+    fields: [
+      { key: 'view', label: 'View subscription and invoices', type: 'boolean' },
+      { key: 'manage', label: 'Buy, change, or cancel plans', type: 'boolean' }
+    ]
   }
 ];
 
@@ -128,7 +136,8 @@ export function defaultPermissionsForRole(roleKey) {
       workspace: { view: true, edit: true },
       automation: { manage: true },
       settings: { view: true },
-      support: { view: true }
+      support: { view: true },
+      billing: { view: true, manage: true }
     };
   }
   // agent and custom roles default to agent-level access
@@ -144,7 +153,8 @@ export function defaultPermissionsForRole(roleKey) {
     workspace: { view: true, edit: false },
     automation: { manage: false },
     settings: { view: true },
-    support: { view: true }
+    support: { view: true },
+    billing: { view: true, manage: false }
   };
 }
 
@@ -163,6 +173,7 @@ export function normalizePermissions(raw, roleKey = 'agent') {
   const automationSource = source.automation && typeof source.automation === 'object' ? source.automation : null;
   const settingsSource = source.settings && typeof source.settings === 'object' ? source.settings : null;
   const supportSource = source.support && typeof source.support === 'object' ? source.support : null;
+  const billingSource = source.billing && typeof source.billing === 'object' ? source.billing : null;
 
   const view = CHAT_SCOPES.has(chatsSource.view) ? chatsSource.view : defaults.chats.view;
   let reply = CHAT_SCOPES.has(chatsSource.reply) ? chatsSource.reply : defaults.chats.reply;
@@ -237,6 +248,15 @@ export function normalizePermissions(raw, roleKey = 'agent') {
     },
     support: {
       view: supportSource ? bool(supportSource.view, defaults.support.view) : defaults.support.view
+    },
+    billing: {
+      // Older role JSON had no billing keys; keep subscription visible, restrict manage to elevated defaults.
+      view: billingSource
+        ? bool(billingSource.view, defaults.billing.view)
+        : defaults.billing.view,
+      manage: billingSource
+        ? bool(billingSource.manage, defaults.billing.manage)
+        : defaults.billing.manage
     }
   };
 }
@@ -263,7 +283,7 @@ export function hasPermission(principal, path) {
   // Fall back to legacy admin/agent ranks when permissions were not attached.
   if (['channels.manage', 'channels.templates', 'channels.payments', 'channels.optin', 'channels.import', 'integrations.manage',
     'developer.manage', 'team.manage', 'roles.manage', 'workspace.edit', 'automation.manage',
-    'contacts.delete', 'chats.delete'].includes(path)) {
+    'billing.manage', 'contacts.delete', 'chats.delete'].includes(path)) {
     return ['owner', 'admin'].includes(principal.membership?.role);
   }
   return ['owner', 'admin', 'agent'].includes(principal.membership?.role);
@@ -573,7 +593,9 @@ export async function assertAssignableRole(env, workspaceId, roleKey, { allowOwn
     || permissions.channels.payments
     || permissions.integrations.manage
     || permissions.developer.manage
-    || permissions.workspace.edit;
+    || permissions.workspace.edit
+    || permissions.billing?.manage
+    || permissions.automation?.manage;
   return { roleKey: key, permissions, isElevated };
 }
 

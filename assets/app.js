@@ -433,6 +433,14 @@
       label: "Support",
       fields: [{ key: "view", label: "Access support", type: "boolean" }],
     },
+    {
+      key: "billing",
+      label: "Billing",
+      fields: [
+        { key: "view", label: "View subscription and invoices", type: "boolean" },
+        { key: "manage", label: "Buy, change, or cancel plans", type: "boolean" },
+      ],
+    },
   ];
 
   function defaultRolePermissions(roleKey = "agent") {
@@ -450,6 +458,7 @@
         automation: { manage: true },
         settings: { view: true },
         support: { view: true },
+        billing: { view: true, manage: true },
       };
     }
     return {
@@ -465,6 +474,7 @@
       automation: { manage: false },
       settings: { view: true },
       support: { view: true },
+      billing: { view: true, manage: false },
     };
   }
 
@@ -483,6 +493,7 @@
     const automation = source.automation && typeof source.automation === "object" ? source.automation : null;
     const settings = source.settings && typeof source.settings === "object" ? source.settings : null;
     const support = source.support && typeof source.support === "object" ? source.support : null;
+    const billing = source.billing && typeof source.billing === "object" ? source.billing : null;
     const scopes = new Set(["all", "assigned", "none"]);
     const view = scopes.has(chats.view) ? chats.view : defaults.chats.view;
     let reply = scopes.has(chats.reply) ? chats.reply : defaults.chats.reply;
@@ -548,6 +559,10 @@
       },
       support: {
         view: support ? asBool(support.view, defaults.support.view) : defaults.support.view,
+      },
+      billing: {
+        view: billing ? asBool(billing.view, defaults.billing.view) : defaults.billing.view,
+        manage: billing ? asBool(billing.manage, defaults.billing.manage) : defaults.billing.manage,
       },
     };
   }
@@ -3271,7 +3286,7 @@
     if (typeof value === "string") return value !== "none";
     if (["channels.manage", "channels.templates", "channels.payments", "channels.optin", "channels.import", "integrations.manage",
       "developer.manage", "team.manage", "roles.manage", "workspace.edit", "automation.manage",
-      "contacts.delete", "chats.delete"].includes(path)) {
+      "billing.manage", "contacts.delete", "chats.delete"].includes(path)) {
       return ["owner", "admin"].includes(state.currentUser.role);
     }
     return true;
@@ -3983,7 +3998,9 @@
   function applyPermissions() {
     document.querySelectorAll("[data-admin-only]").forEach((node) => { node.hidden = !canAdmin(); });
     document.querySelectorAll("[data-permission]").forEach((node) => {
-      node.hidden = !hasPermission(node.dataset.permission);
+      // Only hide when the role lacks access. Do not force-show — other UI state
+      // (campaign create mode, subscription cancel eligibility) may keep items hidden.
+      if (!hasPermission(node.dataset.permission)) node.hidden = true;
     });
     document.querySelectorAll("[data-owner-only]").forEach((node) => { node.hidden = !isOwner(); node.disabled = !isOwner(); });
     if ($("channelNavGroup")) $("channelNavGroup").hidden = !hasAnyChannelPermission();
@@ -4009,6 +4026,10 @@
     if (!hasPermission("automation.manage")) blockedRoutes.push("automation");
     if (!hasPermission("settings.view")) blockedRoutes.push("settings");
     if (!hasPermission("support.view")) blockedRoutes.push("support");
+    if (!hasPermission("billing.view")) {
+      if (!workspaceNeedsPlan()) blockedRoutes.push("subscription", "checkout", "bills");
+      else blockedRoutes.push("bills");
+    }
     if (chatPermissionScope("view") === "none") blockedRoutes.push("inbox");
     const planFeatures = state.currentUser?.plan?.features;
     if (planFeatures) {
@@ -12318,7 +12339,10 @@
     const role = state.roles.items.find((item) => item.roleKey === roleKey);
     const permissions = role?.permissions || defaultRolePermissions(roleKey);
     return Boolean(permissions.team?.manage || permissions.roles?.manage
-      || permissions.channels?.manage || permissions.developer?.manage || permissions.workspace?.edit);
+      || permissions.channels?.manage || permissions.channels?.payments
+      || permissions.integrations?.manage || permissions.developer?.manage
+      || permissions.workspace?.edit || permissions.billing?.manage
+      || permissions.automation?.manage);
   }
 
   function roleUsesChannelPicker(roleKey) {
@@ -12538,7 +12562,7 @@
       const section = element("section", "role-permission-group");
       const header = document.createElement("header");
       const title = element("div", "role-permission-group-title");
-      const icon = element("span", "role-section-icon", ({chats:"◌",contacts:"◎",campaigns:"↗",channels:"⊞",integrations:"⧉",developer:"⌘",team:"♧",roles:"◇",workspace:"▣",automation:"⟳",settings:"⚙",support:"☎"}[group.key] || "◇")); icon.setAttribute("aria-hidden", "true");
+      const icon = element("span", "role-section-icon", ({chats:"◌",contacts:"◎",campaigns:"↗",channels:"⊞",integrations:"⧉",developer:"⌘",team:"♧",roles:"◇",workspace:"▣",automation:"⟳",settings:"⚙",support:"☎",billing:"₹"}[group.key] || "◇")); icon.setAttribute("aria-hidden", "true");
       title.append(icon, element("strong", "", group.label));
       header.append(title, element("span", "role-settings-count", group.fields.length + " setting" + (group.fields.length === 1 ? "" : "s")));
       const rows = element("div", "role-permission-rows");
@@ -16273,6 +16297,10 @@
       if (!hasPermission("automation.manage") && route === "automation") route = "inbox";
       if (!hasPermission("settings.view") && route === "settings") route = permissionFallbackRoute();
       if (!hasPermission("support.view") && route === "support") route = permissionFallbackRoute();
+      if (!hasPermission("billing.view") && ["subscription", "checkout", "bills"].includes(route) && !workspaceNeedsPlan()) {
+        route = permissionFallbackRoute();
+      }
+      if (!hasPermission("billing.view") && route === "bills" && workspaceNeedsPlan()) route = "subscription";
       if (chatPermissionScope("view") === "none" && route === "inbox") route = permissionFallbackRoute();
       if (workspaceNeedsPlan() && route !== "subscription" && route !== "checkout" && route !== "support" && route !== "bills") route = "subscription";
     }
@@ -16374,6 +16402,11 @@
   }
 
   function showCampaignMode(mode) {
+    const canManage = hasPermission("campaigns.manage");
+    if (mode === "create" && !canManage) {
+      showToast("Permission required", "Your role cannot create campaigns.", true);
+      mode = "history";
+    }
     state.campaigns.mode = mode === "create" ? "create" : "history";
     $("campaignsRoute")?.classList.toggle("is-creating", state.campaigns.mode === "create");
     const history = $("campaignHistoryPanel");
@@ -16383,7 +16416,7 @@
     if (history) history.hidden = state.campaigns.mode !== "history";
     if (create) create.hidden = state.campaigns.mode !== "create";
     if (historyButton) historyButton.hidden = state.campaigns.mode !== "create";
-    if (createButton) createButton.hidden = state.campaigns.mode !== "history";
+    if (createButton) createButton.hidden = state.campaigns.mode !== "history" || !canManage;
     if (state.campaigns.mode === "create") {
       renderCampaignCreateForm();
     } else renderCampaignHistory();
@@ -20002,21 +20035,26 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = current ? "secondary-button is-active-plan" : "primary-button";
+    const canManageBilling = hasPermission("billing.manage");
     button.textContent = current
       ? "Active Plan"
-      : downgradeBlocked
-        ? "Cancel current plan first"
-        : trialExhausted
-          ? "Trial unavailable"
-          : changing ? "Change" : "Subscribe";
-    button.disabled = current || downgradeBlocked || trialExhausted;
-    if (downgradeBlocked || trialExhausted) button.className = "secondary-button";
+      : !canManageBilling
+        ? "Billing permission required"
+        : downgradeBlocked
+          ? "Cancel current plan first"
+          : trialExhausted
+            ? "Trial unavailable"
+            : changing ? "Change" : "Subscribe";
+    button.disabled = current || !canManageBilling || downgradeBlocked || trialExhausted;
+    if (!canManageBilling || downgradeBlocked || trialExhausted) button.className = "secondary-button";
     const limitNote = document.createElement("p");
     limitNote.className = "plan-card-meta";
-    limitNote.hidden = !(downgradeBlocked || trialExhausted);
-    limitNote.textContent = downgradeBlocked
-      ? `Cancel the current plan first. After it ends${subscription.validThrough ? ` on ${formatCalendarDate(subscription.validThrough)}` : ""}, you can start any plan.`
-      : "This trial has already been used.";
+    limitNote.hidden = !(!canManageBilling || downgradeBlocked || trialExhausted);
+    limitNote.textContent = !canManageBilling
+      ? "Ask an owner or admin to buy or change plans."
+      : downgradeBlocked
+        ? `Cancel the current plan first. After it ends${subscription.validThrough ? ` on ${formatCalendarDate(subscription.validThrough)}` : ""}, you can start any plan.`
+        : "This trial has already been used.";
     const offer = () => {
       const priceSource = selected?.price || plan.price || {};
       const base = planAmountLabel(priceSource.baseAmount);
@@ -20140,7 +20178,8 @@
       renewalEl.textContent = subscriptionRenewalLabel(subscription);
     }
     if (cancelButton) {
-      const canCancel = Boolean(subscription.canCancel)
+      const canCancel = hasPermission("billing.manage")
+        && Boolean(subscription.canCancel)
         && (subscription.status === "active" || subscription.status === "grace")
         && !subscription.cancelAtPeriodEnd
         && subscription.status !== "cancel_scheduled";
@@ -20151,6 +20190,10 @@
 
   async function cancelCurrentSubscription() {
     if (!state.api) return;
+    if (!hasPermission("billing.manage")) {
+      showToast("Permission required", "Your role cannot cancel subscriptions.", true);
+      return;
+    }
     const subscription = state.subscription || {};
     const until = subscription.validThrough ? formatCalendarDate(subscription.validThrough) : "the current period ends";
     const confirmed = await requestConfirmation({
@@ -20693,6 +20736,10 @@
   }
 
   async function payCheckout() {
+    if (!hasPermission("billing.manage")) {
+      showToast("Permission required", "Your role cannot buy or change plans.", true);
+      return;
+    }
     const selection = state.checkoutSelection?.planId ? state.checkoutSelection : readCheckoutSelection();
     const pay = $("checkoutPayButton");
     if (!selection?.planId || !state.api || pay?.classList.contains("is-busy")) return;
