@@ -4297,13 +4297,6 @@
     });
 
     wrap.append(input, menu);
-    if (samples.length) {
-      wrap.append(element(
-        "p",
-        "field-hint",
-        "Select an existing sample from the list, or type a new value.",
-      ));
-    }
     return wrap;
   }
 
