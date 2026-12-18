@@ -126,6 +126,7 @@
       uploadMode: "file",
       uploadHeaders: [],
       uploadRows: [],
+      uploadStats: { total: 0, optOut: 0 },
       fieldMapping: { displayName: "", profileId: "", company: "", tags: "" },
       selectedContactIds: new Set(),
       audienceContactIds: new Set(),
@@ -17590,6 +17591,7 @@
     $("campaignCreateForm")?.reset();
     Object.assign(state.campaigns, {
       audienceSource: "contacts", includeOptOutContacts: false, uploadMode: "file", uploadHeaders: [], uploadRows: [],
+      uploadStats: { total: 0, optOut: 0 },
       fieldMapping: { displayName: "", profileId: "", company: "", tags: "" },
       selectedContactIds: new Set(), audienceContactIds: new Set(),
       audienceSearch: "", contactCandidates: [], channelSearch: "", channelMenuOpen: false,
@@ -17745,6 +17747,12 @@
     const before = state.campaigns.uploadRows.length;
     const { rows, skipped } = filterCampaignUploadRowsExcludingOptOut(state.campaigns.uploadRows);
     state.campaigns.uploadRows = rows;
+    if (skipped) {
+      const stats = state.campaigns.uploadStats || { total: 0, optOut: 0 };
+      const priorOptOut = Number(stats.optOut) || 0;
+      const total = Number(stats.total) || (before + skipped + priorOptOut);
+      state.campaigns.uploadStats = { total, optOut: priorOptOut + skipped };
+    }
     if (toast && skipped) {
       showToast(
         "Opt-out contacts excluded",
@@ -18667,6 +18675,7 @@
     if (!parsed.headers.length) throw new Error("The CSV file has no header row.");
     state.campaigns.uploadHeaders = parsed.headers;
     state.campaigns.uploadRows = parsed.records;
+    state.campaigns.uploadStats = { total: parsed.records.length, optOut: 0 };
     const lower = Object.fromEntries(parsed.headers.map((header) => [header.toLocaleLowerCase(), header]));
     state.campaigns.fieldMapping = {
       displayName: lower.name || lower.display_name || lower.fullname || "",
@@ -18708,20 +18717,36 @@
     return parts;
   }
 
+  function campaignUploadConfirmationStats(recipientCount) {
+    const stats = state.campaigns.uploadStats || { total: 0, optOut: 0 };
+    const optOut = Number(stats.optOut) || 0;
+    const total = Number(stats.total) || (Number(recipientCount) || 0) + optOut;
+    const actual = Number(recipientCount) || 0;
+    return { total, optOut, actual };
+  }
+
   function campaignSendConfirmationDetails({ name, channel, audienceSource, recipientCount }) {
     const profile = providerProfiles[channel.connectorType] || { label: channelStyle(channel).label || "Channel" };
     const identifier = campaignChannelIdentifier(channel);
     const lines = [
       `Campaign: ${name}`,
       `Channel: ${channel.name || channel.channelId}${identifier ? ` · ${profile.label} ${identifier}` : ` · ${profile.label}`}`,
-      `Recipients: ${recipientCount}`,
-      `Audience: ${audienceSource === "upload" ? "Uploaded CSV contacts" : "Selected contacts"}`,
     ];
-    if (audienceSource === "contacts") {
+    if (audienceSource === "upload") {
+      const { total, optOut, actual } = campaignUploadConfirmationStats(recipientCount);
+      lines.push(
+        `Audience: Uploaded CSV contacts`,
+        `Total Contacts: ${total.toLocaleString()}`,
+        `Opt-out Contacts: ${optOut.toLocaleString()}`,
+        `Actual Recipients: ${actual.toLocaleString()}`,
+      );
+    } else {
+      lines.push(
+        `Recipients: ${recipientCount}`,
+        `Audience: Selected contacts`,
+      );
       const filterLines = campaignAppliedFilterSummary();
       lines.push(filterLines.length ? `Filters: ${filterLines.join(" · ")}` : "Filters: None");
-    } else {
-      lines.push(`CSV rows: ${state.campaigns.uploadRows.length}`);
     }
     if (isWhatsAppCampaignChannel(channel)) {
       const template = selectedCampaignTemplate();
