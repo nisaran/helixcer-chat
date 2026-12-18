@@ -577,13 +577,32 @@ test('expireAutomationSessions sends expired reply without waiting for inbound',
   ).get();
   assert.ok(log?.rule_type);
 
-  // Second sweep must not resend.
+  // Second sweep must not resend the same session.
   const again = await expireAutomationSessions(env);
   assert.equal(again.expired, 0);
   const outboundCount = database.prepare(
     `SELECT count(*) AS count FROM messages WHERE conversation_id='cv-expire' AND direction='outbound'`
   ).get().count;
   assert.equal(outboundCount, 1);
+
+  // A later restart (new session id) must be allowed to send expired again,
+  // even if an earlier expired log exists for this conversation + automation.
+  const laterExpiredAt = new Date(Date.now() - 1_000).toISOString();
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-expire-2',?1,'cv-expire','auto_expire_1','n_ask',?2,?3,?3)`)
+    .run(workspaceId, laterExpiredAt, now);
+  const second = await expireAutomationSessions(env);
+  assert.equal(second.expired, 1);
+  const outboundCount2 = database.prepare(
+    `SELECT count(*) AS count FROM messages WHERE conversation_id='cv-expire' AND direction='outbound'`
+  ).get().count;
+  assert.equal(outboundCount2, 2);
+  const expiredLogs = database.prepare(
+    `SELECT count(*) AS count FROM automation_send_log
+     WHERE conversation_id='cv-expire' AND rule_type LIKE 'custom-expired:%'`
+  ).get().count;
+  assert.equal(expiredLogs, 2);
   database.close();
 });
 

@@ -309,7 +309,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-18-assign-role-member';
+const API_VERSION = '2026-12-18-expire-per-session';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4316,6 +4316,7 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
           workspaceId,
           conversationId,
           automation: owner,
+          sessionId: session.session_id || '',
           context,
           principal,
           sendAutomation
@@ -4539,8 +4540,12 @@ async function clearAutomationConversationSession(env, workspaceId, conversation
   }
 }
 
-function automationSessionExpiredRuleType(automationId) {
-  return `custom-expired:${String(automationId || '').slice(0, 64)}`;
+function automationSessionExpiredRuleType(automationId, sessionId = '') {
+  // Scope dedupe to one waiting session so a later restart can expire again.
+  const auto = String(automationId || '').slice(0, 48);
+  const sess = String(sessionId || '').slice(0, 48);
+  const rule = sess ? `custom-expired:${auto}:${sess}` : `custom-expired:${auto}`;
+  return rule.slice(0, 120);
 }
 
 /** True when an outbound step still expects a customer reply to continue the graph. */
@@ -4555,6 +4560,7 @@ async function sendAutomationSessionExpiredMessage(env, {
   workspaceId,
   conversationId,
   automation,
+  sessionId = '',
   context = {},
   principal = null,
   sendAutomation = null
@@ -4562,7 +4568,7 @@ async function sendAutomationSessionExpiredMessage(env, {
   const automationId = String(automation?.id || '').trim();
   const expiredText = String(automation?.sessionExpiredMessage || '').trim();
   if (!automationId || !expiredText) return false;
-  const ruleType = automationSessionExpiredRuleType(automationId);
+  const ruleType = automationSessionExpiredRuleType(automationId, sessionId);
   try {
     const already = await env.DB.prepare(`SELECT log_id FROM automation_send_log
       WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type=?3 LIMIT 1`)
@@ -4574,6 +4580,7 @@ async function sendAutomationSessionExpiredMessage(env, {
       workspaceId,
       conversationId,
       automationId,
+      sessionId: String(sessionId || ''),
       message: String(error?.message || error)
     });
   }
@@ -4665,6 +4672,7 @@ async function expireAutomationSessions(env) {
           workspaceId,
           conversationId,
           automation,
+          sessionId: row.session_id || '',
           context
         });
       }
