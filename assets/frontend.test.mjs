@@ -1819,8 +1819,11 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /automationBuilderCanvasWrap"\)\?\.addEventListener\("wheel"/);
   assert.match(app, /Add path" under the router/);
   assert.match(app, /layout\.nodeWidth \+ 14/);
-  assert.match(app, /CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0"/);
+  assert.doesNotMatch(app, /CUSTOM_AUTOMATION_TEST_WORKSPACE_ID/);
   assert.match(app, /function canUseCustomAutomations/);
+  assert.match(app, /hasPermission\("automation\.custom"\)/);
+  assert.match(app, /planAllowsCustomAutomations/);
+  assert.match(app, /customAutomations/);
   assert.match(app, /customAutomations: \[\]/);
   assert.match(app, /async function saveCustomAutomations/);
   assert.match(app, /async function persistCustomAutomationDraft/);
@@ -1840,7 +1843,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /oooChannelIds: editingOoo \? selectedAutomationChannelIds\("ooo"\) : current\.oooChannelIds/);
   assert.match(app, /function renderAutomationChannelOptions/);
   assert.match(app, /if \(route === "automation"\) renderAutomationPage/);
-  assert.match(app, /if \(!hasPermission\("automation\.manage"\) && route === "automation"\) route = "inbox"/);
+  assert.match(app, /if \(!hasPermission\("automation\.manage"\) && !hasPermission\("automation\.custom"\) && route === "automation"\)/);
+  assert.match(app, /Manage custom automations/);
   assert.match(styles, /\.automation-surface/);
   assert.match(styles, /\.automation-time-grid/);
   assert.match(styles, /\.automation-channel-access/);

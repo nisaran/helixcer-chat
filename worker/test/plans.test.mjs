@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addCalendarDays, addCalendarMonths, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, remainingTrialDays, renewDueAutoRenewals, updatePlan, workspacePlanState
+  addCalendarDays, addCalendarMonths, assertCustomAutomationPlanAccess, assignWorkspacePlan, businessToday, createPlan, effectivePlan, enforceWorkspacePlan, inclusiveDayCount, listPlans, movePlan, periodValidThrough, planPrice, planValidThrough, remainingTrialDays, renewDueAutoRenewals, updatePlan, workspacePlanState
 } from '../src/plans.js';
 
 class TestD1Statement {
@@ -585,6 +585,39 @@ test('a returning trial receives only the unused remainder of its days', async (
       clientChoice: true
     }),
     /already been used/
+  );
+});
+
+test('custom automations plan feature and limit are enforced on save count', async () => {
+  const env = await database();
+  const created = await createPlan(env, {
+    name: 'Automation Pro',
+    features: { chat: true, automation: true, customAutomations: true },
+    limits: { customAutomations: 2 }
+  });
+  assert.equal(created.item.features.customAutomations, true);
+  assert.equal(created.item.limits.customAutomations, 2);
+
+  const today = businessToday();
+  await assignWorkspacePlan(env, { user: { email: 'owner@example.com' } }, 'client-1', {
+    planId: created.item.planId,
+    effectiveFrom: today
+  });
+
+  await assertCustomAutomationPlanAccess(env, 'client-1', 2);
+  await assert.rejects(
+    () => assertCustomAutomationPlanAccess(env, 'client-1', 3),
+    /allows 2 custom automations/
+  );
+
+  await updatePlan(env, created.item.planId, {
+    name: 'Automation Pro',
+    features: { chat: true, automation: true, customAutomations: false },
+    limits: { customAutomations: 2 }
+  });
+  await assert.rejects(
+    () => assertCustomAutomationPlanAccess(env, 'client-1', 1),
+    /Custom automations is not included/
   );
 });
 

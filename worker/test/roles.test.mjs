@@ -111,6 +111,7 @@ test('role permission defaults and assigned chat scope normalize correctly', () 
   assert.equal(agent.chats.view, 'all');
   assert.equal(agent.developer.manage, false);
   assert.equal(agent.automation.manage, false);
+  assert.equal(agent.automation.custom, false);
   assert.equal(agent.channels.templates, false);
   assert.equal(agent.channels.payments, false);
   assert.equal(agent.channels.optin, false);
@@ -123,6 +124,7 @@ test('role permission defaults and assigned chat scope normalize correctly', () 
   assert.equal(agent.billing.manage, false);
   const admin = defaultPermissionsForRole('admin');
   assert.equal(admin.automation.manage, true);
+  assert.equal(admin.automation.custom, true);
   assert.equal(admin.channels.templates, true);
   assert.equal(admin.channels.payments, true);
   assert.equal(admin.channels.optin, true);
@@ -150,6 +152,7 @@ test('legacy channel and workspace permissions expand to new page actions', () =
   assert.equal(legacy.channels.optin, true);
   assert.equal(legacy.channels.import, true);
   assert.equal(legacy.automation.manage, true);
+  assert.equal(legacy.automation.custom, true);
   assert.equal(legacy.workspace.view, true);
   assert.equal(legacy.billing.view, true);
   assert.equal(legacy.billing.manage, true);
@@ -164,6 +167,21 @@ test('legacy channel and workspace permissions expand to new page actions', () =
   assert.equal(split.channels.optin, false);
   assert.equal(split.channels.import, true);
   assert.equal(split.automation.manage, false);
+  assert.equal(split.automation.custom, false);
+
+  const customOnly = normalizePermissions({
+    automation: { manage: false, custom: true }
+  }, 'agent');
+  assert.equal(customOnly.automation.manage, false);
+  assert.equal(customOnly.automation.custom, true);
+  assert.equal(
+    hasPermission({ membership: { role: 'agent' }, permissions: customOnly }, 'automation.custom'),
+    true
+  );
+  assert.equal(
+    hasPermission({ membership: { role: 'agent' }, permissions: customOnly }, 'automation.manage'),
+    false
+  );
 });
 
 test('workspace roles can be listed, customized, and created', async () => {
@@ -286,6 +304,9 @@ test('roles API returns permission catalog for signed-in owners', async () => {
   assert.ok(payload.catalog.some((group) => group.key === 'settings'));
   assert.ok(payload.catalog.some((group) => group.key === 'support'));
   assert.ok(payload.catalog.some((group) => group.key === 'billing'));
+  const automation = payload.catalog.find((group) => group.key === 'automation');
+  assert.ok(automation.fields.some((field) => field.key === 'manage'));
+  assert.ok(automation.fields.some((field) => field.key === 'custom'));
   const billing = payload.catalog.find((group) => group.key === 'billing');
   assert.ok(billing.fields.some((field) => field.key === 'view'));
   assert.ok(billing.fields.some((field) => field.key === 'manage'));

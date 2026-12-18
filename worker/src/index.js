@@ -201,6 +201,7 @@ import {
 } from './platform.js';
 import {
   assignWorkspacePlan,
+  assertCustomAutomationPlanAccess,
   createPlan,
   clientPlanView,
   enforceWorkspacePlan,
@@ -309,7 +310,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-18-multi-router-final';
+const API_VERSION = '2026-12-19-custom-automation-plan';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -1029,12 +1030,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
       return withCors(json({ ok: true, item }), cors);
     }
     if (url.pathname === '/api/automation' && request.method === 'GET') {
-      requirePermission(principal, 'automation.manage');
+      requireAnyPermission(principal, ['automation.manage', 'automation.custom']);
       return withCors(json({ item: await getAutomationSettings(env, workspaceId) }), cors);
     }
     if (url.pathname === '/api/automation' && request.method === 'PATCH') {
-      requirePermission(principal, 'automation.manage');
-      const item = await updateAutomationSettings(env, workspaceId, await readJson(request), principal);
+      const automationPatch = await readJson(request);
+      const touchesCustom = automationPatch?.customAutomations !== undefined;
+      const touchesBuiltin = isPlainObject(automationPatch)
+        && Object.keys(automationPatch).some((key) => key !== 'customAutomations');
+      if (touchesCustom) requirePermission(principal, 'automation.custom');
+      if (touchesBuiltin || !touchesCustom) requirePermission(principal, 'automation.manage');
+      const item = await updateAutomationSettings(env, workspaceId, automationPatch, principal);
       await broadcast(env, workspaceId, { type: 'automation.updated', automation: item });
       return withCors(json({ ok: true, item }), cors);
     }
@@ -4113,7 +4119,10 @@ async function updateAutomationSettings(env, workspaceId, payload, principal) {
     );
   }
   if (payload.customAutomations !== undefined) {
-    next.customAutomations = parseCustomAutomations(payload.customAutomations);
+    requirePermission(principal, 'automation.custom');
+    const customAutomations = parseCustomAutomations(payload.customAutomations);
+    await assertCustomAutomationPlanAccess(env, workspaceId, customAutomations.length);
+    next.customAutomations = customAutomations;
   }
   if (next.greetingEnabled && !next.greetingMessage) {
     throw httpError(400, 'Enter a greeting message before enabling greeting automation.');

@@ -860,13 +860,15 @@ const PLAN_FEATURES = [
   ['integrations', 'Integrations'],
   ['api', 'Developer API'],
   ['team', 'Team'],
-  ['automation', 'Automation']
+  ['automation', 'Automation'],
+  ['customAutomations', 'Custom automations']
 ];
 const PLAN_LIMITS = [
   ['members', 'Team members'],
   ['channels', 'Channels'],
   ['contacts', 'Contacts'],
-  ['campaigns', 'Campaigns']
+  ['campaigns', 'Campaigns'],
+  ['customAutomations', 'Custom automations']
 ];
 
 function planSummary(plan, kind) {
