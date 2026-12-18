@@ -309,7 +309,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-18-session-reset-outbound';
+const API_VERSION = '2026-12-18-path-final-finish';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4399,10 +4399,16 @@ async function getAutomationConversationSession(env, workspaceId, conversationId
   }
 }
 
+/** True when a node has no outgoing edges — end of that router/path branch. */
+function automationNodeIsFinalStep(automation, nodeId) {
+  return nextCustomAutomationNodes(automation, nodeId).length === 0;
+}
+
 /**
  * If the sessions table row is missing (e.g. upsert failed or older deploy),
  * rebuild a waiting session from the latest custom automation outbound that is
- * still within that automation's session window.
+ * still within that automation's session window — but never after a path already
+ * finished or the customer already replied to that wait.
  */
 async function recoverAutomationSessionFromLastOutbound(env, {
   workspaceId,
@@ -4415,7 +4421,9 @@ async function recoverAutomationSessionFromLastOutbound(env, {
       FROM automation_send_log l
       LEFT JOIN messages m ON m.message_id=l.message_id AND m.workspace_id=l.workspace_id
       WHERE l.workspace_id=?1 AND l.conversation_id=?2 AND l.rule_type LIKE 'custom:%'
-        AND l.rule_type NOT LIKE 'custom-invalid:%' AND l.rule_type NOT LIKE 'custom-expired:%'
+        AND l.rule_type NOT LIKE 'custom-invalid:%'
+        AND l.rule_type NOT LIKE 'custom-expired:%'
+        AND l.rule_type NOT LIKE 'custom-finished:%'
       ORDER BY l.sent_at DESC LIMIT 1`)
       .bind(workspaceId, conversationId)
       .first();
@@ -4428,6 +4436,30 @@ async function recoverAutomationSessionFromLastOutbound(env, {
       return id && (id === idHint || id.startsWith(idHint) || idHint.startsWith(id.slice(0, 80)));
     });
     if (!automation) return null;
+
+    // Path already finished for this automation after that outbound — treat as new session.
+    const finished = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2
+        AND rule_type LIKE ?3 AND sent_at>=?4
+      LIMIT 1`)
+      .bind(
+        workspaceId,
+        conversationId,
+        `custom-finished:${String(automation.id || '').slice(0, 64)}%`,
+        String(row.sent_at)
+      )
+      .first();
+    if (finished) return null;
+
+    // Customer already replied after this outbound — the wait was consumed / path moved on.
+    const laterInbound = await env.DB.prepare(`SELECT message_id FROM messages
+      WHERE workspace_id=?1 AND conversation_id=?2 AND direction='inbound'
+        AND timestamp>?3
+      LIMIT 1`)
+      .bind(workspaceId, conversationId, String(row.sent_at))
+      .first();
+    if (laterInbound) return null;
+
     const minutes = normalizeAutomationSessionMinutes(automation.sessionMinutes, 30);
     const sentAtMs = Date.parse(String(row.sent_at));
     if (!Number.isFinite(sentAtMs)) return null;
@@ -4450,9 +4482,8 @@ async function recoverAutomationSessionFromLastOutbound(env, {
     }
     if (!waitingNode?.id) return null;
     const waitingStep = String(waitingNode.stepKey || waitingNode.step_key || '').trim();
-    // Terminal send_reply (no further steps) finalized the automation — do not reopen a session.
-    if (waitingStep === 'send_reply'
-      && !nextCustomAutomationNodes(automation, waitingNode.id).length) {
+    // Final-path send_reply (no further steps) finished the chat — do not reopen.
+    if (waitingStep === 'send_reply' && automationNodeIsFinalStep(automation, waitingNode.id)) {
       return null;
     }
 
@@ -4482,6 +4513,30 @@ async function recoverAutomationSessionFromLastOutbound(env, {
     });
     return null;
   }
+}
+
+/** Clear the wait and mark the path finished so the next inbound starts a new session. */
+async function finishAutomationConversationSession(env, {
+  workspaceId,
+  conversationId,
+  automationId = '',
+  logAutomationSend = null
+}) {
+  const autoId = String(automationId || '').trim();
+  if (autoId && typeof logAutomationSend === 'function') {
+    try {
+      // Placeholder message id — finish markers are not outbound messages.
+      await logAutomationSend(`custom-finished:${autoId.slice(0, 64)}`, `finished:${crypto.randomUUID()}`);
+    } catch (error) {
+      console.warn('automation_session_finish_log_failed', {
+        workspaceId,
+        conversationId,
+        automationId: autoId,
+        message: String(error?.message || error)
+      });
+    }
+  }
+  await clearAutomationConversationSession(env, workspaceId, conversationId);
 }
 
 /**
@@ -4742,11 +4797,16 @@ async function runCustomAutomation(env, {
     }
     queue = nextCustomAutomationNodes(automation, waitingNodeId);
     if (!queue.length) {
-      // Valid list selection (or reply) with no further steps ends the session quietly.
+      // Valid list selection (or reply) with no further steps ends that router/path.
       // Invalid replies already returned above for interactive lists.
       if (waitingStep === 'send_interactive_list'
         && interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
-        await clearAutomationConversationSession(env, workspaceId, conversationId);
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
         return;
       }
       if (waitingStep === 'send_reply') {
@@ -4763,7 +4823,12 @@ async function runCustomAutomation(env, {
         }
         return;
       }
-      await clearAutomationConversationSession(env, workspaceId, conversationId);
+      await finishAutomationConversationSession(env, {
+        workspaceId,
+        conversationId,
+        automationId: automation.id,
+        logAutomationSend
+      });
       return;
     }
   } else {
@@ -4834,8 +4899,13 @@ async function runCustomAutomation(env, {
         });
         pausedForSession = true;
       } else {
-        // Terminal reply: automation finalized — do not wait / expire later.
-        await clearAutomationConversationSession(env, workspaceId, conversationId);
+        // Final step of this path — chat session finished; next inbound starts fresh.
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
       }
       break;
     }
@@ -4986,8 +5056,14 @@ async function runCustomAutomation(env, {
     return;
   }
 
-  if (continuing) {
-    await clearAutomationConversationSession(env, workspaceId, conversationId);
+  // Reached the end of this path (router branch / final non-waiting step).
+  if (continuing || progressed) {
+    await finishAutomationConversationSession(env, {
+      workspaceId,
+      conversationId,
+      automationId: automation.id,
+      logAutomationSend
+    });
   }
 }
 

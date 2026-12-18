@@ -777,6 +777,122 @@ test('runCustomAutomation terminal send_reply finalizes without session', async 
   database.close();
 });
 
+test('router path final step finishes session so next inbound starts fresh', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+  const finishLogs = [];
+
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-path','Path WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-path','Path Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-path',?1,'ct-path','whatsapp','919999000444','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-path',?1,'id-path','wa-path','919999000444','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-path','ct-path','wa-path','open','','Path Customer',?1,0,'[]','{}',?1,?1,?2,'id-path')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-path','cv-path','ct-path','wa-path','id-path','inbound','text','hi',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-path',?1,'cv-path','auto_path_1','n_list',?2,?3,?3)`)
+    .run(workspaceId, new Date(Date.now() + 600_000).toISOString(), inboundAt);
+
+  const automation = {
+    id: 'auto_path_1',
+    enabled: true,
+    channelIds: ['wa-path'],
+    sessionMinutes: 10,
+    sessionExpiredMessage: 'Expired',
+    invalidReplyMessage: 'Invalid',
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      {
+        id: 'n_list',
+        type: 'action',
+        stepKey: 'send_interactive_list',
+        config: {
+          body: 'Pick',
+          buttonLabel: 'Options',
+          rows: [{ id: 'row_1', title: 'Option1' }, { id: 'row_2', title: 'Option2' }]
+        }
+      },
+      { id: 'n_router', type: 'router', stepKey: 'router', config: { note: 'paths' } },
+      { id: 'n_done', type: 'action', stepKey: 'send_reply', config: { message: 'Thank you' } }
+    ],
+    edges: [
+      { id: 'e1', from: 'n_trigger', to: 'n_list' },
+      { id: 'e2', from: 'n_list', to: 'n_router' },
+      { id: 'e3', from: 'n_router', to: 'n_done' }
+    ]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-path',
+    channel: { channelId: 'wa-path', connectorType: 'whatsapp_cloud', name: 'Path WhatsApp' },
+    inbound: {
+      conversationId: 'cv-path',
+      text: 'Option1',
+      listReplyId: 'row_1',
+      listReplyTitle: 'Option1'
+    },
+    inboundText: 'Option1',
+    context: { contactName: 'Path Customer', company: '', channelName: 'Path WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async (ruleType, messageId) => {
+      finishLogs.push({ ruleType, messageId });
+      const dayKey = now.slice(0, 10);
+      database.prepare(`INSERT INTO automation_send_log
+          (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+        VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+        .run(crypto.randomUUID(), workspaceId, 'cv-path', ruleType, messageId || '', now, dayKey);
+    },
+    sendAutomation: async () => null,
+    activeSession: {
+      session_id: 'sess-path',
+      automation_id: 'auto_path_1',
+      waiting_node_id: 'n_list',
+      expires_at: new Date(Date.now() + 600_000).toISOString()
+    }
+  });
+
+  const outbound = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-path' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.equal(outbound?.text, 'Thank you');
+
+  const session = database.prepare(
+    `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-path'`
+  ).get();
+  assert.equal(session, undefined);
+
+  assert.ok(finishLogs.some((item) => String(item.ruleType || '').startsWith('custom-finished:')));
+  database.close();
+});
+
 test('pickAvailableMemberForRole chooses the least-loaded active teammate', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
