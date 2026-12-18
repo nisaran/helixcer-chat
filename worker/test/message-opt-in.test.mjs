@@ -7,6 +7,7 @@ import {
   WHATSAPP_OPT_OUT,
   applyWhatsAppOptInFromInbound,
   assertWhatsAppMarketingAllowed,
+  autoReplyTextForOptInStatus,
   effectiveWhatsAppOptInStatus,
   getMessageOptInSettings,
   isWhatsAppMarketingOptedOut,
@@ -68,6 +69,7 @@ async function fixture() {
     );
   `);
   database.exec(await readFile(new URL('../migrations/0056_message_opt_in.sql', import.meta.url), 'utf8'));
+  database.exec(await readFile(new URL('../migrations/0059_message_opt_in_auto_reply.sql', import.meta.url), 'utf8'));
   const workspaceId = 'ws-opt-in';
   const now = new Date().toISOString();
   database.prepare(`INSERT INTO contacts (workspace_id,contact_id,display_name,updated_at)
@@ -97,11 +99,21 @@ test('settings CRUD and marketing gate honor WhatsApp opt-out', async () => {
   const saved = await updateMessageOptInSettings({ DB }, workspaceId, {
     whatsappEnabled: true,
     whatsappOptInPhrases: ['START', 'YES'],
-    whatsappOptOutPhrases: ['STOP', 'UNSUBSCRIBE']
+    whatsappOptOutPhrases: ['STOP', 'UNSUBSCRIBE'],
+    whatsappOptInAutoReplyEnabled: true,
+    whatsappOptInAutoReplyMessage: 'You are opted in.',
+    whatsappOptOutAutoReplyEnabled: true,
+    whatsappOptOutAutoReplyMessage: 'You are opted out.'
   }, { user: { email: 'owner@example.com' } });
   assert.equal(saved.whatsappEnabled, true);
   assert.deepEqual(saved.whatsappOptInPhrases, ['START', 'YES']);
   assert.deepEqual(saved.whatsappOptOutPhrases, ['STOP', 'UNSUBSCRIBE']);
+  assert.equal(saved.whatsappOptInAutoReplyEnabled, true);
+  assert.equal(saved.whatsappOptInAutoReplyMessage, 'You are opted in.');
+  assert.equal(saved.whatsappOptOutAutoReplyEnabled, true);
+  assert.equal(saved.whatsappOptOutAutoReplyMessage, 'You are opted out.');
+  assert.equal(autoReplyTextForOptInStatus(saved, WHATSAPP_OPT_IN), 'You are opted in.');
+  assert.equal(autoReplyTextForOptInStatus(saved, WHATSAPP_OPT_OUT), 'You are opted out.');
 
   // Empty / Not set is treated as Opt-In.
   await assert.doesNotReject(() => assertWhatsAppMarketingAllowed({ DB }, workspaceId, 'contact-1', {
@@ -160,4 +172,50 @@ test('inbound STOP and START phrases update contact WhatsApp Opt-In', async () =
     message: { text: 'START' }
   });
   assert.equal(unchanged.changed, false);
+});
+
+test('inbound phrases return confirmation auto-reply text when enabled', async () => {
+  const { DB, workspaceId } = await fixture();
+  await updateMessageOptInSettings({ DB }, workspaceId, {
+    whatsappEnabled: true,
+    whatsappOptInPhrases: ['START'],
+    whatsappOptOutPhrases: ['STOP'],
+    whatsappOptInAutoReplyEnabled: true,
+    whatsappOptInAutoReplyMessage: 'Thanks, you are opted in.',
+    whatsappOptOutAutoReplyEnabled: true,
+    whatsappOptOutAutoReplyMessage: 'You have been opted out.'
+  }, { user: { email: 'owner@example.com' } });
+
+  const channel = { workspaceId, connectorType: 'whatsapp_cloud', channelId: 'ch-1' };
+  const optedOut = await applyWhatsAppOptInFromInbound({ DB }, channel, {
+    conversationId: 'conv-1',
+    message: { text: 'STOP' }
+  });
+  assert.equal(optedOut.changed, true);
+  assert.equal(optedOut.autoReplyText, 'You have been opted out.');
+
+  const optedIn = await applyWhatsAppOptInFromInbound({ DB }, channel, {
+    conversationId: 'conv-1',
+    message: { text: 'START' }
+  });
+  assert.equal(optedIn.changed, true);
+  assert.equal(optedIn.autoReplyText, 'Thanks, you are opted in.');
+
+  const again = await applyWhatsAppOptInFromInbound({ DB }, channel, {
+    conversationId: 'conv-1',
+    message: { text: 'START' }
+  });
+  assert.equal(again.changed, false);
+  assert.equal(again.autoReplyText, 'Thanks, you are opted in.');
+});
+
+test('auto reply requires a confirmation message when enabled', async () => {
+  const { DB, workspaceId } = await fixture();
+  await assert.rejects(
+    () => updateMessageOptInSettings({ DB }, workspaceId, {
+      whatsappOptInAutoReplyEnabled: true,
+      whatsappOptInAutoReplyMessage: ''
+    }, { user: { email: 'owner@example.com' } }),
+    /opt-in confirmation message/i
+  );
 });

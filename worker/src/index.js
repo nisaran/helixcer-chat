@@ -3684,12 +3684,37 @@ function afterInboundStored(ctx, env, channel, inbound) {
 function scheduleWhatsAppOptInPhrase(ctx, env, channel, inbound) {
   const work = applyWhatsAppOptInFromInbound(env, channel, inbound)
     .then(async (result) => {
-      if (!result?.changed || !result.contactId) return;
+      if (!result?.contactId) return;
+      if (result.changed) {
+        await broadcast(env, channel.workspaceId, {
+          type: 'contact.updated',
+          contactId: result.contactId,
+          whatsappOptIn: result.whatsappOptIn
+        });
+      }
+      const autoReplyText = String(result.autoReplyText || '').trim();
+      const conversationId = String(result.conversationId || inbound?.conversationId || '').trim();
+      if (!autoReplyText || !conversationId) return;
+      const principal = {
+        authType: 'message-opt-in',
+        user: { userId: 'message-opt-in', email: '', displayName: 'Message Opt-In' },
+        workspace: { workspaceId: channel.workspaceId }
+      };
+      const created = await createOutboundMessage(
+        env,
+        channel.workspaceId,
+        conversationId,
+        { text: autoReplyText },
+        principal,
+        crypto.randomUUID()
+      );
       await broadcast(env, channel.workspaceId, {
-        type: 'contact.updated',
-        contactId: result.contactId,
-        whatsappOptIn: result.whatsappOptIn
+        type: 'message.created',
+        conversationId,
+        messageId: created.message.messageId,
+        message: created.message
       });
+      await sendOrQueue(env, created.message.messageId);
     })
     .catch((error) => {
       console.error('whatsapp_opt_in_phrase_failed', {

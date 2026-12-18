@@ -3449,6 +3449,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .automation-card-head .subtle { margin: 4px 0 0; max-width: 46ch; line-height: 1.5; }
 .automation-card .field-label { display: grid; gap: 7px; margin-top: 12px; }
 .automation-card .field-help { color: var(--muted); font-size: 10px; font-weight: 600; }
+.message-optin-auto-reply {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #e8ece9;
+  border-radius: 10px;
+  background: #fbfcfc;
+}
+.message-optin-auto-reply .field-label { margin-top: 0; }
 .automation-time-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));

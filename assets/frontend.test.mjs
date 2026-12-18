@@ -304,6 +304,14 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(html, /id="messageOptInEditor"[^>]*hidden/);
   assert.match(html, /id="messageOptInForm"/);
   assert.match(html, /id="messageOptInWhatsappEnabled"/);
+  assert.match(html, /id="messageOptInWhatsappOptInAutoReplyEnabled"/);
+  assert.match(html, /id="messageOptInWhatsappOptInAutoReplyMessage"/);
+  assert.match(html, /id="messageOptInWhatsappOptOutAutoReplyEnabled"/);
+  assert.match(html, /id="messageOptInWhatsappOptOutAutoReplyMessage"/);
+  assert.match(html, /Enable auto reply/);
+  assert.match(styles, /\.message-optin-auto-reply/);
+  assert.match(app, /whatsappOptInAutoReplyEnabled/);
+  assert.match(app, /whatsappOptOutAutoReplyMessage/);
   assert.doesNotMatch(html, /id="contactEditWhatsappOptIn"/);
   assert.match(app, /function createContactWhatsAppOptInSelect/);
   assert.match(app, /contact-platform-optin/);

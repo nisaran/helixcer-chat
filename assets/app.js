@@ -934,6 +934,10 @@
           whatsappEnabled: false,
           whatsappOptInPhrases: ["START"],
           whatsappOptOutPhrases: ["STOP"],
+          whatsappOptInAutoReplyEnabled: false,
+          whatsappOptInAutoReplyMessage: "",
+          whatsappOptOutAutoReplyEnabled: false,
+          whatsappOptOutAutoReplyMessage: "",
         };
       }
       return { item: clone(this.data.messageOptInSettings) };
@@ -3659,6 +3663,10 @@
       whatsappEnabled: Boolean(raw.whatsappEnabled),
       whatsappOptInPhrases: normalizeMessageOptInPhrases(raw.whatsappOptInPhrases, ["START"]),
       whatsappOptOutPhrases: normalizeMessageOptInPhrases(raw.whatsappOptOutPhrases, ["STOP"]),
+      whatsappOptInAutoReplyEnabled: Boolean(raw.whatsappOptInAutoReplyEnabled),
+      whatsappOptInAutoReplyMessage: String(raw.whatsappOptInAutoReplyMessage || "").trim().slice(0, 1000),
+      whatsappOptOutAutoReplyEnabled: Boolean(raw.whatsappOptOutAutoReplyEnabled),
+      whatsappOptOutAutoReplyMessage: String(raw.whatsappOptOutAutoReplyMessage || "").trim().slice(0, 1000),
       updatedAt: String(raw.updatedAt || ""),
       updatedBy: String(raw.updatedBy || ""),
     };
@@ -3746,6 +3754,18 @@
     $("messageOptInWhatsappEnabled").checked = item.whatsappEnabled;
     $("messageOptInWhatsappOptInPhrases").value = item.whatsappOptInPhrases.join("\n");
     $("messageOptInWhatsappOptOutPhrases").value = item.whatsappOptOutPhrases.join("\n");
+    if ($("messageOptInWhatsappOptInAutoReplyEnabled")) {
+      $("messageOptInWhatsappOptInAutoReplyEnabled").checked = item.whatsappOptInAutoReplyEnabled;
+    }
+    if ($("messageOptInWhatsappOptInAutoReplyMessage")) {
+      $("messageOptInWhatsappOptInAutoReplyMessage").value = item.whatsappOptInAutoReplyMessage;
+    }
+    if ($("messageOptInWhatsappOptOutAutoReplyEnabled")) {
+      $("messageOptInWhatsappOptOutAutoReplyEnabled").checked = item.whatsappOptOutAutoReplyEnabled;
+    }
+    if ($("messageOptInWhatsappOptOutAutoReplyMessage")) {
+      $("messageOptInWhatsappOptOutAutoReplyMessage").value = item.whatsappOptOutAutoReplyMessage;
+    }
     setMessageOptInFormBusy(false);
   }
 
@@ -3814,6 +3834,10 @@
       whatsappEnabled: $("messageOptInWhatsappEnabled").checked,
       whatsappOptInPhrases: normalizeMessageOptInPhrases(data.get("whatsappOptInPhrases")),
       whatsappOptOutPhrases: normalizeMessageOptInPhrases(data.get("whatsappOptOutPhrases")),
+      whatsappOptInAutoReplyEnabled: Boolean($("messageOptInWhatsappOptInAutoReplyEnabled")?.checked),
+      whatsappOptInAutoReplyMessage: String(data.get("whatsappOptInAutoReplyMessage") || "").trim().slice(0, 1000),
+      whatsappOptOutAutoReplyEnabled: Boolean($("messageOptInWhatsappOptOutAutoReplyEnabled")?.checked),
+      whatsappOptOutAutoReplyMessage: String(data.get("whatsappOptOutAutoReplyMessage") || "").trim().slice(0, 1000),
     };
     if (payload.whatsappEnabled && !payload.whatsappOptInPhrases.length) {
       $("messageOptInWhatsappOptInPhrases").setCustomValidity("Add at least one opt-in phrase before enabling.");
@@ -3825,6 +3849,18 @@
       $("messageOptInWhatsappOptOutPhrases").setCustomValidity("Add at least one opt-out phrase before enabling.");
       form.reportValidity();
       $("messageOptInWhatsappOptOutPhrases").setCustomValidity("");
+      return;
+    }
+    if (payload.whatsappOptInAutoReplyEnabled && !payload.whatsappOptInAutoReplyMessage) {
+      $("messageOptInWhatsappOptInAutoReplyMessage").setCustomValidity("Enter an opt-in confirmation message before enabling auto reply.");
+      form.reportValidity();
+      $("messageOptInWhatsappOptInAutoReplyMessage").setCustomValidity("");
+      return;
+    }
+    if (payload.whatsappOptOutAutoReplyEnabled && !payload.whatsappOptOutAutoReplyMessage) {
+      $("messageOptInWhatsappOptOutAutoReplyMessage").setCustomValidity("Enter an opt-out confirmation message before enabling auto reply.");
+      form.reportValidity();
+      $("messageOptInWhatsappOptOutAutoReplyMessage").setCustomValidity("");
       return;
     }
     $("messageOptInSaveState").textContent = "Saving…";
