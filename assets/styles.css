@@ -3724,10 +3724,25 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   border-radius: 14px;
   background: #fbfcfd;
 }
+.automation-builder-channels.is-required-empty {
+  border-color: #f0b4b4;
+  background: #fff8f8;
+}
+.automation-builder-channels .field-required {
+  color: #b42318;
+  font-style: normal;
+  font-weight: 700;
+}
 .automation-builder-channels .invite-channel-options {
   max-height: 140px;
   margin-top: 10px;
 }
+#automationCustomChannelRequiredHint {
+  margin: 8px 0 0;
+  color: #b42318;
+  font-weight: 650;
+}
+#automationCustomChannelRequiredHint[hidden] { display: none !important; }
 .automation-builder-inspector {
   display: grid;
   align-content: start;

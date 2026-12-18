@@ -1767,8 +1767,16 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function previousAutomationSampleValues/);
   assert.match(app, /function createAutomationEditableSampleControl/);
   assert.match(app, /function captureCustomAutomationStepSample/);
+  assert.match(app, /function fetchIncomingMessageSampleFromChannels/);
+  assert.match(app, /function ensureCustomAutomationChannelsSelected/);
+  assert.match(app, /Waiting for sample/);
+  assert.match(app, /Select channels first/);
   assert.match(app, /Pick an actual previous sample in the same field/);
   assert.match(app, /"automation-builder-capture-sample"/);
+  assert.match(html, /Applicable channels/);
+  assert.match(html, /id="automationCustomChannelRequiredHint"/);
+  assert.doesNotMatch(html, /Sample message/);
+  assert.doesNotMatch(app, /dataset: \{ configKey: "sampleMessage"/);
   assert.match(app, /function renderAutomationBuilderNodeFields/);
   assert.match(app, /function readAutomationBuilderNodeConfig/);
   assert.match(app, /"automation-custom-select-all-channels"/);
@@ -1801,6 +1809,7 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-mappable-field/);
   assert.match(styles, /\.automation-sample-option/);
   assert.match(styles, /\.automation-sample-box/);
+  assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
 });
 
 test("roles path survives reload and stays aligned with setRoute", () => {
