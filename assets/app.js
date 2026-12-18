@@ -22327,9 +22327,13 @@
       return remaining.splice(index, 1)[0];
     };
     (features || []).forEach(feature => {
+      // Consume matching limits even when the feature is off so they are not
+      // listed again as standalone rows. Only enabled features show a limit.
       const limit = takeLimit(feature);
       const row = document.createElement("li");
-      row.textContent = limit ? `${feature.label} (Limit: ${planLimitText(limit.value)})` : feature.label;
+      row.textContent = limit && feature.enabled
+        ? `${feature.label} (Limit: ${planLimitText(limit.value)})`
+        : feature.label;
       if (!feature.enabled) row.classList.add("is-off");
       list.append(row);
     });
