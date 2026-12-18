@@ -1,5 +1,5 @@
 /**
- * Per-channel WhatsApp Message Opt-In / Opt-Out for campaigns and external API sends.
+ * WhatsApp Message Opt-In / Opt-Out for campaigns and external API sends.
  */
 
 function httpError(status, message) {
@@ -59,15 +59,10 @@ export function normalizeWhatsAppOptInStatus(value) {
   return '';
 }
 
-export function defaultMessageOptInSettings({ workspaceId = '', channelId = '' } = {}) {
+export function defaultMessageOptInSettings(workspaceId = '') {
   return {
     workspaceId: String(workspaceId || ''),
-    channelId: String(channelId || ''),
-    enabled: false,
-    // Keep legacy aliases used by the UI / older payloads.
     whatsappEnabled: false,
-    optInPhrases: ['START'],
-    optOutPhrases: ['STOP'],
     whatsappOptInPhrases: ['START'],
     whatsappOptOutPhrases: ['STOP'],
     updatedAt: '',
@@ -75,109 +70,80 @@ export function defaultMessageOptInSettings({ workspaceId = '', channelId = '' }
   };
 }
 
-function phrasesFromRow(raw, fallback) {
-  return normalizeOptInPhrases(
-    typeof raw === 'string' ? safeJsonParse(raw, fallback) : raw,
-    { fallback }
-  );
-}
-
-export function serializeMessageOptInSettings(row, { workspaceId = '', channelId = '' } = {}) {
-  const defaults = defaultMessageOptInSettings({ workspaceId, channelId });
+export function serializeMessageOptInSettings(row, workspaceId) {
+  const defaults = defaultMessageOptInSettings(workspaceId);
   if (!row) return defaults;
-  const enabled = asBool(
-    row.enabled ?? row.whatsapp_enabled ?? row.whatsappEnabled,
-    defaults.enabled
-  );
-  const optInPhrases = phrasesFromRow(
-    row.opt_in_phrases_json ?? row.whatsapp_opt_in_phrases_json ?? row.optInPhrases ?? row.whatsappOptInPhrases,
-    defaults.optInPhrases
-  );
-  const optOutPhrases = phrasesFromRow(
-    row.opt_out_phrases_json ?? row.whatsapp_opt_out_phrases_json ?? row.optOutPhrases ?? row.whatsappOptOutPhrases,
-    defaults.optOutPhrases
-  );
   return {
     workspaceId: String(row.workspace_id || workspaceId || ''),
-    channelId: String(row.channel_id || channelId || ''),
-    enabled,
-    whatsappEnabled: enabled,
-    optInPhrases,
-    optOutPhrases,
-    whatsappOptInPhrases: optInPhrases,
-    whatsappOptOutPhrases: optOutPhrases,
-    updatedAt: String(row.updated_at || row.updatedAt || ''),
-    updatedBy: String(row.updated_by || row.updatedBy || '')
+    whatsappEnabled: Boolean(row.whatsapp_enabled),
+    whatsappOptInPhrases: normalizeOptInPhrases(
+      safeJsonParse(row.whatsapp_opt_in_phrases_json, defaults.whatsappOptInPhrases),
+      { fallback: defaults.whatsappOptInPhrases }
+    ),
+    whatsappOptOutPhrases: normalizeOptInPhrases(
+      safeJsonParse(row.whatsapp_opt_out_phrases_json, defaults.whatsappOptOutPhrases),
+      { fallback: defaults.whatsappOptOutPhrases }
+    ),
+    updatedAt: String(row.updated_at || ''),
+    updatedBy: String(row.updated_by || '')
   };
 }
 
-async function loadChannelMessageOptInRow(env, workspaceId, channelId) {
+export async function getMessageOptInSettings(env, workspaceId) {
   try {
-    return await env.DB.prepare(
-      `SELECT * FROM channel_message_opt_in WHERE workspace_id=?1 AND channel_id=?2`
-    ).bind(workspaceId, channelId).first();
+    const row = await env.DB.prepare(
+      `SELECT * FROM workspace_message_opt_in WHERE workspace_id=?1`
+    ).bind(workspaceId).first();
+    return serializeMessageOptInSettings(row, workspaceId);
   } catch (error) {
-    if (/no such table/i.test(String(error?.message || error))) return null;
+    if (/no such table/i.test(String(error?.message || error))) {
+      return defaultMessageOptInSettings(workspaceId);
+    }
     throw error;
   }
 }
 
-export async function getMessageOptInSettings(env, workspaceId, channelId) {
-  const id = String(channelId || '').trim();
-  if (!id) throw httpError(400, 'Channel ID is required.');
-  const row = await loadChannelMessageOptInRow(env, workspaceId, id);
-  return serializeMessageOptInSettings(row, { workspaceId, channelId: id });
-}
-
-export async function updateMessageOptInSettings(env, workspaceId, channelId, payload, principal) {
+export async function updateMessageOptInSettings(env, workspaceId, payload, principal) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw httpError(400, 'Message Opt-In settings must be an object.');
   }
-  const id = String(channelId || payload.channelId || '').trim();
-  if (!id) throw httpError(400, 'Channel ID is required.');
-  const current = await getMessageOptInSettings(env, workspaceId, id);
+  const current = await getMessageOptInSettings(env, workspaceId);
   const next = { ...current };
-  if (payload.enabled !== undefined || payload.whatsappEnabled !== undefined) {
-    next.enabled = asBool(payload.enabled ?? payload.whatsappEnabled);
-    next.whatsappEnabled = next.enabled;
+  if (payload.whatsappEnabled !== undefined) next.whatsappEnabled = asBool(payload.whatsappEnabled);
+  if (payload.whatsappOptInPhrases !== undefined) {
+    next.whatsappOptInPhrases = normalizeOptInPhrases(payload.whatsappOptInPhrases);
   }
-  if (payload.optInPhrases !== undefined || payload.whatsappOptInPhrases !== undefined) {
-    next.optInPhrases = normalizeOptInPhrases(payload.optInPhrases ?? payload.whatsappOptInPhrases);
-    next.whatsappOptInPhrases = next.optInPhrases;
+  if (payload.whatsappOptOutPhrases !== undefined) {
+    next.whatsappOptOutPhrases = normalizeOptInPhrases(payload.whatsappOptOutPhrases);
   }
-  if (payload.optOutPhrases !== undefined || payload.whatsappOptOutPhrases !== undefined) {
-    next.optOutPhrases = normalizeOptInPhrases(payload.optOutPhrases ?? payload.whatsappOptOutPhrases);
-    next.whatsappOptOutPhrases = next.optOutPhrases;
-  }
-  if (next.enabled) {
-    if (!next.optOutPhrases.length) {
+  if (next.whatsappEnabled) {
+    if (!next.whatsappOptOutPhrases.length) {
       throw httpError(400, 'Add at least one WhatsApp opt-out phrase before enabling.');
     }
-    if (!next.optInPhrases.length) {
+    if (!next.whatsappOptInPhrases.length) {
       throw httpError(400, 'Add at least one WhatsApp opt-in phrase before enabling.');
     }
   }
   const now = new Date().toISOString();
   const updatedBy = String(principal?.user?.email || principal?.user?.displayName || '').slice(0, 254);
-  await env.DB.prepare(`INSERT INTO channel_message_opt_in
-      (workspace_id,channel_id,enabled,opt_in_phrases_json,opt_out_phrases_json,updated_at,updated_by)
-    VALUES (?1,?2,?3,?4,?5,?6,?7)
-    ON CONFLICT(workspace_id, channel_id) DO UPDATE SET
-      enabled=excluded.enabled,
-      opt_in_phrases_json=excluded.opt_in_phrases_json,
-      opt_out_phrases_json=excluded.opt_out_phrases_json,
+  await env.DB.prepare(`INSERT INTO workspace_message_opt_in
+      (workspace_id,whatsapp_enabled,whatsapp_opt_in_phrases_json,whatsapp_opt_out_phrases_json,updated_at,updated_by)
+    VALUES (?1,?2,?3,?4,?5,?6)
+    ON CONFLICT(workspace_id) DO UPDATE SET
+      whatsapp_enabled=excluded.whatsapp_enabled,
+      whatsapp_opt_in_phrases_json=excluded.whatsapp_opt_in_phrases_json,
+      whatsapp_opt_out_phrases_json=excluded.whatsapp_opt_out_phrases_json,
       updated_at=excluded.updated_at,
       updated_by=excluded.updated_by`)
     .bind(
       workspaceId,
-      id,
-      next.enabled ? 1 : 0,
-      JSON.stringify(next.optInPhrases),
-      JSON.stringify(next.optOutPhrases),
+      next.whatsappEnabled ? 1 : 0,
+      JSON.stringify(next.whatsappOptInPhrases),
+      JSON.stringify(next.whatsappOptOutPhrases),
       now,
       updatedBy
     ).run();
-  return getMessageOptInSettings(env, workspaceId, id);
+  return getMessageOptInSettings(env, workspaceId);
 }
 
 export function normalizePhraseText(value) {
@@ -204,18 +170,18 @@ export async function setContactWhatsAppOptIn(env, workspaceId, contactId, statu
 }
 
 /**
- * Apply inbound WhatsApp phrase matching for the inbound channel.
+ * Apply inbound WhatsApp phrase matching. Returns the new status when changed.
  */
 export async function applyWhatsAppOptInFromInbound(env, channel, inbound) {
-  if (!channel?.workspaceId || !channel?.channelId || channel?.connectorType !== 'whatsapp_cloud') return null;
+  if (!channel?.workspaceId || channel?.connectorType !== 'whatsapp_cloud') return null;
   const text = String(inbound?.message?.text || inbound?.preview || inbound?.text || '').trim();
   if (!text) return null;
-  const settings = await getMessageOptInSettings(env, channel.workspaceId, channel.channelId);
-  if (!settings.enabled) return null;
+  const settings = await getMessageOptInSettings(env, channel.workspaceId);
+  if (!settings.whatsappEnabled) return null;
 
   let nextStatus = '';
-  if (messageMatchesOptInPhrase(text, settings.optOutPhrases)) nextStatus = WHATSAPP_OPT_OUT;
-  else if (messageMatchesOptInPhrase(text, settings.optInPhrases)) nextStatus = WHATSAPP_OPT_IN;
+  if (messageMatchesOptInPhrase(text, settings.whatsappOptOutPhrases)) nextStatus = WHATSAPP_OPT_OUT;
+  else if (messageMatchesOptInPhrase(text, settings.whatsappOptInPhrases)) nextStatus = WHATSAPP_OPT_IN;
   if (!nextStatus) return null;
 
   const conversationId = String(inbound?.conversationId || '').trim();
@@ -238,14 +204,12 @@ export async function applyWhatsAppOptInFromInbound(env, channel, inbound) {
 }
 
 /**
- * Block campaign / external API WhatsApp sends when the contact has opted out
- * and the send channel has Message Opt-In enabled.
+ * Block campaign / external API WhatsApp sends when the contact has opted out.
  */
 export async function assertWhatsAppMarketingAllowed(env, workspaceId, contactId, { channel } = {}) {
-  if (!channel?.channelId) return;
-  if (channel.connectorType && channel.connectorType !== 'whatsapp_cloud') return;
-  const settings = await getMessageOptInSettings(env, workspaceId, channel.channelId);
-  if (!settings.enabled) return;
+  if (channel && channel.connectorType && channel.connectorType !== 'whatsapp_cloud') return;
+  const settings = await getMessageOptInSettings(env, workspaceId);
+  if (!settings.whatsappEnabled) return;
   const id = String(contactId || '').trim();
   if (!id) return;
   let row;

@@ -188,7 +188,6 @@
     automationSettingsLoaded: false,
     automationSettingsLoading: false,
     messageOptInSettings: null,
-    messageOptInSettingsChannelId: "",
     messageOptInSettingsLoaded: false,
     messageOptInSettingsLoading: false,
     workspaceProfileLoading: false,
@@ -926,32 +925,25 @@
       return { ok: true, item: clone(this.data.automationSettings) };
     }
 
-    async getMessageOptInSettings(channelId) {
+    async getMessageOptInSettings() {
       await smallDelay(80);
-      const id = String(channelId || "").trim();
-      this.data.messageOptInByChannel ||= {};
-      if (!this.data.messageOptInByChannel[id]) {
-        this.data.messageOptInByChannel[id] = {
-          channelId: id,
+      if (!this.data.messageOptInSettings) {
+        this.data.messageOptInSettings = {
           whatsappEnabled: false,
-          enabled: false,
           whatsappOptInPhrases: ["START"],
           whatsappOptOutPhrases: ["STOP"],
         };
       }
-      return { channelId: id, item: clone(this.data.messageOptInByChannel[id]) };
+      return { item: clone(this.data.messageOptInSettings) };
     }
 
     async updateMessageOptInSettings(payload) {
       await smallDelay(120);
-      const id = String(payload?.channelId || "").trim();
-      this.data.messageOptInByChannel ||= {};
-      this.data.messageOptInByChannel[id] = {
-        ...(this.data.messageOptInByChannel[id] || {}),
+      this.data.messageOptInSettings = {
+        ...(this.data.messageOptInSettings || {}),
         ...payload,
-        channelId: id,
       };
-      return { ok: true, channelId: id, item: clone(this.data.messageOptInByChannel[id]) };
+      return { ok: true, item: clone(this.data.messageOptInSettings) };
     }
 
     async logout() {
@@ -2624,11 +2616,10 @@
         });
     }
 
-    getMessageOptInSettings(channelId) {
-      const query = new URLSearchParams({ channelId: String(channelId || "") });
+    getMessageOptInSettings() {
       return this.isDemo
-        ? this.demo.getMessageOptInSettings(channelId)
-        : this.request(`/api/channel-data/message-opt-in?${query}`);
+        ? this.demo.getMessageOptInSettings()
+        : this.request("/api/channel-data/message-opt-in");
     }
 
     updateMessageOptInSettings(payload) {
@@ -3660,29 +3651,15 @@
     return phrases.length ? phrases : fallback.slice();
   }
 
-  function normalizeMessageOptInSettings(raw = {}, channelId = "") {
-    const enabled = Boolean(raw.enabled ?? raw.whatsappEnabled);
-    const optInPhrases = normalizeMessageOptInPhrases(raw.optInPhrases ?? raw.whatsappOptInPhrases, ["START"]);
-    const optOutPhrases = normalizeMessageOptInPhrases(raw.optOutPhrases ?? raw.whatsappOptOutPhrases, ["STOP"]);
+  function normalizeMessageOptInSettings(raw = {}) {
     return {
       workspaceId: String(raw.workspaceId || state.workspace?.workspaceId || ""),
-      channelId: String(raw.channelId || channelId || ""),
-      enabled,
-      whatsappEnabled: enabled,
-      optInPhrases,
-      optOutPhrases,
-      whatsappOptInPhrases: optInPhrases,
-      whatsappOptOutPhrases: optOutPhrases,
+      whatsappEnabled: Boolean(raw.whatsappEnabled),
+      whatsappOptInPhrases: normalizeMessageOptInPhrases(raw.whatsappOptInPhrases, ["START"]),
+      whatsappOptOutPhrases: normalizeMessageOptInPhrases(raw.whatsappOptOutPhrases, ["STOP"]),
       updatedAt: String(raw.updatedAt || ""),
       updatedBy: String(raw.updatedBy || ""),
     };
-  }
-
-  function messageOptInChannels() {
-    return state.channels
-      .filter((channel) => channel.connectorType === "whatsapp_cloud")
-      .slice()
-      .sort((left, right) => String(left.name || "").localeCompare(String(right.name || ""), undefined, { sensitivity: "base" }));
   }
 
   function setMessageOptInFormBusy(busy) {
@@ -3690,146 +3667,47 @@
     const editable = hasPermission("channels.optin") && state.messageOptInSettingsLoaded && !busy;
     const form = $("messageOptInForm");
     if (!form) return;
-    form.querySelectorAll("input, textarea, button, select").forEach((node) => {
-      if (node.id === "messageOptInBack") return;
+    form.querySelectorAll("input, textarea, button").forEach((node) => {
       node.disabled = !editable;
     });
-  }
-
-  function updateMessageOptInEditorHeading(channelId) {
-    const channel = state.channels.find((item) => item.channelId === channelId);
-    const title = $("messageOptInFormTitle");
-    const summary = $("messageOptInChannelSummary");
-    if (title) title.textContent = channel?.name ? `${channel.name} · Message Opt-In` : "Message Opt-In";
-    if (summary) {
-      const phone = channel ? whatsappChannelPhone(channel) : "";
-      summary.textContent = phone
-        ? `Opt-in settings for ${phone}.`
-        : "Opt-in settings for this WhatsApp channel.";
-    }
-    if ($("messageOptInChannelSelect")) $("messageOptInChannelSelect").value = channelId || "";
-  }
-
-  function renderMessageOptInChannelCards() {
-    const grid = $("messageOptInChannelGrid");
-    if (!grid) return;
-    const channels = messageOptInChannels();
-    grid.replaceChildren();
-    if (!channels.length) {
-      const empty = element("div", "template-library-empty");
-      empty.append(
-        element("strong", "", "No WhatsApp channels yet"),
-        element("span", "", "Connect a WhatsApp channel, then open its card to configure Message Opt-In.")
-      );
-      grid.append(empty);
-      return;
-    }
-    channels.forEach((channel) => {
-      const settings = normalizeMessageOptInSettings(channel.config?.messageOptIn || {}, channel.channelId);
-      const card = element("button", "whatsapp-payment-channel-card");
-      card.type = "button";
-      card.dataset.channelId = channel.channelId;
-      card.dataset.action = "open-message-opt-in-channel";
-      card.setAttribute("aria-label", `Open Message Opt-In for ${channel.name}`);
-      const identity = element("div", "whatsapp-payment-channel-identity");
-      const copy = element("div");
-      copy.append(element("strong", "", channel.name || "WhatsApp"));
-      const phone = whatsappChannelPhone(channel);
-      if (phone) copy.append(element("span", "", phone));
-      identity.append(providerLogo(channel.connectorType, "channel-logo"), copy);
-      const meta = element("div", "whatsapp-payment-channel-meta");
-      meta.append(
-        element("span", settings.enabled ? "is-set" : "", settings.enabled ? "Enabled" : "Disabled"),
-        element("small", "", `${settings.whatsappOptOutPhrases[0] || "STOP"} opt-out`)
-      );
-      card.append(identity, meta);
-      grid.append(card);
-    });
-  }
-
-  function showMessageOptInPicker() {
-    const picker = $("messageOptInChannelPicker");
-    const editor = $("messageOptInEditor");
-    if (picker) picker.hidden = false;
-    if (editor) editor.hidden = true;
-    state.messageOptInSettingsChannelId = "";
-    renderMessageOptInChannelCards();
   }
 
   function renderMessageOptInSettings(settings = state.messageOptInSettings) {
     const form = $("messageOptInForm");
     if (!form) return;
-    const item = normalizeMessageOptInSettings(settings || {}, state.messageOptInSettingsChannelId);
+    const item = normalizeMessageOptInSettings(settings || {});
     $("messageOptInWhatsappEnabled").checked = item.whatsappEnabled;
     $("messageOptInWhatsappOptInPhrases").value = item.whatsappOptInPhrases.join("\n");
     $("messageOptInWhatsappOptOutPhrases").value = item.whatsappOptOutPhrases.join("\n");
     setMessageOptInFormBusy(false);
   }
 
-  async function openMessageOptInChannel(channelId) {
-    const picker = $("messageOptInChannelPicker");
-    const editor = $("messageOptInEditor");
-    if (picker) picker.hidden = true;
-    if (editor) editor.hidden = false;
-    updateMessageOptInEditorHeading(channelId);
-    await loadMessageOptInSettings(channelId, { force: true });
-  }
-
-  async function loadMessageOptInSettings(channelId = state.messageOptInSettingsChannelId, { force = false } = {}) {
+  async function loadMessageOptInSettings({ force = false } = {}) {
     if (!state.api || state.authStatus !== "authenticated") return;
-    if (!channelId) {
-      showMessageOptInPicker();
+    if (state.messageOptInSettingsLoading || (state.messageOptInSettingsLoaded && !force)) {
+      if (state.messageOptInSettingsLoaded) renderMessageOptInSettings();
       return;
     }
-    if (!force && state.messageOptInSettingsLoaded && state.messageOptInSettingsChannelId === channelId) {
-      updateMessageOptInEditorHeading(channelId);
-      renderMessageOptInSettings();
-      return;
-    }
-    state.messageOptInSettingsChannelId = channelId;
     $("messageOptInSaveState").textContent = "Loading…";
     setMessageOptInFormBusy(true);
     try {
-      const response = await state.api.getMessageOptInSettings(channelId);
-      if (state.messageOptInSettingsChannelId !== channelId) return;
-      state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || response, channelId);
+      const response = await state.api.getMessageOptInSettings();
+      state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || response);
       state.messageOptInSettingsLoaded = true;
-      const channel = state.channels.find((item) => item.channelId === channelId);
-      if (channel) {
-        channel.config ||= {};
-        channel.config.messageOptIn = clone(state.messageOptInSettings);
-      }
-      updateMessageOptInEditorHeading(channelId);
       renderMessageOptInSettings();
       $("messageOptInSaveState").textContent = "";
     } catch (error) {
-      if (state.messageOptInSettingsChannelId !== channelId) return;
       $("messageOptInSaveState").textContent = "Unable to load Message Opt-In settings";
       setMessageOptInFormBusy(false);
       if (state.route === "message-opt-in") showToast("Message Opt-In settings were not loaded", error.message, true);
     }
   }
 
-  async function renderMessageOptInPage({ keepEditor = false } = {}) {
-    const editorOpen = $("messageOptInEditor") && !$("messageOptInEditor").hidden;
-    if (keepEditor && editorOpen && state.messageOptInSettingsChannelId) {
-      await loadMessageOptInSettings(state.messageOptInSettingsChannelId, { force: true });
-      return;
-    }
-    showMessageOptInPicker();
-  }
-
   async function saveMessageOptInSettings(form) {
     if (!hasPermission("channels.optin") || state.messageOptInSettingsLoading) return;
     if (!form.reportValidity()) return;
-    const channelId = String(state.messageOptInSettingsChannelId || $("messageOptInChannelSelect")?.value || "").trim();
-    if (!channelId) {
-      showToast("Choose a channel", "Select a WhatsApp channel before saving Message Opt-In.", true);
-      return;
-    }
     const data = new FormData(form);
     const payload = {
-      channelId,
       whatsappEnabled: $("messageOptInWhatsappEnabled").checked,
       whatsappOptInPhrases: normalizeMessageOptInPhrases(data.get("whatsappOptInPhrases")),
       whatsappOptOutPhrases: normalizeMessageOptInPhrases(data.get("whatsappOptOutPhrases")),
@@ -3850,16 +3728,11 @@
     setMessageOptInFormBusy(true);
     try {
       const response = await state.api.updateMessageOptInSettings(payload);
-      state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || { ...state.messageOptInSettings, ...payload }, channelId);
+      state.messageOptInSettings = normalizeMessageOptInSettings(response?.item || { ...state.messageOptInSettings, ...payload });
       state.messageOptInSettingsLoaded = true;
-      const channel = state.channels.find((item) => item.channelId === channelId);
-      if (channel) {
-        channel.config ||= {};
-        channel.config.messageOptIn = clone(state.messageOptInSettings);
-      }
       renderMessageOptInSettings();
       $("messageOptInSaveState").textContent = "Saved";
-      showToast("Message Opt-In saved", "This WhatsApp channel’s opt-in settings are up to date.");
+      showToast("Message Opt-In saved", "WhatsApp opt-in settings are up to date.");
     } catch (error) {
       $("messageOptInSaveState").textContent = "Changes not saved";
       setMessageOptInFormBusy(false);
@@ -3875,7 +3748,6 @@
     state.automationSettings = null;
     state.automationSettingsLoaded = false;
     state.messageOptInSettings = null;
-    state.messageOptInSettingsChannelId = "";
     state.messageOptInSettingsLoaded = false;
     state.automationSettingsLoading = false;
     state.recentVerifyTokens.clear();
@@ -16317,7 +16189,7 @@
     if (route === "automation") loadAutomationSettings().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
-    if (route === "message-opt-in") renderMessageOptInPage().catch(() => {});
+    if (route === "message-opt-in") loadMessageOptInSettings().catch(() => {});
     if (route === "import-chat") renderImportChatPage();
     if (integrationSlug === "website-widget") renderWebsiteWidgetIntegration();
     if (route === "campaigns") renderCampaignsPage();
@@ -24322,7 +24194,7 @@
     $("refreshButton").addEventListener("click", () => state.route === "whatsapp-templates"
       ? loadWhatsAppTemplateLibrary({ refresh: true })
       : state.route === "whatsapp-payments" ? renderWhatsAppPaymentSettingsPage({ keepEditor: true })
-      : state.route === "message-opt-in" ? renderMessageOptInPage({ keepEditor: true })
+      : state.route === "message-opt-in" ? loadMessageOptInSettings({ force: true })
       : state.route === "import-chat" ? renderImportChatPage()
       : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
       : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
@@ -24347,14 +24219,6 @@
     $("messageOptInForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       saveMessageOptInSettings(event.currentTarget);
-    });
-    $("messageOptInBack")?.addEventListener("click", () => showMessageOptInPicker());
-    $("messageOptInChannelGrid")?.addEventListener("click", (event) => {
-      const card = event.target.closest("[data-channel-id][data-action='open-message-opt-in-channel']");
-      if (!card) return;
-      openMessageOptInChannel(card.dataset.channelId).catch((error) => {
-        showToast("Message Opt-In was not opened", error.message, true);
-      });
     });
     $("websiteWidgetForm")?.addEventListener("change", syncWebsiteWidgetCode);
     $("websiteWidgetForm")?.addEventListener("input", syncWebsiteWidgetCode);
