@@ -2091,13 +2091,14 @@ function renderBills() {
       period.textContent = `Service ${formatBillDate(item.periodStart)} – ${formatBillDate(servicePeriodEnd(item.periodEnd))}`;
       invoice.append(period);
     }
-    const client = cell(item.clientName || 'Client', 'name');
+    const company = cell(item.companyName || item.clientName || 'Company', 'name');
     if (item.clientSlug) {
       const slug = document.createElement('span');
       slug.className = 'sub';
       slug.textContent = item.clientSlug;
-      client.append(slug);
+      company.append(slug);
     }
+    const client = cell(item.clientName || item.companyName || 'Client');
     const payment = document.createElement('td');
     const paymentChip = document.createElement('span');
     paymentChip.className = `chip${item.paymentStatus === 'paid' ? ' is-paid' : ' is-unpaid'}`;
@@ -2116,7 +2117,7 @@ function renderBills() {
     download.textContent = 'Download';
     download.addEventListener('click', () => downloadBill(item, download));
     actions.append(preview, download);
-    row.append(invoice, client, cell(formatBillDate(item.invoiceDate)), payment, cell(formatBillAmount(item), 'num'), actions);
+    row.append(invoice, company, client, cell(formatBillDate(item.invoiceDate)), payment, cell(formatBillAmount(item), 'num'), actions);
     rows.append(row);
   });
   if (pagination) pagination.hidden = false;

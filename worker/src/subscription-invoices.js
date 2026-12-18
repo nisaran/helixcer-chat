@@ -282,10 +282,13 @@ function invoiceView(row = {}) {
 }
 
 function platformInvoiceView(row = {}) {
+  const companyName = String(row.company_name || row.workspace_name || '').trim();
+  const clientName = String(row.client_name || '').trim() || companyName || 'Client';
   return {
     ...invoiceView(row),
     workspaceId: String(row.workspace_id || ''),
-    clientName: String(row.client_name || row.workspace_name || '').trim() || 'Client',
+    companyName: companyName || clientName,
+    clientName,
     clientSlug: String(row.client_slug || row.workspace_slug || '').trim()
   };
 }
@@ -539,6 +542,7 @@ export async function listPlatformInvoices(env, url) {
     const offset = pageSize === 'all' ? 0 : (safePage - 1) * limit;
     const listParams = [...params, limit, offset];
     const result = await env.DB.prepare(`SELECT i.*,
+        COALESCE(NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS company_name,
         COALESCE(NULLIF(w.billing_name,''), NULLIF(w.name,''), NULLIF(w.registered_name,''), 'Client') AS client_name,
         w.slug AS client_slug
       FROM workspace_invoices i
