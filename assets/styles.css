@@ -3790,9 +3790,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .automation-sample-picker {
   position: relative;
+  display: block;
+  gap: 0;
 }
-.automation-sample-picker-options {
+.automation-sample-picker-options.company-picker-options,
+.automation-sample-picker .automation-sample-picker-options {
+  top: 100%;
+  margin-top: 0;
   z-index: 50;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 .automation-sample-picker-options button {
   display: grid;
