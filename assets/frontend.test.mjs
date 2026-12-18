@@ -1768,8 +1768,9 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function openInteractiveListView/);
   assert.match(html, /id="interactiveListViewDialog"/);
   assert.match(styles, /\.message-interactive-list-action/);
-  assert.match(styles, /\.message-interactive-list-actions \{[\s\S]*?border-bottom:\s*1px solid/);
+  assert.match(styles, /\.message-interactive-list-actions \{[\s\S]*?border-bottom:\s*1px solid rgba\(17, 27, 33, \.22\)/);
   assert.match(styles, /prefers-color-scheme:\s*dark[\s\S]*?\.message-interactive-list-actions/);
+  assert.match(styles, /Solid rgba keeps separators visible/);
   assert.doesNotMatch(app, /message-interactive-list-action-icon", "☰"/);
   assert.match(app, /key: "api_request"/);
   assert.match(app, /key: "if_condition"/);
