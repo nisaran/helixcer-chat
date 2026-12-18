@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-campaign-optout-when-enabled">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-optin-auto-reply">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-campaign-optout-when-enabled" defer></script>
+  <script src="/assets/app.js?v=20261218-optin-auto-reply" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1087,11 +1087,27 @@
                 <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptInPhrases" name="whatsappOptInPhrases" rows="3" maxlength="800" placeholder="START"></textarea>
                 <span class="field-help">One phrase per line (or comma-separated). Exact match, case-insensitive. Example: START</span>
               </label>
+              <div class="message-optin-auto-reply">
+                <label class="switch-control"><input type="checkbox" id="messageOptInWhatsappOptInAutoReplyEnabled" name="whatsappOptInAutoReplyEnabled"><span aria-hidden="true"></span><em>Enable auto reply</em></label>
+                <label class="field-label" for="messageOptInWhatsappOptInAutoReplyMessage">
+                  Opt-in confirmation message
+                  <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptInAutoReplyMessage" name="whatsappOptInAutoReplyMessage" rows="3" maxlength="1000" placeholder="You’re opted in. Thanks for confirming."></textarea>
+                  <span class="field-help">Sent automatically when a contact sends an opt-in phrase.</span>
+                </label>
+              </div>
               <label class="field-label" for="messageOptInWhatsappOptOutPhrases">
                 Opt-out phrases
                 <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptOutPhrases" name="whatsappOptOutPhrases" rows="3" maxlength="800" placeholder="STOP"></textarea>
                 <span class="field-help">One phrase per line (or comma-separated). Exact match, case-insensitive. Example: STOP</span>
               </label>
+              <div class="message-optin-auto-reply">
+                <label class="switch-control"><input type="checkbox" id="messageOptInWhatsappOptOutAutoReplyEnabled" name="whatsappOptOutAutoReplyEnabled"><span aria-hidden="true"></span><em>Enable auto reply</em></label>
+                <label class="field-label" for="messageOptInWhatsappOptOutAutoReplyMessage">
+                  Opt-out confirmation message
+                  <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptOutAutoReplyMessage" name="whatsappOptOutAutoReplyMessage" rows="3" maxlength="1000" placeholder="You’re opted out. You won’t receive campaign messages from us."></textarea>
+                  <span class="field-help">Sent automatically when a contact sends an opt-out phrase.</span>
+                </label>
+              </div>
             </fieldset>
             <div class="workspace-form-actions automation-actions">
               <span class="workspace-save-state" id="messageOptInSaveState" role="status" aria-live="polite"></span>

@@ -13,6 +13,7 @@ export const WHATSAPP_OPT_OUT = 'Opt-Out';
 
 const MAX_PHRASES = 20;
 const MAX_PHRASE_LENGTH = 80;
+const MAX_AUTO_REPLY_LENGTH = 1000;
 
 function asBool(value, fallback = false) {
   if (typeof value === 'boolean') return value;
@@ -49,6 +50,10 @@ export function normalizeOptInPhrases(raw, { fallback = [] } = {}) {
   return phrases;
 }
 
+export function normalizeAutoReplyMessage(value) {
+  return String(value || '').trim().slice(0, MAX_AUTO_REPLY_LENGTH);
+}
+
 export function normalizeWhatsAppOptInStatus(value) {
   const text = String(value || '').trim();
   if (!text) return '';
@@ -75,6 +80,10 @@ export function defaultMessageOptInSettings(workspaceId = '') {
     whatsappEnabled: false,
     whatsappOptInPhrases: ['START'],
     whatsappOptOutPhrases: ['STOP'],
+    whatsappOptInAutoReplyEnabled: false,
+    whatsappOptInAutoReplyMessage: '',
+    whatsappOptOutAutoReplyEnabled: false,
+    whatsappOptOutAutoReplyMessage: '',
     updatedAt: '',
     updatedBy: ''
   };
@@ -94,9 +103,23 @@ export function serializeMessageOptInSettings(row, workspaceId) {
       safeJsonParse(row.whatsapp_opt_out_phrases_json, defaults.whatsappOptOutPhrases),
       { fallback: defaults.whatsappOptOutPhrases }
     ),
+    whatsappOptInAutoReplyEnabled: asBool(row.whatsapp_opt_in_auto_reply_enabled, false),
+    whatsappOptInAutoReplyMessage: normalizeAutoReplyMessage(row.whatsapp_opt_in_auto_reply_message),
+    whatsappOptOutAutoReplyEnabled: asBool(row.whatsapp_opt_out_auto_reply_enabled, false),
+    whatsappOptOutAutoReplyMessage: normalizeAutoReplyMessage(row.whatsapp_opt_out_auto_reply_message),
     updatedAt: String(row.updated_at || ''),
     updatedBy: String(row.updated_by || '')
   };
+}
+
+export function autoReplyTextForOptInStatus(settings, status) {
+  if (status === WHATSAPP_OPT_IN && settings?.whatsappOptInAutoReplyEnabled) {
+    return normalizeAutoReplyMessage(settings.whatsappOptInAutoReplyMessage);
+  }
+  if (status === WHATSAPP_OPT_OUT && settings?.whatsappOptOutAutoReplyEnabled) {
+    return normalizeAutoReplyMessage(settings.whatsappOptOutAutoReplyMessage);
+  }
+  return '';
 }
 
 export async function getMessageOptInSettings(env, workspaceId) {
@@ -126,6 +149,18 @@ export async function updateMessageOptInSettings(env, workspaceId, payload, prin
   if (payload.whatsappOptOutPhrases !== undefined) {
     next.whatsappOptOutPhrases = normalizeOptInPhrases(payload.whatsappOptOutPhrases);
   }
+  if (payload.whatsappOptInAutoReplyEnabled !== undefined) {
+    next.whatsappOptInAutoReplyEnabled = asBool(payload.whatsappOptInAutoReplyEnabled);
+  }
+  if (payload.whatsappOptInAutoReplyMessage !== undefined) {
+    next.whatsappOptInAutoReplyMessage = normalizeAutoReplyMessage(payload.whatsappOptInAutoReplyMessage);
+  }
+  if (payload.whatsappOptOutAutoReplyEnabled !== undefined) {
+    next.whatsappOptOutAutoReplyEnabled = asBool(payload.whatsappOptOutAutoReplyEnabled);
+  }
+  if (payload.whatsappOptOutAutoReplyMessage !== undefined) {
+    next.whatsappOptOutAutoReplyMessage = normalizeAutoReplyMessage(payload.whatsappOptOutAutoReplyMessage);
+  }
   if (next.whatsappEnabled) {
     if (!next.whatsappOptOutPhrases.length) {
       throw httpError(400, 'Add at least one WhatsApp opt-out phrase before enabling.');
@@ -134,25 +169,49 @@ export async function updateMessageOptInSettings(env, workspaceId, payload, prin
       throw httpError(400, 'Add at least one WhatsApp opt-in phrase before enabling.');
     }
   }
+  if (next.whatsappOptInAutoReplyEnabled && !next.whatsappOptInAutoReplyMessage) {
+    throw httpError(400, 'Enter an opt-in confirmation message before enabling auto reply.');
+  }
+  if (next.whatsappOptOutAutoReplyEnabled && !next.whatsappOptOutAutoReplyMessage) {
+    throw httpError(400, 'Enter an opt-out confirmation message before enabling auto reply.');
+  }
   const now = new Date().toISOString();
   const updatedBy = String(principal?.user?.email || principal?.user?.displayName || '').slice(0, 254);
-  await env.DB.prepare(`INSERT INTO workspace_message_opt_in
-      (workspace_id,whatsapp_enabled,whatsapp_opt_in_phrases_json,whatsapp_opt_out_phrases_json,updated_at,updated_by)
-    VALUES (?1,?2,?3,?4,?5,?6)
-    ON CONFLICT(workspace_id) DO UPDATE SET
-      whatsapp_enabled=excluded.whatsapp_enabled,
-      whatsapp_opt_in_phrases_json=excluded.whatsapp_opt_in_phrases_json,
-      whatsapp_opt_out_phrases_json=excluded.whatsapp_opt_out_phrases_json,
-      updated_at=excluded.updated_at,
-      updated_by=excluded.updated_by`)
-    .bind(
-      workspaceId,
-      next.whatsappEnabled ? 1 : 0,
-      JSON.stringify(next.whatsappOptInPhrases),
-      JSON.stringify(next.whatsappOptOutPhrases),
-      now,
-      updatedBy
-    ).run();
+  try {
+    await env.DB.prepare(`INSERT INTO workspace_message_opt_in
+        (workspace_id,whatsapp_enabled,whatsapp_opt_in_phrases_json,whatsapp_opt_out_phrases_json,
+         whatsapp_opt_in_auto_reply_enabled,whatsapp_opt_in_auto_reply_message,
+         whatsapp_opt_out_auto_reply_enabled,whatsapp_opt_out_auto_reply_message,
+         updated_at,updated_by)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+      ON CONFLICT(workspace_id) DO UPDATE SET
+        whatsapp_enabled=excluded.whatsapp_enabled,
+        whatsapp_opt_in_phrases_json=excluded.whatsapp_opt_in_phrases_json,
+        whatsapp_opt_out_phrases_json=excluded.whatsapp_opt_out_phrases_json,
+        whatsapp_opt_in_auto_reply_enabled=excluded.whatsapp_opt_in_auto_reply_enabled,
+        whatsapp_opt_in_auto_reply_message=excluded.whatsapp_opt_in_auto_reply_message,
+        whatsapp_opt_out_auto_reply_enabled=excluded.whatsapp_opt_out_auto_reply_enabled,
+        whatsapp_opt_out_auto_reply_message=excluded.whatsapp_opt_out_auto_reply_message,
+        updated_at=excluded.updated_at,
+        updated_by=excluded.updated_by`)
+      .bind(
+        workspaceId,
+        next.whatsappEnabled ? 1 : 0,
+        JSON.stringify(next.whatsappOptInPhrases),
+        JSON.stringify(next.whatsappOptOutPhrases),
+        next.whatsappOptInAutoReplyEnabled ? 1 : 0,
+        next.whatsappOptInAutoReplyMessage,
+        next.whatsappOptOutAutoReplyEnabled ? 1 : 0,
+        next.whatsappOptOutAutoReplyMessage,
+        now,
+        updatedBy
+      ).run();
+  } catch (error) {
+    if (/no such column/i.test(String(error?.message || error))) {
+      throw httpError(503, 'Message Opt-In auto reply is not ready yet. Apply database migrations first.');
+    }
+    throw error;
+  }
   return getMessageOptInSettings(env, workspaceId);
 }
 
@@ -180,7 +239,7 @@ export async function setContactWhatsAppOptIn(env, workspaceId, contactId, statu
 }
 
 /**
- * Apply inbound WhatsApp phrase matching. Returns the new status when changed.
+ * Apply inbound WhatsApp phrase matching. Returns status + optional auto-reply text.
  */
 export async function applyWhatsAppOptInFromInbound(env, channel, inbound) {
   if (!channel?.workspaceId || channel?.connectorType !== 'whatsapp_cloud') return null;
@@ -205,12 +264,18 @@ export async function applyWhatsAppOptInFromInbound(env, channel, inbound) {
   const current = await env.DB.prepare(
     `SELECT whatsapp_opt_in FROM contacts WHERE workspace_id=?1 AND contact_id=?2 LIMIT 1`
   ).bind(channel.workspaceId, contactId).first().catch(() => null);
-  if (normalizeWhatsAppOptInStatus(current?.whatsapp_opt_in) === nextStatus) {
-    return { contactId, whatsappOptIn: nextStatus, changed: false };
+  const changed = normalizeWhatsAppOptInStatus(current?.whatsapp_opt_in) !== nextStatus;
+  if (changed) {
+    await setContactWhatsAppOptIn(env, channel.workspaceId, contactId, nextStatus, 'phrase');
   }
 
-  await setContactWhatsAppOptIn(env, channel.workspaceId, contactId, nextStatus, 'phrase');
-  return { contactId, whatsappOptIn: nextStatus, changed: true };
+  return {
+    contactId,
+    conversationId,
+    whatsappOptIn: nextStatus,
+    changed,
+    autoReplyText: autoReplyTextForOptInStatus(settings, nextStatus)
+  };
 }
 
 /**
