@@ -189,6 +189,12 @@
     automationSettings: null,
     automationSettingsLoaded: false,
     automationSettingsLoading: false,
+    automationEditor: "",
+    automationCustomId: "",
+    automationCustomDraft: null,
+    automationBuilderZoom: 1,
+    automationBuilderSelectedNodeId: "",
+    automationBuilderDrag: null,
     messageOptInSettings: null,
     messageOptInPlatform: "",
     messageOptInSettingsLoaded: false,
@@ -3536,6 +3542,26 @@
     updateAutomationSelectAllLabel(kind);
   }
 
+  const CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0";
+
+  function currentWorkspaceId() {
+    return String(
+      state.workspaceProfile?.workspaceId
+      || state.workspace?.workspaceId
+      || state.currentUser?.workspace?.workspaceId
+      || ""
+    ).trim();
+  }
+
+  function canUseCustomAutomations() {
+    return hasPermission("automation.manage")
+      && currentWorkspaceId() === CUSTOM_AUTOMATION_TEST_WORKSPACE_ID;
+  }
+
+  function customAutomationStorageKey(workspaceId = currentWorkspaceId()) {
+    return `helixcer_custom_automations_${workspaceId || "unknown"}`;
+  }
+
   function setAutomationFormBusy(busy) {
     state.automationSettingsLoading = busy;
     const editable = hasPermission("automation.manage") && state.automationSettingsLoaded && !busy;
@@ -3573,24 +3599,389 @@
     renderAutomationChannelOptions("greeting", item.greetingChannelIds);
     renderAutomationChannelOptions("ooo", item.oooChannelIds);
     setAutomationFormBusy(false);
+    renderAutomationTypeCards();
+  }
+
+  function renderAutomationTypeCards() {
+    const grid = $("automationTypeGrid");
+    if (!grid) return;
+    const settings = normalizeAutomationSettings(state.automationSettings || defaultAutomationSettings());
+    const cards = [
+      {
+        key: "greeting",
+        title: "Greeting",
+        summary: "Welcome reply after a quiet period.",
+        enabled: settings.greetingEnabled,
+        meta: settings.greetingEnabled
+          ? `${settings.greetingChannelIds.length || 0} channel${settings.greetingChannelIds.length === 1 ? "" : "s"}`
+          : "Built-in",
+      },
+      {
+        key: "ooo",
+        title: "Out of office",
+        summary: "Auto-reply during selected hours.",
+        enabled: settings.oooEnabled,
+        meta: settings.oooEnabled
+          ? `${settings.oooStartTime}–${settings.oooEndTime}`
+          : "Built-in",
+      },
+    ];
+    grid.replaceChildren();
+    cards.forEach((item) => {
+      const card = element("button", "whatsapp-payment-channel-card");
+      card.type = "button";
+      card.dataset.action = "open-automation-type";
+      card.dataset.automationType = item.key;
+      card.setAttribute("aria-label", `Open ${item.title} automation`);
+      const identity = element("div", "whatsapp-payment-channel-identity");
+      const copy = element("div");
+      copy.append(element("strong", "", item.title));
+      copy.append(element("span", "", item.summary));
+      identity.append(copy);
+      const meta = element("div", "whatsapp-payment-channel-meta");
+      meta.append(
+        element("span", item.enabled ? "is-set" : "", state.automationSettingsLoaded
+          ? (item.enabled ? "Enabled" : "Disabled")
+          : "Loading…"),
+        element("small", "", item.meta),
+      );
+      card.append(identity, meta);
+      grid.append(card);
+    });
+  }
+
+  function showAutomationPicker() {
+    state.automationEditor = "";
+    state.automationCustomId = "";
+    state.automationCustomDraft = null;
+    state.automationBuilderSelectedNodeId = "";
+    if ($("automationPicker")) $("automationPicker").hidden = false;
+    if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
+    if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = true;
+    renderAutomationTypeCards();
+    renderAutomationCustomSection();
+  }
+
+  function openAutomationBuiltinEditor(type) {
+    const kind = type === "ooo" ? "ooo" : "greeting";
+    state.automationEditor = kind;
+    state.automationCustomId = "";
+    state.automationCustomDraft = null;
+    if ($("automationPicker")) $("automationPicker").hidden = true;
+    if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = true;
+    if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = false;
+    if ($("automationGreetingPanel")) $("automationGreetingPanel").hidden = kind !== "greeting";
+    if ($("automationOooPanel")) $("automationOooPanel").hidden = kind !== "ooo";
+    if ($("automationEditorTitle")) {
+      $("automationEditorTitle").textContent = kind === "ooo" ? "Out of office" : "Greeting";
+    }
+    if ($("automationEditorSummary")) {
+      $("automationEditorSummary").textContent = kind === "ooo"
+        ? "Reply automatically during selected hours."
+        : "Send a welcome reply when a customer messages after being quiet.";
+    }
+    if ($("automationSaveButton")) {
+      $("automationSaveButton").textContent = kind === "ooo" ? "Save out of office" : "Save greeting";
+    }
+    renderAutomationSettings();
+  }
+
+  function loadCustomAutomations() {
+    if (!canUseCustomAutomations()) return [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(customAutomationStorageKey()) || "[]");
+      return Array.isArray(raw) ? raw.filter((item) => item && item.id) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCustomAutomations(items) {
+    if (!canUseCustomAutomations()) return;
+    localStorage.setItem(customAutomationStorageKey(), JSON.stringify(items || []));
+  }
+
+  function renderAutomationCustomSection() {
+    const section = $("automationCustomSection");
+    const list = $("automationCustomList");
+    if (!section || !list) return;
+    const allowed = canUseCustomAutomations();
+    section.hidden = !allowed;
+    if (!allowed) {
+      list.replaceChildren();
+      return;
+    }
+    const items = loadCustomAutomations();
+    list.replaceChildren();
+    if (!items.length) {
+      list.append(element("div", "automation-custom-empty", "No custom automations yet. Create one to build a trigger → filter → action flow."));
+      return;
+    }
+    items
+      .slice()
+      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+      .forEach((item) => {
+        const card = element("button", "automation-custom-card");
+        card.type = "button";
+        card.dataset.action = "open-custom-automation";
+        card.dataset.automationId = item.id;
+        const copy = element("div");
+        copy.append(element("strong", "", item.name || "Untitled automation"));
+        copy.append(element("span", "", `${(item.nodes || []).length} steps · ${(item.edges || []).length} connections`));
+        const status = element("em", item.enabled ? "is-on" : "", item.enabled ? "On" : "Off");
+        card.append(copy, status);
+        list.append(card);
+      });
+  }
+
+  function newCustomAutomationId() {
+    return `auto_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function defaultCustomAutomationDraft(name = "New custom automation") {
+    const trigger = { id: "n1", type: "trigger", label: "1. Incoming message", subtitle: "When a customer messages", x: 60, y: 240, config: "Trigger: inbound customer message" };
+    const filter = { id: "n2", type: "filter", label: "2. Filter", subtitle: "Filter values", x: 280, y: 240, config: "Only continue when conditions match" };
+    const router = { id: "n3", type: "router", label: "3. Router", subtitle: "Conditionally run", x: 500, y: 240, config: "Branch by condition" };
+    const addFilter = { id: "n4", type: "filter", label: "4. Add path", subtitle: "Match add rules", x: 720, y: 120, config: "Path A conditions" };
+    const addAction = { id: "n5", type: "action", label: "5. Send reply", subtitle: "Execute action", x: 940, y: 120, config: "Send a reply message" };
+    const removeFilter = { id: "n6", type: "filter", label: "6. Remove path", subtitle: "Match remove rules", x: 720, y: 360, config: "Path B conditions" };
+    const removeAction = { id: "n7", type: "action", label: "7. Update contact", subtitle: "Execute action", x: 940, y: 360, config: "Update contact or tag" };
+    return {
+      id: newCustomAutomationId(),
+      name,
+      enabled: false,
+      updatedAt: new Date().toISOString(),
+      nodes: [trigger, filter, router, addFilter, addAction, removeFilter, removeAction],
+      edges: [
+        { id: "e1", from: "n1", to: "n2" },
+        { id: "e2", from: "n2", to: "n3" },
+        { id: "e3", from: "n3", to: "n4" },
+        { id: "e4", from: "n4", to: "n5" },
+        { id: "e5", from: "n3", to: "n6" },
+        { id: "e6", from: "n6", to: "n7" },
+      ],
+    };
+  }
+
+  function automationNodeIcon(type) {
+    if (type === "trigger") return "▶";
+    if (type === "filter") return "▽";
+    if (type === "router") return "⇢";
+    return "⚙";
+  }
+
+  function syncCustomAutomationDraftFromDom() {
+    const draft = state.automationCustomDraft;
+    if (!draft) return;
+    draft.name = String($("automationCustomName")?.value || "").trim() || "Untitled automation";
+    draft.enabled = Boolean($("automationCustomEnabled")?.checked);
+    if (state.automationBuilderSelectedNodeId) {
+      const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
+      if (node) {
+        node.label = String($("automationBuilderNodeLabel")?.value || node.label || "").trim() || node.label;
+        node.subtitle = String($("automationBuilderNodeSubtitle")?.value || "").trim();
+        node.config = String($("automationBuilderNodeConfig")?.value || "").trim();
+      }
+    }
+  }
+
+  function renderCustomAutomationBuilder() {
+    const draft = state.automationCustomDraft;
+    const canvas = $("automationBuilderCanvas");
+    const edges = $("automationBuilderEdges");
+    if (!draft || !canvas || !edges) return;
+    if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
+    if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
+    canvas.style.transform = `scale(${state.automationBuilderZoom || 1})`;
+    canvas.replaceChildren();
+    draft.nodes.forEach((node, index) => {
+      const button = element("button", `automation-flow-node${state.automationBuilderSelectedNodeId === node.id ? " is-selected" : ""}`);
+      button.type = "button";
+      button.dataset.nodeId = node.id;
+      button.dataset.nodeType = node.type;
+      button.style.left = `${Number(node.x) || 40}px`;
+      button.style.top = `${Number(node.y) || 40}px`;
+      const icon = element("span", "automation-flow-node-icon", automationNodeIcon(node.type));
+      icon.setAttribute("aria-hidden", "true");
+      const copy = element("div", "automation-flow-node-copy");
+      copy.append(element("strong", "", node.label || `${index + 1}. Step`));
+      copy.append(element("span", "", node.subtitle || node.type));
+      button.append(icon, copy);
+      canvas.append(button);
+    });
+    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + 200));
+    const height = Math.max(640, ...draft.nodes.map((node) => Number(node.y) + 160));
+    canvas.style.minWidth = `${width}px`;
+    canvas.style.minHeight = `${height}px`;
+    edges.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    edges.replaceChildren();
+    const marker = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+    marker.innerHTML = `<marker id="automationArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#8b93a7"/></marker>`;
+    edges.append(marker);
+    const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
+    draft.edges.forEach((edge) => {
+      const from = byId[edge.from];
+      const to = byId[edge.to];
+      if (!from || !to) return;
+      const x1 = Number(from.x) + 84;
+      const y1 = Number(from.y) + 27;
+      const x2 = Number(to.x) + 84;
+      const y2 = Number(to.y) + 27;
+      const mid = (x1 + x2) / 2;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "#8b93a7");
+      path.setAttribute("stroke-width", "2");
+      path.setAttribute("marker-end", "url(#automationArrow)");
+      edges.append(path);
+    });
+    renderAutomationBuilderInspector();
+  }
+
+  function renderAutomationBuilderInspector() {
+    const inspector = $("automationBuilderInspector");
+    const draft = state.automationCustomDraft;
+    if (!inspector) return;
+    const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+    inspector.hidden = !node;
+    if (!node) return;
+    if ($("automationBuilderInspectorTitle")) {
+      $("automationBuilderInspectorTitle").textContent = `${node.type[0].toUpperCase()}${node.type.slice(1)} step`;
+    }
+    if ($("automationBuilderNodeLabel")) $("automationBuilderNodeLabel").value = node.label || "";
+    if ($("automationBuilderNodeSubtitle")) $("automationBuilderNodeSubtitle").value = node.subtitle || "";
+    if ($("automationBuilderNodeConfig")) $("automationBuilderNodeConfig").value = node.config || "";
+  }
+
+  function openCustomAutomationBuilder(item) {
+    if (!canUseCustomAutomations()) {
+      showToast("Unavailable", "Custom automations are only enabled for the test workspace.", true);
+      return;
+    }
+    state.automationEditor = "custom";
+    state.automationCustomDraft = JSON.parse(JSON.stringify(item));
+    state.automationCustomId = item.id;
+    state.automationBuilderSelectedNodeId = "";
+    state.automationBuilderZoom = 1;
+    if ($("automationPicker")) $("automationPicker").hidden = true;
+    if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
+    if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = false;
+    renderCustomAutomationBuilder();
+  }
+
+  function createCustomAutomation() {
+    if (!canUseCustomAutomations()) {
+      showToast("Unavailable", "Custom automations are only enabled for the test workspace.", true);
+      return;
+    }
+    openCustomAutomationBuilder(defaultCustomAutomationDraft());
+  }
+
+  function persistCustomAutomationDraft() {
+    if (!canUseCustomAutomations() || !state.automationCustomDraft) return;
+    syncCustomAutomationDraftFromDom();
+    const draft = {
+      ...state.automationCustomDraft,
+      updatedAt: new Date().toISOString(),
+    };
+    const items = loadCustomAutomations();
+    const index = items.findIndex((item) => item.id === draft.id);
+    if (index >= 0) items[index] = draft;
+    else items.unshift(draft);
+    saveCustomAutomations(items);
+    state.automationCustomDraft = draft;
+    state.automationCustomId = draft.id;
+    showToast("Custom automation saved", `${draft.name} is saved as a draft for this workspace.`);
+    renderAutomationCustomSection();
+  }
+
+  function deleteCustomAutomationDraft() {
+    if (!canUseCustomAutomations() || !state.automationCustomDraft) return;
+    const id = state.automationCustomDraft.id;
+    const name = state.automationCustomDraft.name || "This automation";
+    const items = loadCustomAutomations().filter((item) => item.id !== id);
+    saveCustomAutomations(items);
+    showToast("Custom automation deleted", `${name} was removed.`);
+    showAutomationPicker();
+  }
+
+  function addCustomAutomationNode(type) {
+    const draft = state.automationCustomDraft;
+    if (!draft) return;
+    syncCustomAutomationDraftFromDom();
+    const kind = ["trigger", "filter", "router", "action"].includes(type) ? type : "action";
+    const count = draft.nodes.length + 1;
+    const selected = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId) || draft.nodes[draft.nodes.length - 1];
+    const node = {
+      id: `n_${Date.now().toString(36)}`,
+      type: kind,
+      label: `${count}. ${kind[0].toUpperCase()}${kind.slice(1)}`,
+      subtitle: kind === "trigger" ? "Start here" : kind === "filter" ? "Filter values" : kind === "router" ? "Conditionally run" : "Execute action",
+      x: Number(selected?.x || 60) + 220,
+      y: Number(selected?.y || 240) + (kind === "router" ? 0 : 0),
+      config: "",
+    };
+    draft.nodes.push(node);
+    if (selected) draft.edges.push({ id: `e_${Date.now().toString(36)}`, from: selected.id, to: node.id });
+    state.automationBuilderSelectedNodeId = node.id;
+    renderCustomAutomationBuilder();
+  }
+
+  function deleteSelectedCustomAutomationNode() {
+    const draft = state.automationCustomDraft;
+    if (!draft || !state.automationBuilderSelectedNodeId) return;
+    const id = state.automationBuilderSelectedNodeId;
+    draft.nodes = draft.nodes.filter((item) => item.id !== id);
+    draft.edges = draft.edges.filter((edge) => edge.from !== id && edge.to !== id);
+    state.automationBuilderSelectedNodeId = "";
+    renderCustomAutomationBuilder();
+  }
+
+  async function renderAutomationPage({ keepEditor = false } = {}) {
+    const editor = state.automationEditor;
+    if (keepEditor && editor === "greeting") {
+      openAutomationBuiltinEditor("greeting");
+      await loadAutomationSettings({ force: !state.automationSettingsLoaded });
+      return;
+    }
+    if (keepEditor && editor === "ooo") {
+      openAutomationBuiltinEditor("ooo");
+      await loadAutomationSettings({ force: !state.automationSettingsLoaded });
+      return;
+    }
+    if (keepEditor && editor === "custom" && state.automationCustomDraft) {
+      openCustomAutomationBuilder(state.automationCustomDraft);
+      return;
+    }
+    showAutomationPicker();
+    await loadAutomationSettings({ force: !state.automationSettingsLoaded });
   }
 
   async function loadAutomationSettings({ force = false } = {}) {
     if (!state.api || state.authStatus !== "authenticated") return;
     if (state.automationSettingsLoading || (state.automationSettingsLoaded && !force)) {
-      if (state.automationSettingsLoaded) renderAutomationSettings();
+      if (state.automationSettingsLoaded) {
+        if (state.automationEditor === "greeting" || state.automationEditor === "ooo") renderAutomationSettings();
+        else renderAutomationTypeCards();
+      }
       return;
     }
-    $("automationSaveState").textContent = "Loading…";
+    if ($("automationSaveState")) $("automationSaveState").textContent = "Loading…";
     setAutomationFormBusy(true);
     try {
       const response = await state.api.getAutomation();
       state.automationSettings = normalizeAutomationSettings(response?.item || response);
       state.automationSettingsLoaded = true;
-      renderAutomationSettings();
-      $("automationSaveState").textContent = "";
+      if (state.automationEditor === "greeting" || state.automationEditor === "ooo") renderAutomationSettings();
+      else {
+        setAutomationFormBusy(false);
+        renderAutomationTypeCards();
+      }
+      if ($("automationSaveState")) $("automationSaveState").textContent = "";
+      renderAutomationCustomSection();
     } catch (error) {
-      $("automationSaveState").textContent = "Unable to load automation settings";
+      if ($("automationSaveState")) $("automationSaveState").textContent = "Unable to load automation settings";
       setAutomationFormBusy(false);
       if (state.route === "automation") showToast("Automation settings were not loaded", error.message, true);
     }
@@ -3599,18 +3990,20 @@
   async function saveAutomationSettings(form) {
     if (!hasPermission("automation.manage") || state.automationSettingsLoading) return;
     if (!form.reportValidity()) return;
+    const current = normalizeAutomationSettings(state.automationSettings || defaultAutomationSettings());
     const data = new FormData(form);
+    const editingOoo = state.automationEditor === "ooo";
     const payload = {
-      greetingEnabled: $("automationGreetingEnabled").checked,
-      greetingMessage: String(data.get("greetingMessage") || "").trim(),
-      greetingIntervalHours: Number(data.get("greetingIntervalHours")),
-      greetingChannelIds: selectedAutomationChannelIds("greeting"),
-      oooEnabled: $("automationOooEnabled").checked,
-      oooMessage: String(data.get("oooMessage") || "").trim(),
-      oooTimezone: String(data.get("oooTimezone") || "").trim(),
-      oooStartTime: String(data.get("oooStartTime") || "").trim(),
-      oooEndTime: String(data.get("oooEndTime") || "").trim(),
-      oooChannelIds: selectedAutomationChannelIds("ooo"),
+      greetingEnabled: editingOoo ? current.greetingEnabled : $("automationGreetingEnabled").checked,
+      greetingMessage: editingOoo ? current.greetingMessage : String(data.get("greetingMessage") || "").trim(),
+      greetingIntervalHours: editingOoo ? current.greetingIntervalHours : Number(data.get("greetingIntervalHours")),
+      greetingChannelIds: editingOoo ? current.greetingChannelIds : selectedAutomationChannelIds("greeting"),
+      oooEnabled: editingOoo ? $("automationOooEnabled").checked : current.oooEnabled,
+      oooMessage: editingOoo ? String(data.get("oooMessage") || "").trim() : current.oooMessage,
+      oooTimezone: editingOoo ? String(data.get("oooTimezone") || "").trim() : current.oooTimezone,
+      oooStartTime: editingOoo ? String(data.get("oooStartTime") || "").trim() : current.oooStartTime,
+      oooEndTime: editingOoo ? String(data.get("oooEndTime") || "").trim() : current.oooEndTime,
+      oooChannelIds: editingOoo ? selectedAutomationChannelIds("ooo") : current.oooChannelIds,
     };
     if (payload.greetingEnabled && !payload.greetingMessage) {
       $("automationGreetingMessage").setCustomValidity("Enter a greeting message before enabling greeting automation.");
@@ -3640,7 +4033,10 @@
       state.automationSettingsLoaded = true;
       renderAutomationSettings();
       $("automationSaveState").textContent = "Saved";
-      showToast("Automation saved", "Greeting and out of office settings are up to date.");
+      showToast(
+        "Automation saved",
+        editingOoo ? "Out of office settings are up to date." : "Greeting settings are up to date.",
+      );
     } catch (error) {
       $("automationSaveState").textContent = "Changes not saved";
       setAutomationFormBusy(false);
@@ -3906,6 +4302,10 @@
     state.workspaceProfileLoaded = false;
     state.automationSettings = null;
     state.automationSettingsLoaded = false;
+    state.automationEditor = "";
+    state.automationCustomId = "";
+    state.automationCustomDraft = null;
+    state.automationBuilderSelectedNodeId = "";
     state.messageOptInSettings = null;
     state.messageOptInPlatform = "";
     state.messageOptInSettingsLoaded = false;
@@ -16359,7 +16759,7 @@
     if (route === "checkout") renderCheckoutPage().catch(() => {});
     if (route === "bills") renderBillsPage().catch(() => {});
     if (route === "workspace") loadWorkspaceProfile().catch(() => {});
-    if (route === "automation") loadAutomationSettings().catch(() => {});
+    if (route === "automation") renderAutomationPage().catch(() => {});
     if (route === "whatsapp-templates") loadWhatsAppTemplateLibrary({ refresh: true }).catch(() => {});
     if (route === "whatsapp-payments") renderWhatsAppPaymentSettingsPage().catch(() => {});
     if (route === "message-opt-in") renderMessageOptInPage().catch(() => {});
@@ -24335,6 +24735,41 @@
           "delete-role": () => { deleteSelectedRole().catch(() => {}); },
           "invite-select-all-channels": toggleInviteSelectAllChannels,
           "automation-select-all-channels": () => toggleAutomationSelectAllChannels(actionButton.dataset.automationChannels || "greeting"),
+          "automation-show-picker": () => showAutomationPicker(),
+          "open-automation-type": () => {
+            openAutomationBuiltinEditor(actionButton.dataset.automationType || "greeting");
+            loadAutomationSettings({ force: !state.automationSettingsLoaded }).catch(() => {});
+          },
+          "automation-create-custom": () => createCustomAutomation(),
+          "open-custom-automation": () => {
+            const item = loadCustomAutomations().find((row) => row.id === actionButton.dataset.automationId);
+            if (!item) {
+              showToast("Automation missing", "That custom automation could not be found.", true);
+              return;
+            }
+            openCustomAutomationBuilder(item);
+          },
+          "automation-custom-save": () => persistCustomAutomationDraft(),
+          "automation-custom-delete": () => deleteCustomAutomationDraft(),
+          "automation-builder-zoom-in": () => {
+            state.automationBuilderZoom = Math.min(1.6, Number(state.automationBuilderZoom || 1) + 0.1);
+            renderCustomAutomationBuilder();
+          },
+          "automation-builder-zoom-out": () => {
+            state.automationBuilderZoom = Math.max(0.6, Number(state.automationBuilderZoom || 1) - 0.1);
+            renderCustomAutomationBuilder();
+          },
+          "automation-builder-fit": () => {
+            state.automationBuilderZoom = 1;
+            renderCustomAutomationBuilder();
+          },
+          "automation-builder-add": () => addCustomAutomationNode(actionButton.dataset.nodeType || "action"),
+          "automation-builder-close-inspector": () => {
+            syncCustomAutomationDraftFromDom();
+            state.automationBuilderSelectedNodeId = "";
+            renderCustomAutomationBuilder();
+          },
+          "automation-builder-delete-node": () => deleteSelectedCustomAutomationNode(),
           "copy-invite-link": copyInviteLink,
           "open-api-key": openApiKeyDialog,
           "close-api-key": closeApiKeyDialog,
@@ -24604,7 +25039,7 @@
       : state.route === "message-opt-in" ? renderMessageOptInPage({ keepEditor: true })
       : state.route === "import-chat" ? renderImportChatPage()
       : state.route === "workspace" ? loadWorkspaceProfile({ force: true })
-      : state.route === "automation" ? loadAutomationSettings({ force: true }) : loadAll());
+      : state.route === "automation" ? renderAutomationPage({ keepEditor: true }) : loadAll());
     $("mobileMenu").addEventListener("click", openMobileMenu);
     $("mobileScrim").addEventListener("click", closeMobileMenu);
     $("mobileBack").addEventListener("click", () => clearSelectedConversation());
@@ -24623,6 +25058,57 @@
       event.preventDefault();
       saveAutomationSettings(event.currentTarget);
     });
+    $("automationTypeGrid")?.addEventListener("click", (event) => {
+      const card = event.target.closest("[data-action='open-automation-type']");
+      if (!card) return;
+      openAutomationBuiltinEditor(card.dataset.automationType || "greeting");
+      loadAutomationSettings({ force: !state.automationSettingsLoaded }).catch(() => {});
+    });
+    $("automationCustomList")?.addEventListener("click", (event) => {
+      const card = event.target.closest("[data-action='open-custom-automation']");
+      if (!card) return;
+      const item = loadCustomAutomations().find((row) => row.id === card.dataset.automationId);
+      if (!item) {
+        showToast("Automation missing", "That custom automation could not be found.", true);
+        return;
+      }
+      openCustomAutomationBuilder(item);
+    });
+    ["automationBuilderNodeLabel", "automationBuilderNodeSubtitle", "automationBuilderNodeConfig"].forEach((id) => {
+      $(id)?.addEventListener("change", () => {
+        syncCustomAutomationDraftFromDom();
+        renderCustomAutomationBuilder();
+      });
+    });
+    $("automationBuilderCanvas")?.addEventListener("pointerdown", (event) => {
+      const node = event.target.closest(".automation-flow-node");
+      if (!node || !state.automationCustomDraft) return;
+      const draftNode = state.automationCustomDraft.nodes.find((item) => item.id === node.dataset.nodeId);
+      if (!draftNode) return;
+      syncCustomAutomationDraftFromDom();
+      state.automationBuilderSelectedNodeId = draftNode.id;
+      state.automationBuilderDrag = {
+        id: draftNode.id,
+        offsetX: event.clientX - Number(draftNode.x || 0) * (state.automationBuilderZoom || 1),
+        offsetY: event.clientY - Number(draftNode.y || 0) * (state.automationBuilderZoom || 1),
+      };
+      node.setPointerCapture?.(event.pointerId);
+      renderCustomAutomationBuilder();
+    });
+    $("automationBuilderCanvas")?.addEventListener("pointermove", (event) => {
+      const drag = state.automationBuilderDrag;
+      const draft = state.automationCustomDraft;
+      if (!drag || !draft) return;
+      const node = draft.nodes.find((item) => item.id === drag.id);
+      if (!node) return;
+      const zoom = state.automationBuilderZoom || 1;
+      node.x = Math.max(20, Math.round((event.clientX - drag.offsetX) / zoom));
+      node.y = Math.max(20, Math.round((event.clientY - drag.offsetY) / zoom));
+      renderCustomAutomationBuilder();
+    });
+    const endAutomationDrag = () => { state.automationBuilderDrag = null; };
+    $("automationBuilderCanvas")?.addEventListener("pointerup", endAutomationDrag);
+    $("automationBuilderCanvas")?.addEventListener("pointercancel", endAutomationDrag);
     $("messageOptInForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
       saveMessageOptInSettings(event.currentTarget);

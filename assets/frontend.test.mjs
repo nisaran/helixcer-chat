@@ -1718,7 +1718,12 @@ test("conversation URLs deep-link safely without auto-selecting plain inbox", ()
 test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /data-route="automation" data-permission="automation\.manage"/);
   assert.match(html, /id="automationRoute" data-route-panel="automation"/);
+  assert.match(html, /id="automationPicker"/);
+  assert.match(html, /id="automationTypeGrid"/);
+  assert.match(html, /id="automationBuiltinEditor"[^>]*hidden/);
   assert.match(html, /id="automationForm"/);
+  assert.match(html, /id="automationGreetingPanel"/);
+  assert.match(html, /id="automationOooPanel"[^>]*hidden/);
   assert.match(html, /id="automationGreetingEnabled"/);
   assert.match(html, /id="automationGreetingMessage"/);
   assert.match(html, /id="automationGreetingInterval"/);
@@ -1729,6 +1734,11 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="automationOooStart"/);
   assert.match(html, /id="automationOooEnd"/);
   assert.match(html, /id="automationOooChannelOptions"/);
+  assert.match(html, /id="automationCustomSection"[^>]*hidden/);
+  assert.match(html, /id="automationCreateCustom"/);
+  assert.match(html, /Create custom automation/);
+  assert.match(html, /id="automationCustomBuilder"[^>]*hidden/);
+  assert.match(html, /id="automationBuilderCanvas"/);
   assert.match(html, /data-action="automation-select-all-channels"[^>]*data-automation-channels="greeting"/);
   assert.match(html, /data-action="automation-select-all-channels"[^>]*data-automation-channels="ooo"/);
   assert.match(app, /"automation-select-all-channels": \(\) => toggleAutomationSelectAllChannels\(actionButton\.dataset\.automationChannels/);
@@ -1737,14 +1747,22 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /updateAutomation\(payload\)[\s\S]*?request\("\/api\/automation", \{ method: "PATCH"/);
   assert.match(app, /async function loadAutomationSettings/);
   assert.match(app, /async function saveAutomationSettings/);
-  assert.match(app, /greetingChannelIds: selectedAutomationChannelIds\("greeting"\)/);
-  assert.match(app, /oooChannelIds: selectedAutomationChannelIds\("ooo"\)/);
+  assert.match(app, /function showAutomationPicker/);
+  assert.match(app, /function openAutomationBuiltinEditor/);
+  assert.match(app, /function createCustomAutomation/);
+  assert.match(app, /function renderCustomAutomationBuilder/);
+  assert.match(app, /CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0"/);
+  assert.match(app, /function canUseCustomAutomations/);
+  assert.match(app, /greetingChannelIds: editingOoo \? current\.greetingChannelIds : selectedAutomationChannelIds\("greeting"\)/);
+  assert.match(app, /oooChannelIds: editingOoo \? selectedAutomationChannelIds\("ooo"\) : current\.oooChannelIds/);
   assert.match(app, /function renderAutomationChannelOptions/);
-  assert.match(app, /if \(route === "automation"\) loadAutomationSettings/);
+  assert.match(app, /if \(route === "automation"\) renderAutomationPage/);
   assert.match(app, /if \(!hasPermission\("automation\.manage"\) && route === "automation"\) route = "inbox"/);
   assert.match(styles, /\.automation-surface/);
   assert.match(styles, /\.automation-time-grid/);
   assert.match(styles, /\.automation-channel-access/);
+  assert.match(styles, /\.automation-builder-canvas/);
+  assert.match(styles, /\.automation-flow-node/);
 });
 
 test("roles path survives reload and stays aligned with setRoute", () => {

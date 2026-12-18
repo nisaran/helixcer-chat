@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-roles-billing">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-custom-automation">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-roles-billing" defer></script>
+  <script src="/assets/app.js?v=20261218-custom-automation" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1359,92 +1359,175 @@
 
       <section class="route content-route" id="automationRoute" data-route-panel="automation" aria-labelledby="automationTitle" hidden>
         <div class="route-heading">
-          <div><p class="eyebrow">Customer auto replies</p><h2 id="automationTitle">Automation</h2><p>Set greeting and out of office messages that send automatically when customers message you.</p></div>
-        </div>
-        <form class="surface settings-surface automation-surface" id="automationForm" autocomplete="off">
-          <fieldset class="automation-card">
-            <div class="automation-card-head">
-              <div>
-                <legend>Greeting</legend>
-                <p class="subtle">Send a welcome reply when a customer messages after being quiet for a while.</p>
-              </div>
-              <label class="switch-control"><input type="checkbox" id="automationGreetingEnabled" name="greetingEnabled"><span aria-hidden="true"></span><em>Enable</em></label>
-            </div>
-            <label class="field-label" for="automationGreetingMessage">
-              Greeting message
-              <textarea class="text-field workspace-textarea" id="automationGreetingMessage" name="greetingMessage" rows="4" maxlength="4096" placeholder="Hi {{name}}, thanks for messaging us. How can we help?"></textarea>
-              <span class="field-help">Variables: {{name}}, {{first_name}}, {{company}}, {{channel}}</span>
-            </label>
-            <label class="field-label" for="automationGreetingInterval">
-              Send only if the customer’s last message was at least this many hours ago
-              <input class="text-field" id="automationGreetingInterval" name="greetingIntervalHours" type="number" min="0" max="8760" step="0.5" value="24">
-            </label>
-            <div class="automation-channel-access" id="automationGreetingChannelAccess">
-              <div class="invite-channel-access-head">
-                <div>
-                  <strong>Channels</strong>
-                  <span class="subtle">Greeting sends only on the channels you select.</span>
-                </div>
-                <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="greeting" id="automationGreetingSelectAll">Select all</button>
-              </div>
-              <div class="invite-channel-options" id="automationGreetingChannelOptions" role="group" aria-label="Greeting channels"></div>
-              <p class="field-hint" id="automationGreetingChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling greeting.</p>
-            </div>
-          </fieldset>
-
-          <fieldset class="automation-card">
-            <div class="automation-card-head">
-              <div>
-                <legend>Out of office</legend>
-                <p class="subtle">Reply automatically during selected hours. Sends at most once per conversation each day.</p>
-              </div>
-              <label class="switch-control"><input type="checkbox" id="automationOooEnabled" name="oooEnabled"><span aria-hidden="true"></span><em>Enable</em></label>
-            </div>
-            <label class="field-label" for="automationOooMessage">
-              Out of office message
-              <textarea class="text-field workspace-textarea" id="automationOooMessage" name="oooMessage" rows="4" maxlength="4096" placeholder="Hi {{name}}, we are currently away. We will get back to you soon."></textarea>
-              <span class="field-help">Variables: {{name}}, {{first_name}}, {{company}}, {{channel}}</span>
-            </label>
-            <div class="automation-time-grid">
-              <label class="field-label" for="automationOooTimezone">
-                Timezone
-                <select class="text-field" id="automationOooTimezone" name="oooTimezone">
-                  <option value="Asia/Kolkata">Asia/Kolkata</option>
-                  <option value="Asia/Dubai">Asia/Dubai</option>
-                  <option value="Asia/Singapore">Asia/Singapore</option>
-                  <option value="Europe/London">Europe/London</option>
-                  <option value="America/New_York">America/New_York</option>
-                  <option value="UTC">UTC</option>
-                </select>
-              </label>
-              <label class="field-label" for="automationOooStart">
-                Active from
-                <input class="text-field" id="automationOooStart" name="oooStartTime" type="time" value="18:00">
-              </label>
-              <label class="field-label" for="automationOooEnd">
-                Active until
-                <input class="text-field" id="automationOooEnd" name="oooEndTime" type="time" value="09:00">
-              </label>
-            </div>
-            <p class="subtle automation-window-help">Overnight windows are supported (for example 18:00 to 09:00).</p>
-            <div class="automation-channel-access" id="automationOooChannelAccess">
-              <div class="invite-channel-access-head">
-                <div>
-                  <strong>Channels</strong>
-                  <span class="subtle">Out of office sends only on the channels you select.</span>
-                </div>
-                <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="ooo" id="automationOooSelectAll">Select all</button>
-              </div>
-              <div class="invite-channel-options" id="automationOooChannelOptions" role="group" aria-label="Out of office channels"></div>
-              <p class="field-hint" id="automationOooChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling out of office.</p>
-            </div>
-          </fieldset>
-
-          <div class="workspace-form-actions automation-actions">
-            <span class="workspace-save-state" id="automationSaveState" role="status" aria-live="polite"></span>
-            <button class="primary-button" id="automationSaveButton" type="submit">Save automation</button>
+          <div>
+            <p class="eyebrow">Customer auto replies</p>
+            <h2 id="automationTitle">Automation</h2>
+            <p>Choose a built-in automation to configure, or create a custom flow for your workspace.</p>
           </div>
-        </form>
+        </div>
+
+        <div id="automationPicker">
+          <div class="whatsapp-payment-channel-grid automation-type-grid" id="automationTypeGrid" aria-label="Automation types"></div>
+          <section class="surface automation-custom-section" id="automationCustomSection" hidden>
+            <div class="automation-custom-toolbar">
+              <div>
+                <strong>Custom automations</strong>
+                <span class="subtle">Build multi-step flows with triggers, filters, routers, and actions.</span>
+              </div>
+              <button class="primary-button" type="button" id="automationCreateCustom" data-action="automation-create-custom">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Create custom automation
+              </button>
+            </div>
+            <div class="automation-custom-list" id="automationCustomList" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <section class="surface whatsapp-payments-surface" id="automationBuiltinEditor" aria-labelledby="automationEditorTitle" hidden>
+          <button class="integration-back" id="automationBack" type="button" data-action="automation-show-picker">All automations</button>
+          <div class="surface-toolbar">
+            <div>
+              <strong id="automationEditorTitle">Greeting</strong>
+              <span class="subtle" id="automationEditorSummary">Configure this built-in automation.</span>
+            </div>
+          </div>
+          <form class="settings-surface automation-surface" id="automationForm" autocomplete="off">
+            <fieldset class="automation-card" id="automationGreetingPanel">
+              <div class="automation-card-head">
+                <div>
+                  <legend>Greeting</legend>
+                  <p class="subtle">Send a welcome reply when a customer messages after being quiet for a while.</p>
+                </div>
+                <label class="switch-control"><input type="checkbox" id="automationGreetingEnabled" name="greetingEnabled"><span aria-hidden="true"></span><em>Enable</em></label>
+              </div>
+              <label class="field-label" for="automationGreetingMessage">
+                Greeting message
+                <textarea class="text-field workspace-textarea" id="automationGreetingMessage" name="greetingMessage" rows="4" maxlength="4096" placeholder="Hi {{name}}, thanks for messaging us. How can we help?"></textarea>
+                <span class="field-help">Variables: {{name}}, {{first_name}}, {{company}}, {{channel}}</span>
+              </label>
+              <label class="field-label" for="automationGreetingInterval">
+                Send only if the customer’s last message was at least this many hours ago
+                <input class="text-field" id="automationGreetingInterval" name="greetingIntervalHours" type="number" min="0" max="8760" step="0.5" value="24">
+              </label>
+              <div class="automation-channel-access" id="automationGreetingChannelAccess">
+                <div class="invite-channel-access-head">
+                  <div>
+                    <strong>Channels</strong>
+                    <span class="subtle">Greeting sends only on the channels you select.</span>
+                  </div>
+                  <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="greeting" id="automationGreetingSelectAll">Select all</button>
+                </div>
+                <div class="invite-channel-options" id="automationGreetingChannelOptions" role="group" aria-label="Greeting channels"></div>
+                <p class="field-hint" id="automationGreetingChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling greeting.</p>
+              </div>
+            </fieldset>
+
+            <fieldset class="automation-card" id="automationOooPanel" hidden>
+              <div class="automation-card-head">
+                <div>
+                  <legend>Out of office</legend>
+                  <p class="subtle">Reply automatically during selected hours. Sends at most once per conversation each day.</p>
+                </div>
+                <label class="switch-control"><input type="checkbox" id="automationOooEnabled" name="oooEnabled"><span aria-hidden="true"></span><em>Enable</em></label>
+              </div>
+              <label class="field-label" for="automationOooMessage">
+                Out of office message
+                <textarea class="text-field workspace-textarea" id="automationOooMessage" name="oooMessage" rows="4" maxlength="4096" placeholder="Hi {{name}}, we are currently away. We will get back to you soon."></textarea>
+                <span class="field-help">Variables: {{name}}, {{first_name}}, {{company}}, {{channel}}</span>
+              </label>
+              <div class="automation-time-grid">
+                <label class="field-label" for="automationOooTimezone">
+                  Timezone
+                  <select class="text-field" id="automationOooTimezone" name="oooTimezone">
+                    <option value="Asia/Kolkata">Asia/Kolkata</option>
+                    <option value="Asia/Dubai">Asia/Dubai</option>
+                    <option value="Asia/Singapore">Asia/Singapore</option>
+                    <option value="Europe/London">Europe/London</option>
+                    <option value="America/New_York">America/New_York</option>
+                    <option value="UTC">UTC</option>
+                  </select>
+                </label>
+                <label class="field-label" for="automationOooStart">
+                  Active from
+                  <input class="text-field" id="automationOooStart" name="oooStartTime" type="time" value="18:00">
+                </label>
+                <label class="field-label" for="automationOooEnd">
+                  Active until
+                  <input class="text-field" id="automationOooEnd" name="oooEndTime" type="time" value="09:00">
+                </label>
+              </div>
+              <p class="subtle automation-window-help">Overnight windows are supported (for example 18:00 to 09:00).</p>
+              <div class="automation-channel-access" id="automationOooChannelAccess">
+                <div class="invite-channel-access-head">
+                  <div>
+                    <strong>Channels</strong>
+                    <span class="subtle">Out of office sends only on the channels you select.</span>
+                  </div>
+                  <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="ooo" id="automationOooSelectAll">Select all</button>
+                </div>
+                <div class="invite-channel-options" id="automationOooChannelOptions" role="group" aria-label="Out of office channels"></div>
+                <p class="field-hint" id="automationOooChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling out of office.</p>
+              </div>
+            </fieldset>
+
+            <div class="workspace-form-actions automation-actions">
+              <span class="workspace-save-state" id="automationSaveState" role="status" aria-live="polite"></span>
+              <button class="primary-button" id="automationSaveButton" type="submit">Save automation</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="surface automation-builder-surface" id="automationCustomBuilder" aria-labelledby="automationCustomBuilderTitle" hidden>
+          <div class="automation-builder-topbar">
+            <button class="integration-back" id="automationCustomBack" type="button" data-action="automation-show-picker">All automations</button>
+            <div class="automation-builder-title-wrap">
+              <label class="field-label" for="automationCustomName">
+                <span class="visually-hidden">Automation name</span>
+                <input class="text-field" id="automationCustomName" maxlength="80" placeholder="Untitled automation">
+              </label>
+              <strong id="automationCustomBuilderTitle" class="visually-hidden">Custom automation builder</strong>
+            </div>
+            <label class="switch-control"><input type="checkbox" id="automationCustomEnabled"><span aria-hidden="true"></span><em>On</em></label>
+            <button class="secondary-button" type="button" id="automationCustomDelete" data-action="automation-custom-delete">Delete</button>
+            <button class="primary-button" type="button" id="automationCustomSave" data-action="automation-custom-save">Save</button>
+          </div>
+          <div class="automation-builder-layout">
+            <aside class="automation-builder-tools" aria-label="Builder tools">
+              <button type="button" title="Zoom in" data-action="automation-builder-zoom-in">+</button>
+              <button type="button" title="Zoom out" data-action="automation-builder-zoom-out">−</button>
+              <button type="button" title="Fit view" data-action="automation-builder-fit">⊡</button>
+              <span class="automation-builder-tools-sep" aria-hidden="true"></span>
+              <button type="button" title="Add trigger" data-action="automation-builder-add" data-node-type="trigger">▶</button>
+              <button type="button" title="Add filter" data-action="automation-builder-add" data-node-type="filter">▽</button>
+              <button type="button" title="Add router" data-action="automation-builder-add" data-node-type="router">⇢</button>
+              <button type="button" title="Add action" data-action="automation-builder-add" data-node-type="action">⚙</button>
+            </aside>
+            <div class="automation-builder-canvas-wrap" id="automationBuilderCanvasWrap">
+              <svg class="automation-builder-edges" id="automationBuilderEdges" aria-hidden="true"></svg>
+              <div class="automation-builder-canvas" id="automationBuilderCanvas"></div>
+            </div>
+            <aside class="automation-builder-inspector" id="automationBuilderInspector" hidden>
+              <header>
+                <strong id="automationBuilderInspectorTitle">Step</strong>
+                <button type="button" class="icon-button" data-action="automation-builder-close-inspector" aria-label="Close">×</button>
+              </header>
+              <label class="field-label" for="automationBuilderNodeLabel">
+                Label
+                <input class="text-field" id="automationBuilderNodeLabel" maxlength="80">
+              </label>
+              <label class="field-label" for="automationBuilderNodeSubtitle">
+                Description
+                <input class="text-field" id="automationBuilderNodeSubtitle" maxlength="120">
+              </label>
+              <label class="field-label" for="automationBuilderNodeConfig">
+                Configuration
+                <textarea class="text-field workspace-textarea" id="automationBuilderNodeConfig" rows="5" maxlength="2000" placeholder="Describe what this step should do…"></textarea>
+              </label>
+              <button class="danger-button" type="button" data-action="automation-builder-delete-node">Delete step</button>
+            </aside>
+          </div>
+          <p class="subtle automation-builder-note">Custom automations are saved for this workspace as drafts. Execution will be enabled after testing.</p>
+        </section>
       </section>
 
       <section class="route content-route integration-route" id="integrationsRoute" data-route-panel="integrations" aria-labelledby="integrationsTitle" hidden>
