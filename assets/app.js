@@ -4986,6 +4986,26 @@
     };
   }
 
+  function setAutomationBuilderZoom(nextZoom, pointer = null) {
+    const wrap = $("automationBuilderCanvasWrap");
+    const previous = Number(state.automationBuilderZoom || 1) || 1;
+    const zoom = Math.min(1.6, Math.max(0.6, Math.round((Number(nextZoom) || 1) * 10) / 10));
+    if (wrap && pointer && Number.isFinite(pointer.clientX) && Number.isFinite(pointer.clientY)) {
+      const rect = wrap.getBoundingClientRect();
+      const offsetX = pointer.clientX - rect.left;
+      const offsetY = pointer.clientY - rect.top;
+      const contentX = (wrap.scrollLeft + offsetX) / previous;
+      const contentY = (wrap.scrollTop + offsetY) / previous;
+      state.automationBuilderZoom = zoom;
+      renderCustomAutomationBuilder();
+      wrap.scrollLeft = Math.max(0, contentX * zoom - offsetX);
+      wrap.scrollTop = Math.max(0, contentY * zoom - offsetY);
+      return;
+    }
+    state.automationBuilderZoom = zoom;
+    renderCustomAutomationBuilder();
+  }
+
   function layoutCustomAutomationFlow(draft) {
     if (!draft?.nodes?.length) return;
     const layout = AUTOMATION_FLOW_LAYOUT;
@@ -5255,15 +5275,22 @@
       plus.dataset.afterId = node.id;
       plus.textContent = "+";
       const center = automationFlowIconCenter(node);
-      const branchAdd = node.type === "router" && children.length > 0;
-      plus.style.left = branchAdd
-        ? `${Number(node.x) + layout.nodeWidth + 10}px`
-        : `${center.x + layout.colGap / 2 - layout.plusSize / 2}px`;
-      plus.style.top = `${center.y - layout.plusSize / 2 + (branchAdd ? children.length * 36 : 0)}px`;
+      if (node.type === "router") {
+        // Keep "Add path" under the router icon/label, not out on the branch lane.
+        plus.style.left = `${center.x - layout.plusSize / 2}px`;
+        plus.style.top = `${Number(node.y) + layout.iconSize + 56}px`;
+      } else {
+        // Keep "Add next step" close to the right of the step.
+        plus.style.left = `${Number(node.x) + layout.nodeWidth + 14}px`;
+        plus.style.top = `${center.y - layout.plusSize / 2}px`;
+      }
       canvas.append(plus);
     });
-    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + layout.nodeWidth + layout.colGap));
-    const height = Math.max(640, ...draft.nodes.map((node) => Number(node.y) + 200));
+    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + layout.nodeWidth + 80));
+    const height = Math.max(
+      640,
+      ...draft.nodes.map((node) => Number(node.y) + (node.type === "router" ? 220 : 180)),
+    );
     canvas.style.minWidth = `${width}px`;
     canvas.style.minHeight = `${height}px`;
     edges.setAttribute("width", String(width));
@@ -26454,18 +26481,11 @@
             syncCustomAutomationDraftFromDom();
             renderCustomAutomationBuilder();
           },
-          "automation-builder-zoom-in": () => {
-            state.automationBuilderZoom = Math.min(1.6, Number(state.automationBuilderZoom || 1) + 0.1);
-            renderCustomAutomationBuilder();
-          },
-          "automation-builder-zoom-out": () => {
-            state.automationBuilderZoom = Math.max(0.6, Number(state.automationBuilderZoom || 1) - 0.1);
-            renderCustomAutomationBuilder();
-          },
+          "automation-builder-zoom-in": () => setAutomationBuilderZoom((state.automationBuilderZoom || 1) + 0.1),
+          "automation-builder-zoom-out": () => setAutomationBuilderZoom((state.automationBuilderZoom || 1) - 0.1),
           "automation-builder-fit": () => {
-            state.automationBuilderZoom = 1;
             if (state.automationCustomDraft) layoutCustomAutomationFlow(state.automationCustomDraft);
-            renderCustomAutomationBuilder();
+            setAutomationBuilderZoom(1);
             const wrap = $("automationBuilderCanvasWrap");
             if (wrap) {
               wrap.scrollLeft = 0;
@@ -26811,6 +26831,15 @@
       updateAutomationSelectAllLabel("custom");
       renderCustomAutomationBuilder();
     });
+    $("automationBuilderCanvasWrap")?.addEventListener("wheel", (event) => {
+      if (!state.automationCustomDraft || $("automationCustomBuilder")?.hidden) return;
+      event.preventDefault();
+      const direction = event.deltaY > 0 ? -0.1 : 0.1;
+      setAutomationBuilderZoom((state.automationBuilderZoom || 1) + direction, {
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
+    }, { passive: false });
     $("automationBuilderCanvas")?.addEventListener("pointerdown", (event) => {
       const node = event.target.closest(".automation-flow-node");
       if (!node || !state.automationCustomDraft) return;

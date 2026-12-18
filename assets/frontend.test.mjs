@@ -1804,7 +1804,11 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function renderCustomAutomationBuilder/);
   assert.match(app, /function layoutCustomAutomationFlow/);
   assert.match(app, /function automationFlowIconCenter/);
+  assert.match(app, /function setAutomationBuilderZoom/);
   assert.match(app, /AUTOMATION_FLOW_LAYOUT/);
+  assert.match(app, /automationBuilderCanvasWrap"\)\?\.addEventListener\("wheel"/);
+  assert.match(app, /Add path" under the router/);
+  assert.match(app, /layout\.nodeWidth \+ 14/);
   assert.match(app, /CUSTOM_AUTOMATION_TEST_WORKSPACE_ID = "b0963871-a454-4fb8-94eb-80464e2358b0"/);
   assert.match(app, /function canUseCustomAutomations/);
   assert.match(app, /customAutomations: \[\]/);
