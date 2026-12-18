@@ -3926,12 +3926,13 @@
     const defaults = automationStepDefaults(node.stepKey || node.type || "send_reply");
     const stepKey = String(node.stepKey || defaults.stepKey || "send_reply");
     const type = String(node.type || defaults.type || "action");
+    const title = defaults.title || "Step";
     return {
       id: String(node.id || `n_${Date.now().toString(36)}`),
       type,
       stepKey,
-      title: String(node.title || defaults.title || "Step").replace(/^\d+\.\s*/, "").trim() || defaults.title,
-      label: String(node.label || defaults.title || "Step"),
+      title,
+      label: title,
       subtitle: String(node.subtitle || defaults.subtitle || ""),
       config: normalizeAutomationNodeConfig(stepKey, node.config),
       x: Number(node.x) || 80,
@@ -4382,9 +4383,7 @@
       .slice()
       .sort((a, b) => Number(a.x) - Number(b.x) || Number(a.y) - Number(b.y));
     ordered.forEach((node, index) => {
-      const bare = String(node.title || node.label || "")
-        .replace(/^\d+\.\s*/, "")
-        .trim() || automationStepDefaults(node.stepKey || node.type).title;
+      const bare = automationStepDefaults(node.stepKey || node.type).title;
       node.title = bare;
       node.label = `${index + 1}. ${bare}`;
       if (!String(node.subtitle || "").trim()) {
@@ -4402,10 +4401,7 @@
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
       if (node) {
-        const bare = String($("automationBuilderNodeLabel")?.value || node.title || node.label || "")
-          .replace(/^\d+\.\s*/, "")
-          .trim() || node.title || "Step";
-        node.title = bare;
+        node.title = automationStepDefaults(node.stepKey || node.type).title;
         const manualSubtitle = String($("automationBuilderNodeSubtitle")?.value || "").trim();
         node.config = readAutomationBuilderNodeConfig(node);
         node.subtitle = manualSubtitle || automationNodeConfigSummary(node);
@@ -4613,11 +4609,13 @@
       return;
     }
     node.config = normalizeAutomationNodeConfig(node.stepKey, node.config);
-    if ($("automationBuilderInspectorTitle")) {
-      $("automationBuilderInspectorTitle").textContent = `${node.type[0].toUpperCase()}${node.type.slice(1)} step`;
+    const defaults = automationStepDefaults(node.stepKey || node.type);
+    node.title = defaults.title;
+    if ($("automationBuilderInspectorType")) {
+      $("automationBuilderInspectorType").textContent = `${node.type[0].toUpperCase()}${node.type.slice(1)} step`;
     }
-    if ($("automationBuilderNodeLabel")) {
-      $("automationBuilderNodeLabel").value = node.title || String(node.label || "").replace(/^\d+\.\s*/, "");
+    if ($("automationBuilderInspectorTitle")) {
+      $("automationBuilderInspectorTitle").textContent = defaults.title;
     }
     if ($("automationBuilderNodeSubtitle")) {
       $("automationBuilderNodeSubtitle").value = node.subtitle || automationNodeConfigSummary(node);
@@ -25938,11 +25936,9 @@
       }
       openCustomAutomationBuilder(item);
     });
-    ["automationBuilderNodeLabel", "automationBuilderNodeSubtitle"].forEach((id) => {
-      $(id)?.addEventListener("change", () => {
-        syncCustomAutomationDraftFromDom();
-        renderCustomAutomationBuilder();
-      });
+    $("automationBuilderNodeSubtitle")?.addEventListener("change", () => {
+      syncCustomAutomationDraftFromDom();
+      renderCustomAutomationBuilder();
     });
     $("automationBuilderNodeFields")?.addEventListener("change", (event) => {
       if (!event.target.closest("[data-config-key]")) return;

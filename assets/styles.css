@@ -3742,9 +3742,17 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .automation-builder-inspector[hidden] { display: none !important; }
 .automation-builder-inspector header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+.automation-builder-inspector header .eyebrow {
+  margin: 0 0 2px;
+}
+.automation-builder-inspector header strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 780;
 }
 .automation-builder-node-fields {
   display: grid;
