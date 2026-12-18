@@ -7,6 +7,7 @@ import {
   automationAppliesToChannel,
   isWithinDailyWindow,
   parseAutomationChannelIds,
+  parseCustomAutomations,
   parseTimeToMinutes,
   renderAutomationMessage,
   shouldSendGreeting,
@@ -72,7 +73,7 @@ async function testDatabase() {
     '0021_campaigns.sql', '0022_facebook_messenger_page.sql', '0023_workspace_roles.sql',
     '0024_password_auth.sql', '0025_campaign_jobs.sql', '0026_campaign_upload_chunks.sql',
     '0027_google_reviews_oauth.sql', '0028_campaign_scheduled_at.sql', '0029_workspace_automation.sql',
-    '0034_automation_channel_ids.sql'
+    '0034_automation_channel_ids.sql', '0060_automation_custom_drafts.sql'
   ];
   for (const name of migrations) {
     database.exec(await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
@@ -238,5 +239,74 @@ test('PATCH /api/automation requires channels when enabling greeting', async () 
   assert.equal(response.status, 400);
   const body = await response.json();
   assert.match(String(body.error || body.message || ''), /channel/i);
+  database.close();
+});
+
+test('parseCustomAutomations forces draft-only status', () => {
+  const parsed = parseCustomAutomations([
+    {
+      id: 'auto_1',
+      name: 'Welcome flow',
+      enabled: true,
+      status: 'live',
+      channelIds: ['wa-1'],
+      nodes: [{ id: 'n1' }],
+      edges: []
+    }
+  ]);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].enabled, false);
+  assert.equal(parsed[0].status, 'draft');
+  assert.deepEqual(parsed[0].channelIds, ['wa-1']);
+});
+
+test('PATCH /api/automation stores custom automation drafts', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const headers = {
+    Authorization: 'Bearer recovery-secret',
+    Origin: 'https://chat.helixcer.com',
+    'Content-Type': 'application/json'
+  };
+  const draft = {
+    id: 'auto_draft_1',
+    name: 'New custom automation',
+    enabled: true,
+    status: 'live',
+    channelIds: ['wa-sales'],
+    nodes: [{ id: 'n1', type: 'trigger', stepKey: 'message_received' }],
+    edges: []
+  };
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-sales','Sales WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?,?, 'ws_default')`).run(now, now);
+
+  const response = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation', {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ customAutomations: [draft] })
+  }), env);
+  assert.equal(response.status, 200, await response.clone().text());
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.item.customAutomations.length, 1);
+  assert.equal(body.item.customAutomations[0].id, 'auto_draft_1');
+  assert.equal(body.item.customAutomations[0].enabled, false);
+  assert.equal(body.item.customAutomations[0].status, 'draft');
+
+  const greetingResponse = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation', {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({
+      greetingEnabled: false,
+      greetingMessage: 'Hello again'
+    })
+  }), env);
+  assert.equal(greetingResponse.status, 200, await greetingResponse.clone().text());
+  const greetingBody = await greetingResponse.json();
+  assert.equal(greetingBody.item.greetingMessage, 'Hello again');
+  assert.equal(greetingBody.item.customAutomations.length, 1);
+  assert.equal(greetingBody.item.customAutomations[0].id, 'auto_draft_1');
   database.close();
 });

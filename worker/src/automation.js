@@ -33,6 +33,32 @@ export function automationAppliesToChannel(channelIds, channelId) {
   return Boolean(id) && ids.includes(id);
 }
 
+export function parseCustomAutomations(raw) {
+  let list = raw;
+  if (typeof list === 'string' && list.trim()) {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((item) => item && typeof item === 'object' && String(item.id || '').trim())
+    .slice(0, 50)
+    .map((item) => ({
+      ...item,
+      id: String(item.id || '').trim(),
+      name: String(item.name || 'Untitled automation').trim() || 'Untitled automation',
+      enabled: false,
+      status: 'draft',
+      channelIds: parseAutomationChannelIds(item.channelIds ?? item.channel_ids),
+      nodes: Array.isArray(item.nodes) ? item.nodes : [],
+      edges: Array.isArray(item.edges) ? item.edges : [],
+      updatedAt: String(item.updatedAt || item.updated_at || '')
+    }));
+}
+
 export function defaultAutomationSettings(workspaceId = '') {
   return {
     workspaceId: String(workspaceId || ''),
@@ -46,6 +72,7 @@ export function defaultAutomationSettings(workspaceId = '') {
     oooStartTime: '18:00',
     oooEndTime: '09:00',
     oooChannelIds: [],
+    customAutomations: [],
     updatedAt: '',
     updatedBy: ''
   };
@@ -65,6 +92,7 @@ export function serializeAutomationSettings(row, workspaceId = '') {
     oooStartTime: String(row.ooo_start_time || '18:00'),
     oooEndTime: String(row.ooo_end_time || '09:00'),
     oooChannelIds: parseAutomationChannelIds(row.ooo_channel_ids_json),
+    customAutomations: parseCustomAutomations(row.custom_automations_json),
     updatedAt: String(row.updated_at || ''),
     updatedBy: String(row.updated_by || '')
   };
