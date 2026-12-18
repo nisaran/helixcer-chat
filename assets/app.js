@@ -6746,6 +6746,7 @@
         : "inbound";
     const eventSource = raw.event && typeof raw.event === "object" ? raw.event : null;
     const paymentRequest = normalizePaymentRequest(raw?.paymentRequest);
+    const interactiveList = normalizeInteractiveList(raw?.interactiveList);
     const referral = normalizeReferral(raw?.referral);
     return {
       ...raw,
@@ -6766,6 +6767,7 @@
       statusHistory: normalizeMessageStatusHistory(raw.statusHistory || raw.delivery || null),
       template,
       paymentRequest,
+      interactiveList,
       referral,
       reply,
       event: direction === "internal" ? {
@@ -8538,6 +8540,47 @@
     return actions.childElementCount ? actions : null;
   }
 
+  function normalizeInteractiveList(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const rows = Array.isArray(raw.rows)
+      ? raw.rows
+        .map((row, index) => ({
+          id: String(row?.id || `row_${index + 1}`).trim(),
+          title: String(row?.title || "").trim(),
+          description: String(row?.description || "").trim(),
+        }))
+        .filter((row) => row.title)
+      : [];
+    if (!rows.length) return null;
+    return {
+      header: String(raw.header || "").trim(),
+      body: String(raw.body || "").trim(),
+      footer: String(raw.footer || "").trim(),
+      buttonLabel: String(raw.buttonLabel || "Options").trim() || "Options",
+      rows,
+    };
+  }
+
+  function renderInteractiveListCard(message) {
+    if (String(message?.messageType || "").toLocaleLowerCase() !== "interactive_list") return null;
+    const list = normalizeInteractiveList(message?.interactiveList);
+    if (!list) return null;
+    const card = element("div", "message-interactive-list-card");
+    if (list.header) card.append(element("strong", "message-interactive-list-header", list.header));
+    if (list.body) card.append(element("p", "message-interactive-list-body", list.body));
+    const options = element("div", "message-interactive-list-options");
+    list.rows.forEach((row) => {
+      const option = element("div", "message-interactive-list-option");
+      option.append(element("strong", "", row.title));
+      if (row.description) option.append(element("span", "", row.description));
+      options.append(option);
+    });
+    card.append(options);
+    card.append(element("div", "message-interactive-list-button", list.buttonLabel));
+    if (list.footer) card.append(element("span", "message-interactive-list-footer", list.footer));
+    return card;
+  }
+
   function renderPaymentRequestCard(message) {
     if (String(message?.messageType || "").toLocaleLowerCase() !== "payment_request") return null;
     const payment = normalizePaymentRequest(message?.paymentRequest);
@@ -8849,12 +8892,16 @@
       bubble.append(referralCard);
     }
     const paymentCard = renderPaymentRequestCard(message);
+    const interactiveListCard = renderInteractiveListCard(message);
     const paymentActions = paymentCard ? renderPaymentRequestActions(message) : null;
     let templateActions = null;
     const route = messageRoute(message, conversation) || defaultConversationRoute(conversation);
     if (paymentCard) {
       bubble.classList.add("is-payment-request");
       bubble.append(paymentCard);
+    } else if (interactiveListCard) {
+      bubble.classList.add("is-interactive-list");
+      bubble.append(interactiveListCard);
     } else {
       const visibleText = message.attachment
         ? String(message.attachment.caption || (!/^\[[^\]]+\]$/.test(message.text || "") ? message.text || "" : ""))
