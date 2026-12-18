@@ -1769,6 +1769,7 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="interactiveListViewDialog"/);
   assert.match(styles, /\.message-interactive-list-action/);
   assert.match(styles, /\.message-interactive-list-actions \{[\s\S]*?border-bottom:\s*1px solid/);
+  assert.match(styles, /prefers-color-scheme:\s*dark[\s\S]*?\.message-interactive-list-actions/);
   assert.doesNotMatch(app, /message-interactive-list-action-icon", "☰"/);
   assert.match(app, /key: "api_request"/);
   assert.match(app, /key: "if_condition"/);

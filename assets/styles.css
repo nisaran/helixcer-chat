@@ -3496,13 +3496,24 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .message-interactive-list-actions {
   display: grid;
-  border-top: 1px solid rgba(17, 27, 33, .1);
-  border-bottom: 1px solid rgba(17, 27, 33, .1);
+  border-top: 1px solid color-mix(in srgb, var(--chat-text, #111b21) 22%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--chat-text, #111b21) 22%, transparent);
   margin: 4px -14px 0;
 }
 .message-row.is-outbound .message-interactive-list-actions {
-  border-top-color: rgba(17, 27, 33, .08);
-  border-bottom-color: rgba(17, 27, 33, .08);
+  /* Stronger on green bubbles so the rules stay readable in light mode. */
+  border-top-color: color-mix(in srgb, #0b141a 28%, transparent);
+  border-bottom-color: color-mix(in srgb, #0b141a 28%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  .message-interactive-list-actions {
+    border-top-color: color-mix(in srgb, #ffffff 32%, transparent);
+    border-bottom-color: color-mix(in srgb, #ffffff 32%, transparent);
+  }
+  .message-row.is-outbound .message-interactive-list-actions {
+    border-top-color: color-mix(in srgb, #ffffff 26%, transparent);
+    border-bottom-color: color-mix(in srgb, #ffffff 26%, transparent);
+  }
 }
 .message-interactive-list-action {
   display: inline-flex;
