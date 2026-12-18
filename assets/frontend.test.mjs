@@ -97,7 +97,8 @@ test("role-aware single-workspace UI includes team management and no billing sur
 });
 
 test("single workspace profile stores organisation, address, and GST details", () => {
-  assert.match(html, /data-route="workspace"/);
+  assert.match(html, /data-action="open-workspace"/);
+  assert.doesNotMatch(html, /class="nav-button"[^>]*data-route="workspace"/);
   assert.match(html, /id="workspaceRoute" data-route-panel="workspace"/);
   assert.match(html, /Single workspace/);
   for (const field of ["workspaceId", "workspaceDisplayName", "workspaceRegisteredName", "workspaceAddressLine1", "workspaceAddressLine2", "workspaceCity", "workspaceState", "workspacePostalCode", "workspaceCountry", "workspaceGstin", "workspaceTaxDetails"]) {

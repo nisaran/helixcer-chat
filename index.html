@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261217-pdfexpired">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-workspace-menu">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261217-pdfexpired" defer></script>
+  <script src="/assets/app.js?v=20261218-workspace-menu" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -182,12 +182,6 @@
           </span>
           <span>Roles</span>
         </button>
-        <button class="nav-button" type="button" data-route="workspace" data-permission="workspace.view">
-          <span class="nav-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 11h2v2H9zm4 0h2v2h-2zm-4 5h2v2H9zm4 0h2v2h-2z"/></svg>
-          </span>
-          <span>Workspace</span>
-        </button>
         <button class="nav-button" type="button" data-route="automation" data-permission="automation.manage">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.5"/></svg>
@@ -261,6 +255,7 @@
             <div class="user-menu" id="userMenu" hidden>
               <div class="user-menu-identity"><strong id="userMenuName">Account</strong><span id="userMenuEmail">—</span><em id="userMenuRole">Agent</em></div>
               <button type="button" data-action="open-profile">Profile</button>
+              <button type="button" data-action="open-workspace" data-permission="workspace.view">Workspace</button>
               <button type="button" data-action="open-subscription">Subscription</button>
               <button type="button" data-action="open-bills">Bills and Payment</button>
               <button class="logout-button" type="button" data-action="logout">Sign out</button>
