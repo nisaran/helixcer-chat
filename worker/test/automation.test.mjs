@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { handleRequest, runCustomAutomation } from '../src/index.js';
+import {
+  handleRequest,
+  runCustomAutomation,
+  expireAutomationSessions,
+  automationOutboundKeepsSession
+} from '../src/index.js';
 import {
   automationAppliesToChannel,
   buildWhatsAppInteractiveList,
@@ -472,5 +477,182 @@ test('runCustomAutomation assign_chat sets conversation assignee', async () => {
     `SELECT text FROM messages WHERE conversation_id='cv-assign' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
   ).get();
   assert.match(String(event?.text || ''), /Agent Ada/);
+  database.close();
+});
+
+test('automationOutboundKeepsSession only while waiting for continuations', () => {
+  const automation = {
+    nodes: [
+      { id: 't1', type: 'trigger', stepKey: 'incoming_message' },
+      { id: 'r1', type: 'action', stepKey: 'send_reply' },
+      { id: 'r2', type: 'action', stepKey: 'send_reply' },
+      { id: 'l1', type: 'action', stepKey: 'send_interactive_list' }
+    ],
+    edges: [
+      { id: 'e1', from: 't1', to: 'r1' },
+      { id: 'e2', from: 'r1', to: 'r2' }
+    ]
+  };
+  assert.equal(automationOutboundKeepsSession(automation, 'r1', 'send_reply'), true);
+  assert.equal(automationOutboundKeepsSession(automation, 'r2', 'send_reply'), false);
+  assert.equal(automationOutboundKeepsSession(automation, 'l1', 'send_interactive_list'), true);
+});
+
+test('expireAutomationSessions sends expired reply without waiting for inbound', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+  const expiredAt = new Date(Date.now() - 5_000).toISOString();
+
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-expire','Expire WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-expire','Expire Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-expire',?1,'ct-expire','whatsapp','919999000111','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-expire',?1,'id-expire','wa-expire','919999000111','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-expire','ct-expire','wa-expire','open','','Expire Customer',?1,0,'[]','{}',?1,?1,?2,'id-expire')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-expire','cv-expire','ct-expire','wa-expire','id-expire','inbound','text','hi',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+
+  const automation = {
+    id: 'auto_expire_1',
+    enabled: true,
+    channelIds: ['wa-expire'],
+    sessionMinutes: 1,
+    sessionExpiredMessage: 'Session timed out. Please start again.',
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      { id: 'n_ask', type: 'action', stepKey: 'send_reply', config: { message: 'Pick next' } },
+      { id: 'n_done', type: 'action', stepKey: 'send_reply', config: { message: 'Done' } }
+    ],
+    edges: [
+      { id: 'e1', from: 'n_trigger', to: 'n_ask' },
+      { id: 'e2', from: 'n_ask', to: 'n_done' }
+    ]
+  };
+  database.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,ooo_enabled,ooo_message,
+       ooo_timezone,ooo_start_time,ooo_end_time,updated_at,updated_by,greeting_channel_ids_json,
+       ooo_channel_ids_json,custom_automations_json)
+    VALUES (?1,0,'',24,0,'','Asia/Kolkata','18:00','09:00',?2,'test','[]','[]',?3)`)
+    .run(workspaceId, now, JSON.stringify([automation]));
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-expire',?1,'cv-expire','auto_expire_1','n_ask',?2,?3,?3)`)
+    .run(workspaceId, expiredAt, inboundAt);
+
+  const result = await expireAutomationSessions(env);
+  assert.equal(result.expired, 1);
+
+  const session = database.prepare(
+    `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-expire'`
+  ).get();
+  assert.equal(session, undefined);
+
+  const outbound = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-expire' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.equal(outbound?.text, 'Session timed out. Please start again.');
+
+  const log = database.prepare(
+    `SELECT rule_type FROM automation_send_log WHERE conversation_id='cv-expire' AND rule_type LIKE 'custom-expired:%'`
+  ).get();
+  assert.ok(log?.rule_type);
+
+  // Second sweep must not resend.
+  const again = await expireAutomationSessions(env);
+  assert.equal(again.expired, 0);
+  const outboundCount = database.prepare(
+    `SELECT count(*) AS count FROM messages WHERE conversation_id='cv-expire' AND direction='outbound'`
+  ).get().count;
+  assert.equal(outboundCount, 1);
+  database.close();
+});
+
+test('runCustomAutomation terminal send_reply finalizes without session', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-final','Final WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-final','Final Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-final',?1,'ct-final','whatsapp','919999000222','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-final',?1,'id-final','wa-final','919999000222','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-final','ct-final','wa-final','open','','Final Customer',?1,0,'[]','{}',?1,?1,?2,'id-final')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-final','cv-final','ct-final','wa-final','id-final','inbound','text','hi',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+
+  const automation = {
+    id: 'auto_final_1',
+    enabled: true,
+    channelIds: ['wa-final'],
+    sessionMinutes: 30,
+    sessionExpiredMessage: 'Should not send',
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      { id: 'n_bye', type: 'action', stepKey: 'send_reply', config: { message: 'Thanks, done.' } }
+    ],
+    edges: [{ id: 'e1', from: 'n_trigger', to: 'n_bye' }]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-final',
+    channel: { channelId: 'wa-final', connectorType: 'whatsapp_cloud', name: 'Final WhatsApp' },
+    inbound: { conversationId: 'cv-final', text: 'hello' },
+    inboundText: 'hello',
+    context: { contactName: 'Final Customer', company: '', channelName: 'Final WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: null
+  });
+
+  const session = database.prepare(
+    `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-final'`
+  ).get();
+  assert.equal(session, undefined);
   database.close();
 });

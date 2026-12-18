@@ -401,7 +401,8 @@ export default {
       cleanupExpiredExternalRequests(env),
       syncDueGoogleReviewsChannels(env),
       suspendExpiredBillingGrace(env),
-      renewDueAutoRenewals(env)
+      renewDueAutoRenewals(env),
+      expireAutomationSessions(env)
     ]));
   }
 };
@@ -4309,20 +4310,16 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       return;
     }
     if (expired) {
+      // Backup path when cron has not swept yet: send once, then clear.
       if (owner) {
-        const expiredText = String(owner.sessionExpiredMessage || '').trim();
-        if (expiredText) {
-          try {
-            await sendAutomation(`custom-expired:${String(owner.id || '').slice(0, 64)}`, expiredText);
-          } catch (error) {
-            console.error('custom_automation_expired_send_failed', {
-              workspaceId,
-              conversationId,
-              automationId: owner.id,
-              message: String(error?.message || error)
-            });
-          }
-        }
+        await sendAutomationSessionExpiredMessage(env, {
+          workspaceId,
+          conversationId,
+          automation: owner,
+          context,
+          principal,
+          sendAutomation
+        });
       }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
     }
@@ -4451,6 +4448,12 @@ async function recoverAutomationSessionFromLastOutbound(env, {
       }) || null;
     }
     if (!waitingNode?.id) return null;
+    const waitingStep = String(waitingNode.stepKey || waitingNode.step_key || '').trim();
+    // Terminal send_reply (no further steps) finalized the automation — do not reopen a session.
+    if (waitingStep === 'send_reply'
+      && !nextCustomAutomationNodes(automation, waitingNode.id).length) {
+      return null;
+    }
 
     const recovered = {
       session_id: `recovered:${row.message_id || crypto.randomUUID()}`,
@@ -4534,6 +4537,153 @@ async function clearAutomationConversationSession(env, workspaceId, conversation
       message: String(error?.message || error)
     });
   }
+}
+
+function automationSessionExpiredRuleType(automationId) {
+  return `custom-expired:${String(automationId || '').slice(0, 64)}`;
+}
+
+/** True when an outbound step still expects a customer reply to continue the graph. */
+function automationOutboundKeepsSession(automation, nodeId, stepKey) {
+  const key = String(stepKey || '').trim();
+  if (key === 'send_interactive_list') return true;
+  if (key === 'send_reply') return nextCustomAutomationNodes(automation, nodeId).length > 0;
+  return false;
+}
+
+async function sendAutomationSessionExpiredMessage(env, {
+  workspaceId,
+  conversationId,
+  automation,
+  context = {},
+  principal = null,
+  sendAutomation = null
+}) {
+  const automationId = String(automation?.id || '').trim();
+  const expiredText = String(automation?.sessionExpiredMessage || '').trim();
+  if (!automationId || !expiredText) return false;
+  const ruleType = automationSessionExpiredRuleType(automationId);
+  try {
+    const already = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type=?3 LIMIT 1`)
+      .bind(workspaceId, conversationId, ruleType)
+      .first();
+    if (already) return false;
+  } catch (error) {
+    console.warn('automation_expired_dedupe_failed', {
+      workspaceId,
+      conversationId,
+      automationId,
+      message: String(error?.message || error)
+    });
+  }
+
+  if (typeof sendAutomation === 'function') {
+    await sendAutomation(ruleType, expiredText);
+    return true;
+  }
+
+  const text = renderAutomationMessage(expiredText, context);
+  if (!text) return false;
+  const actor = principal || {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+  const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, actor, crypto.randomUUID());
+  await broadcast(env, workspaceId, {
+    type: 'message.created',
+    conversationId,
+    messageId: created.message.messageId,
+    message: created.message
+  });
+  await sendOrQueue(env, created.message.messageId);
+  const now = new Date().toISOString();
+  let dayKey = now.slice(0, 10);
+  try {
+    const settings = await getAutomationSettings(env, workspaceId);
+    dayKey = localDayKey(new Date(), settings.oooTimezone);
+  } catch { /* keep UTC day */ }
+  await env.DB.prepare(`INSERT INTO automation_send_log
+    (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+    VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+    .bind(crypto.randomUUID(), workspaceId, conversationId, ruleType, created.message.messageId, now, dayKey)
+    .run();
+  return true;
+}
+
+/**
+ * Proactively send session-expired replies when the wait window elapses after the
+ * last automation outbound — without waiting for the next inbound message.
+ * Sessions are only kept while the automation is still waiting for a reply, so
+ * finalized flows never get an expired message.
+ */
+async function expireAutomationSessions(env) {
+  const nowIso = new Date().toISOString();
+  let rows;
+  try {
+    rows = await env.DB.prepare(`SELECT s.session_id,s.workspace_id,s.conversation_id,s.automation_id,
+        s.waiting_node_id,s.expires_at,c.channel_id,c.contact_id
+      FROM automation_sessions s
+      JOIN conversations c ON c.conversation_id=s.conversation_id AND c.workspace_id=s.workspace_id
+      WHERE s.expires_at<=?1
+      ORDER BY s.expires_at ASC
+      LIMIT 50`)
+      .bind(nowIso)
+      .all();
+  } catch (error) {
+    if (/no such table/i.test(String(error?.message || error))) return { expired: 0 };
+    console.warn('automation_session_expire_list_failed', { message: String(error?.message || error) });
+    return { expired: 0 };
+  }
+
+  const items = rows?.results || [];
+  let expired = 0;
+  for (const row of items) {
+    const workspaceId = String(row.workspace_id || '');
+    const conversationId = String(row.conversation_id || '');
+    const automationId = String(row.automation_id || '');
+    if (!workspaceId || !conversationId) continue;
+    try {
+      const settings = await getAutomationSettings(env, workspaceId);
+      const automation = (settings.customAutomations || [])
+        .find((item) => String(item?.id || '') === automationId) || null;
+      if (automation) {
+        const contact = await env.DB.prepare(`SELECT display_name,company FROM contacts
+          WHERE workspace_id=?1 AND contact_id=?2`)
+          .bind(workspaceId, String(row.contact_id || ''))
+          .first();
+        const channel = row.channel_id
+          ? await getChannel(env, row.channel_id, '', workspaceId)
+          : null;
+        const context = {
+          contactName: contact?.display_name || '',
+          company: contact?.company || '',
+          channelName: channel?.name || ''
+        };
+        await sendAutomationSessionExpiredMessage(env, {
+          workspaceId,
+          conversationId,
+          automation,
+          context
+        });
+      }
+      await clearAutomationConversationSession(env, workspaceId, conversationId);
+      expired += 1;
+    } catch (error) {
+      console.error('automation_session_expire_failed', {
+        workspaceId,
+        conversationId,
+        automationId,
+        message: cleanError(error)
+      });
+      // Still clear so a stuck session does not retry forever.
+      try {
+        await clearAutomationConversationSession(env, workspaceId, conversationId);
+      } catch { /* ignore */ }
+    }
+  }
+  return { expired };
 }
 
 async function runCustomAutomation(env, {
@@ -4647,14 +4797,19 @@ async function runCustomAutomation(env, {
       await sendOrQueue(env, created.message.messageId);
       await logAutomationSend(ruleType, created.message.messageId);
       progressed = true;
-      await upsertAutomationConversationSession(env, {
-        workspaceId,
-        conversationId,
-        automationId: automation.id,
-        waitingNodeId: nodeId,
-        sessionMinutes
-      });
-      pausedForSession = true;
+      if (automationOutboundKeepsSession(automation, nodeId, stepKey)) {
+        await upsertAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          waitingNodeId: nodeId,
+          sessionMinutes
+        });
+        pausedForSession = true;
+      } else {
+        // Terminal reply: automation finalized — do not wait / expire later.
+        await clearAutomationConversationSession(env, workspaceId, conversationId);
+      }
       break;
     }
 
@@ -4693,6 +4848,7 @@ async function runCustomAutomation(env, {
         await sendOrQueue(env, created.message.messageId);
         await logAutomationSend(ruleType, created.message.messageId);
         progressed = true;
+        // Interactive lists always keep a session while waiting for a selection.
         await upsertAutomationConversationSession(env, {
           workspaceId,
           conversationId,
@@ -16730,7 +16886,13 @@ export {
   normalizeFieldMapping
 } from './imports/interakt.js';
 
-export { outboundSenderAttribution, outboundSenderLabel, runCustomAutomation };
+export {
+  outboundSenderAttribution,
+  outboundSenderLabel,
+  runCustomAutomation,
+  expireAutomationSessions,
+  automationOutboundKeepsSession
+};
 
 export function normalizeWhatsAppRecipient(value) {
   const input = String(value || '').trim();
