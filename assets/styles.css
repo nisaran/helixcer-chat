@@ -3472,7 +3472,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   max-width: none;
   margin: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  /* topbar, channels, session settings, canvas layout, note */
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: 10px;
   padding: 12px 14px 10px;
   border-radius: 16px;
@@ -3587,6 +3588,10 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 #automationRoute.is-builder-open .automation-builder-layout {
   min-height: 0;
   height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  z-index: 0;
 }
 .automation-builder-tools {
   display: flex;
@@ -3843,17 +3848,25 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 #automationCustomChannelRequiredHint[hidden] { display: none !important; }
 .automation-builder-session {
-  margin: 0 0 12px;
-  padding: 14px 16px;
+  margin: 0;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: #fbfcfd;
   display: grid;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+#automationRoute.is-builder-open .automation-builder-session {
+  margin: 0;
+  overflow: auto;
+  max-height: min(28vh, 220px);
 }
 .automation-builder-session-head {
   display: grid;
-  gap: 4px;
+  gap: 2px;
 }
 .automation-builder-session-head strong {
   font-size: 14px;
@@ -3861,22 +3874,27 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .automation-builder-session-grid {
   display: grid;
-  gap: 12px;
-  grid-template-columns: minmax(140px, 180px) 1fr 1fr;
+  gap: 10px;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
 }
 .automation-builder-session-grid .field-label {
   display: grid;
   gap: 6px;
   margin: 0;
+  min-width: 0;
 }
 .automation-builder-session-grid textarea.text-field {
-  min-height: 64px;
+  min-height: 52px;
+  max-height: 96px;
   resize: vertical;
 }
 @media (max-width: 960px) {
   .automation-builder-session-grid {
     grid-template-columns: 1fr;
+  }
+  #automationRoute.is-builder-open .automation-builder-session {
+    max-height: none;
   }
 }
 .automation-builder-inspector {
