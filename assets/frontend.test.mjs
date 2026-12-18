@@ -1742,6 +1742,12 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="automationBuilderScale"/);
   assert.match(html, /id="automationBuilderEmpty"/);
   assert.match(html, /id="automationStepPicker"/);
+  assert.match(html, /data-action="automation-builder-close-step-picker"/);
+  assert.match(styles, /\.automation-step-picker-list \{[\s\S]*?overflow-y:\s*auto/);
+  assert.match(styles, /\.automation-step-picker-card \{[\s\S]*?max-height:\s*min\(100%,\s*560px\)/);
+  assert.match(app, /automationStepPicker"\)\?\.hidden\) return;/);
+  assert.match(app, /automation-builder-close-step-picker/);
+  assert.match(app, /key !== "Escape"/);
   assert.match(html, /id="automationCustomChannelOptions"/);
   assert.match(html, /id="automationBuilderNodeFields"/);
   assert.match(html, /id="automationBuilderNodeSubtitle"/);
@@ -1753,7 +1759,7 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.doesNotMatch(html, /id="automationBuilderNodeLabel"/);
   assert.match(app, /node\.title = automationStepDefaults\(node\.stepKey \|\| node\.type\)\.title/);
   assert.match(app, /\$\("automationBuilderInspectorTitle"\)\.textContent = defaults\.title/);
-  assert.match(app, /function defaultCustomAutomationDraft[\s\S]*channelIds:\s*\[\],\s*updatedAt:[\s\S]*nodes:\s*\[\],\s*edges:\s*\[\]/);
+  assert.match(app, /function defaultCustomAutomationDraft[\s\S]*channelIds:\s*\[\],\s*sessionMinutes:\s*30,[\s\S]*nodes:\s*\[\],\s*edges:\s*\[\]/);
   assert.match(app, /function openAutomationStepPicker/);
   assert.match(app, /function chooseCustomAutomationStep/);
   assert.match(app, /What starts this automation\?/);
