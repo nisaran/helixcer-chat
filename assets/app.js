@@ -3558,18 +3558,25 @@
     empty.hidden = channels.length > 0;
     selectAll.disabled = channels.length === 0;
     channels.forEach((channel) => {
-      const option = element("label", "invite-channel-option");
+      const option = element("label", "automation-channel-card");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.name = ids.checkboxName;
       checkbox.value = channel.channelId;
       checkbox.checked = selected.has(channel.channelId);
-      const copy = document.createElement("span");
-      copy.append(document.createTextNode(channel.name || channel.channelId));
-      const meta = document.createElement("small");
-      meta.textContent = channelStyles[channel.connectorType]?.label || channel.connectorType || "Channel";
-      copy.append(meta);
-      option.append(checkbox, copy);
+      checkbox.className = "visually-hidden";
+      const mark = element("span", "automation-channel-card-check");
+      mark.setAttribute("aria-hidden", "true");
+      const identity = element("span", "automation-channel-card-identity");
+      const copy = element("span", "automation-channel-card-copy");
+      copy.append(element("strong", "", channel.name || channel.channelId));
+      copy.append(element(
+        "small",
+        "",
+        channelStyles[channel.connectorType]?.label || channel.connectorType || "Channel"
+      ));
+      identity.append(providerLogo(channel.connectorType, "channel-logo"), copy);
+      option.append(checkbox, mark, identity);
       host.append(option);
     });
     updateAutomationSelectAllLabel(kind);
