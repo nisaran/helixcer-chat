@@ -2383,7 +2383,7 @@ const BILLS_EXPORT_HEADERS = [
   'client_gstin',
   'place_of_supply',
   'plan_name',
-  'planc_description',
+  'plan_description',
   'plan_from',
   'plan_to',
   'plan_base_amount',
