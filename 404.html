@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-session-layout">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-channel-cards">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-interactive-list-grey-line" defer></script>
+  <script src="/assets/app.js?v=20261218-automation-channel-cards" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1417,7 +1417,7 @@
                   </div>
                   <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="greeting" id="automationGreetingSelectAll">Select all</button>
                 </div>
-                <div class="invite-channel-options" id="automationGreetingChannelOptions" role="group" aria-label="Greeting channels"></div>
+                <div class="automation-channel-cards" id="automationGreetingChannelOptions" role="group" aria-label="Greeting channels"></div>
                 <p class="field-hint" id="automationGreetingChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling greeting.</p>
               </div>
             </fieldset>
@@ -1465,7 +1465,7 @@
                   </div>
                   <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-select-all-channels" data-automation-channels="ooo" id="automationOooSelectAll">Select all</button>
                 </div>
-                <div class="invite-channel-options" id="automationOooChannelOptions" role="group" aria-label="Out of office channels"></div>
+                <div class="automation-channel-cards" id="automationOooChannelOptions" role="group" aria-label="Out of office channels"></div>
                 <p class="field-hint" id="automationOooChannelEmpty" hidden>No messaging channels are configured yet. Add a channel before enabling out of office.</p>
               </div>
             </fieldset>
@@ -1499,7 +1499,7 @@
               </div>
               <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-custom-select-all-channels" id="automationCustomSelectAllChannels">Select all</button>
             </div>
-            <div class="invite-channel-options" id="automationCustomChannelOptions" role="group" aria-label="Applicable channels"></div>
+            <div class="automation-channel-cards" id="automationCustomChannelOptions" role="group" aria-label="Applicable channels"></div>
             <p class="field-hint" id="automationCustomChannelEmpty" hidden>No messaging channels are configured yet.</p>
             <p class="field-hint" id="automationCustomChannelRequiredHint">Choose one or more channels to start building this automation.</p>
           </div>
