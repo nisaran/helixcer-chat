@@ -336,6 +336,7 @@ function platformInvoiceView(row = {}, sellerConfig = {}) {
   const clientOutsideIndia = Boolean(clientCountry) && !isIndiaCountry(clientCountry);
   const clientStateCode = clientOutsideIndia ? '' : gstStateCode(clientState);
   const clientGstin = String(row.client_gstin || row.gstin || '').trim();
+  const clientGstRegType = clientGstin ? 'Regular' : 'Unregistered/Consumer';
   const planName = String(row.plan_name || '').trim();
   const planDescription = String(row.plan_description || row.billing_description || '').trim();
   const sac = String(row.sac || row.hsn_sac || '').trim();
@@ -359,6 +360,7 @@ function platformInvoiceView(row = {}, sellerConfig = {}) {
     clientPostalCode,
     clientCountry,
     clientStateCode,
+    clientGstRegType,
     clientGstin,
     placeOfSupply: clientOutsideIndia ? '' : invoicePlaceOfSupply(buyer),
     planName,

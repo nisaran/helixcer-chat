@@ -55,10 +55,10 @@ async function database() {
     updated_at TEXT NOT NULL DEFAULT ''
   )`);
   sqlite.exec(`INSERT INTO workspaces
-      (workspace_id,slug,name,registered_name,billing_name,phone,address_line1,city,state,postal_code,country,status,kind,created_at,updated_at)
+      (workspace_id,slug,name,registered_name,billing_name,phone,address_line1,city,state,postal_code,country,gstin,status,kind,created_at,updated_at)
     VALUES
-      ('ws-a','acme','Acme','Acme Pvt Ltd','Acme Billing','+919999999991','12 MG Road','Bengaluru','Karnataka','560001','India','active','client','2026-01-01','2026-01-01'),
-      ('ws-b','bravo','Bravo','Bravo LLP','Bravo Billing','+919999999992','44 Residency','Kochi','Kerala','682001','India','active','client','2026-01-01','2026-01-01')`);
+      ('ws-a','acme','Acme','Acme Pvt Ltd','Acme Billing','+919999999991','12 MG Road','Bengaluru','Karnataka','560001','India','29AAAAA0000A1Z5','active','client','2026-01-01','2026-01-01'),
+      ('ws-b','bravo','Bravo','Bravo LLP','Bravo Billing','+919999999992','44 Residency','Kochi','Kerala','682001','India','','active','client','2026-01-01','2026-01-01')`);
   sqlite.exec(`CREATE TABLE users (
     user_id TEXT PRIMARY KEY,
     email TEXT NOT NULL DEFAULT '',
@@ -148,6 +148,9 @@ test('platform bills list filters by client, payment status and bill date range'
   assert.equal(acme?.clientCity, 'Bengaluru');
   assert.equal(acme?.clientState, 'Karnataka');
   assert.equal(acme?.clientStateCode, '29');
+  assert.equal(acme?.clientGstin, '29AAAAA0000A1Z5');
+  assert.equal(acme?.clientGstRegType, 'Regular');
+  assert.equal(all.items.find(item => item.workspaceId === 'ws-b')?.clientGstRegType, 'Unregistered/Consumer');
   assert.equal(acme?.placeOfSupply, 'Karnataka');
   assert.equal(acme?.planName, 'Growth');
   assert.equal(acme?.sac, '998314');
