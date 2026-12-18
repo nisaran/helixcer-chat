@@ -87,9 +87,9 @@ test('conversation route options stay scoped for inbox bootstrap', async () => {
   const index = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
   const listConversations = index.slice(index.indexOf('async function listConversations'),
     index.indexOf('function assertPrincipalChannelAccess'));
-  assert.match(listConversations, /conversationRouteOptionsByContact\(env, workspaceId, \{/);
-  assert.match(listConversations, /contactIds/);
-  assert.match(listConversations, /refreshFromMessages:\s*false/);
+  assert.match(listConversations, /const searching = Boolean\(q\)/);
+  assert.match(listConversations, /conversationRouteOptionsByContact\(env, workspaceId, \{ contactIds \}\)/);
+  assert.match(listConversations, /if \(searching\)/);
   assert.match(listConversations, /nextCursor/);
   assert.match(listConversations, /items: mapped/);
   const routeOptions = index.slice(index.indexOf('async function conversationRouteOptionsByContact'),
@@ -118,8 +118,9 @@ test('contact and conversation lists page at 100 with totals and cursors', async
   // Message-body search lives on /api/search/messages; listConversations only
   // matches metadata so inbox search does not hit D1 CPU limits.
   assert.doesNotMatch(listConversations, /search_message/);
-  assert.match(listConversations, /route_contact\.display_name/);
-  assert.match(listConversations, /refreshFromMessages:\s*false/);
+  assert.match(listConversations, /const searching = Boolean\(q\)/);
+  assert.match(listConversations, /ct\.display_name/);
+  assert.match(listConversations, /'' AS last_message/);
   const listContacts = index.slice(index.indexOf('async function listContacts'),
     index.indexOf('function csvCell'));
   assert.match(listContacts, /searchParams\.get\('page'\)/);
@@ -190,17 +191,18 @@ test('message search is bounded and explicitly scoped to the authenticated works
   const items = await searchMessages(
     env,
     'workspace-a',
-    new URL('https://api.chat.helixcer.com/api/search/messages?q=invoice&limit=500')
+    new URL('https://api.chat.helixcer.com/api/search/messages?q=invoice&limit=500&textOnly=1')
   );
 
-  assert.deepEqual(bindings, ['workspace-a', 'invoice', 100, 0, '[]', '', 0]);
+  assert.deepEqual(bindings, ['workspace-a', 'invoice', 100, 0, '[]', '']);
   assert.match(sql, /WHERE m\.workspace_id=\?1/);
   assert.match(sql, /m\.direction!='internal'/);
   assert.match(sql, /ct\.workspace_id=m\.workspace_id/);
   assert.match(sql, /ch\.workspace_id=m\.workspace_id/);
   assert.match(sql, /json_each\(\?5\)/);
   assert.match(sql, /\(\?6='' OR m\.conversation_id=\?6\)/);
-  assert.match(sql, /\(\?7=0 AND \(/);
+  assert.match(sql, /instr\(lower\(COALESCE\(m\.text,''\)\),lower\(\?2\)\)>0/);
+  assert.doesNotMatch(sql, /channel_identity_bindings/);
   assert.deepEqual(items, [{
     messageId: 'message-1', conversationId: 'conversation-1', contactId: 'contact-1',
     contactIdentityId: '', identityId: '',

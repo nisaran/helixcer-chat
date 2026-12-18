@@ -1625,6 +1625,8 @@ test("inbox search clears stale rows and ignores unfiltered bootstrap while sear
   assert.match(refresh, /listConversations\(\{[\s\S]*?q/);
   assert.match(refresh, /mergeSearchConversations\(/);
   assert.match(refresh, /searchMessages\(\{[\s\S]*?textOnly:\s*true/);
+  assert.match(refresh, /listError/);
+  assert.match(refresh, /if \(!state\.conversations\.length && listError\)/);
   assert.match(app, /function mergeSearchConversations\(/);
   assert.match(app, /function inboxSearchActive\(\)/);
   assert.match(app, /function upsertConversationDuringSearch\(incoming\)/);
