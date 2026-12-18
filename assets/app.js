@@ -23590,6 +23590,7 @@
             openPlatformNotification(actionButton.dataset.notificationId, actionButton.dataset.linkUrl).catch(() => {});
           },
           "open-profile": openProfileDialog,
+          "open-workspace": () => { toggleUserMenu(false); setRoute("workspace"); },
           "open-subscription": () => { toggleUserMenu(false); setRoute("subscription"); },
           "open-bills": () => { toggleUserMenu(false); setRoute("bills"); },
           "view-invoice": () => openSubscriptionInvoice(actionButton.dataset.invoiceId),
