@@ -8177,10 +8177,6 @@
       row.append(badge, label);
 
       const trailing = element("div", "contact-platform-id-trailing");
-      if (mode === "edit" && platform === "whatsapp") {
-        const selected = draftOptIn != null ? draftOptIn : contact?.whatsappOptIn;
-        trailing.append(createContactWhatsAppOptInSelect(selected));
-      }
       if (mode === "edit" && contact && identity && value) {
         const routes = contactPlatformRoutes(contact, platform, identity.identityId);
         const eligibleRoutes = routes.filter((route) => route.eligible);
@@ -8210,6 +8206,10 @@
       }
       if (trailing.childNodes.length) row.append(trailing);
       else row.append(element("span", "contact-platform-id-action-spacer", ""));
+      if (mode === "edit" && platform === "whatsapp") {
+        const selected = draftOptIn != null ? draftOptIn : contact?.whatsappOptIn;
+        row.append(createContactWhatsAppOptInSelect(selected));
+      }
       host.append(row);
     });
     if (mode === "edit") refreshContactPlatformAddControl();
