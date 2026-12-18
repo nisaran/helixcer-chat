@@ -3090,17 +3090,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .campaign-contact-loading[hidden] { display: none; }
 .campaign-contact-loading .auth-spinner { width: 22px; height: 22px; border-width: 2px; }
 .campaign-contact-head,
-.campaign-contact-item,
-.campaign-audience-head,
-.campaign-audience-row {
+.campaign-contact-item {
   display: grid;
-  grid-template-columns: 24px minmax(120px, 1.2fr) minmax(84px, 0.7fr) minmax(120px, 1.1fr) minmax(110px, 1fr) minmax(90px, 0.85fr);
-  gap: 6px; align-items: center; min-width: 760px;
+  grid-template-columns: 24px minmax(110px, 1.15fr) minmax(76px, 0.65fr) minmax(72px, 0.55fr) minmax(110px, 1fr) minmax(100px, 0.9fr) minmax(80px, 0.75fr);
+  gap: 6px; align-items: center; min-width: 820px;
 }
 .campaign-audience-head,
 .campaign-audience-row {
+  display: grid;
   grid-template-columns: minmax(120px, 1.2fr) minmax(84px, 0.7fr) minmax(120px, 1.1fr) minmax(110px, 1fr) minmax(90px, 0.85fr) 64px;
-  min-width: 720px;
+  gap: 6px; align-items: center; min-width: 720px;
 }
 .campaign-contact-head,
 .campaign-audience-head {
@@ -3128,11 +3127,14 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .campaign-contact-name { color: var(--ink); font-size: 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .campaign-contact-id,
 .campaign-contact-platform,
+.campaign-contact-optin,
 .campaign-contact-company,
 .campaign-contact-tags {
   color: #66746e; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .campaign-contact-platform { font-weight: 650; color: #53605d; }
+.campaign-contact-optin { font-weight: 700; color: #3f6b52; }
+.campaign-contact-optin.is-opt-out { color: #9a4d3b; }
 .campaign-empty-state { color: var(--muted); padding: 16px 12px; font-size: 11px; text-align: center; }
 .campaign-contact-footer {
   display: grid;
@@ -4739,7 +4741,8 @@ html.vv-keyboard-open .viewport-fit-modal {
 .campaign-create-form .campaign-create-grid { gap: 14px; }
 .campaign-create-form .campaign-filter-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .campaign-create-form .campaign-contact-table, .campaign-create-form .campaign-selected-table { overflow-x: auto; }
-.campaign-create-form .campaign-contact-head, .campaign-create-form .campaign-contact-item, .campaign-create-form .campaign-audience-head, .campaign-create-form .campaign-audience-row { min-width: 560px; }
+.campaign-create-form .campaign-contact-head, .campaign-create-form .campaign-contact-item { min-width: 640px; }
+.campaign-create-form .campaign-audience-head, .campaign-create-form .campaign-audience-row { min-width: 560px; }
 .campaign-create-form .campaign-contact-footer { gap: 12px; margin-top: 16px; }
 .campaign-create-form .campaign-message-layout { display: grid; grid-template-columns: 1fr; gap: 22px; }
 .campaign-create-form .campaign-message-preview { position: static; border-top: 1px solid #eeedf4; padding-top: 18px; }
@@ -4827,9 +4830,10 @@ html.vv-keyboard-open .viewport-fit-modal {
   .campaign-create-actions .subtle { font-size: 10px; }
   .campaign-create-form .campaign-filter-toolbar { grid-template-columns: 1fr; }
 }
-.campaign-create-form .campaign-contact-head, .campaign-create-form .campaign-contact-item,
+.campaign-create-form .campaign-contact-head, .campaign-create-form .campaign-contact-item { min-width: 720px; }
 .campaign-create-form .campaign-audience-head, .campaign-create-form .campaign-audience-row { min-width: 640px; }
-.campaign-create-form .campaign-contact-list, .campaign-create-form .campaign-audience-rows { min-width: 640px; overflow-x: hidden; }
+.campaign-create-form .campaign-contact-list { min-width: 720px; overflow-x: hidden; }
+.campaign-create-form .campaign-audience-rows { min-width: 640px; overflow-x: hidden; }
 /* Independent columns prevent long template mappings from stretching audience spacing. */
 .campaign-audience-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; grid-column: 1; grid-row: 1; }
 #campaignMessageFieldset { grid-column: 2; grid-row: 1; }

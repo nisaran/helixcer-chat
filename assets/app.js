@@ -17786,6 +17786,11 @@
     return tags.length ? tags.join(", ") : "—";
   }
 
+  function campaignContactOptInLabel(contact) {
+    // Empty / Not set is treated as Opt-In for campaigns.
+    return isCampaignContactOptedOut(contact) ? "Opt-Out" : "Opt-In";
+  }
+
   function updateCampaignAddSelectedButton() {
     const button = $("campaignAddSelected");
     if (!button) return;
@@ -17850,11 +17855,13 @@
         const checked = state.campaigns.selectedContactIds.has(item.rowKey);
         const messagingId = item.profileId || "—";
         const platformLabel = campaignPlatformLabel(item.platform);
+        const optInLabel = campaignContactOptInLabel(item.contact);
         const company = String(item.contact.company || "").trim() || "—";
         const tags = campaignContactTagsLabel(item.contact);
         row.innerHTML = `<span class="campaign-contact-check"><input type="checkbox" data-campaign-row-key="${escapeHtml(item.rowKey)}" ${checked ? "checked" : ""} ${selectionDisabled ? "disabled" : ""}></span>
           <span class="campaign-contact-name" title="${escapeHtml(item.contact.displayName || "Contact")}">${escapeHtml(item.contact.displayName || "Contact")}</span>
           <span class="campaign-contact-platform" title="${escapeHtml(platformLabel)}">${escapeHtml(platformLabel)}</span>
+          <span class="campaign-contact-optin${optedOut ? " is-opt-out" : ""}" title="${escapeHtml(optInLabel)}">${escapeHtml(optInLabel)}</span>
           <span class="campaign-contact-id" title="${escapeHtml(messagingId)}">${escapeHtml(messagingId)}</span>
           <span class="campaign-contact-company" title="${escapeHtml(company)}">${escapeHtml(company)}</span>
           <span class="campaign-contact-tags" title="${escapeHtml(tags)}">${escapeHtml(tags)}</span>`;
