@@ -4159,85 +4159,151 @@
     rows = 3,
     sampleValues = [],
   } = {}) {
-    const wrap = element("div", "automation-mappable-field");
-    const NEW_VALUE = "__new__";
+    const wrap = element("div", "automation-mappable-field company-picker automation-sample-picker");
     const samples = Array.isArray(sampleValues) ? sampleValues : [];
-    const currentValue = String(value || "");
+    const listId = `automationSampleOpts_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const currentSource = String(source || "").trim();
-
-    let selectedIndex = -1;
-    if (currentSource) {
-      selectedIndex = samples.findIndex((item) => item.token === currentSource);
-    }
-    if (selectedIndex < 0 && currentValue) {
-      selectedIndex = samples.findIndex((item) => item.value === currentValue);
-    }
-    const usingSample = selectedIndex >= 0;
-
-    const select = document.createElement("select");
-    select.className = "text-field automation-sample-select";
-    select.setAttribute("aria-label", "Choose previous sample or new value");
-
-    const newOption = document.createElement("option");
-    newOption.value = NEW_VALUE;
-    newOption.textContent = samples.length ? "New value…" : (placeholder || "New value…");
-    select.append(newOption);
-
-    if (samples.length) {
-      const group = document.createElement("optgroup");
-      group.label = "Previous samples";
-      samples.forEach((item, index) => {
-        const option = document.createElement("option");
-        option.value = `sample:${index}`;
-        const preview = String(item.optionLabel || item.value || "").trim() || "(empty)";
-        option.textContent = `${preview} — ${item.metaLabel}`;
-        option.title = `${item.metaLabel}: ${item.value}`;
-        group.append(option);
-      });
-      select.append(group);
-    }
-    select.value = usingSample ? `sample:${selectedIndex}` : NEW_VALUE;
+    const matched = currentSource
+      ? samples.find((item) => item.token === currentSource)
+      : samples.find((item) => item.value === String(value || ""));
 
     const input = createAutomationTextInput({
-      value: usingSample ? samples[selectedIndex].value : currentValue,
-      placeholder: placeholder || "Enter a new value…",
+      value: matched ? matched.value : String(value || ""),
+      placeholder: samples.length
+        ? (placeholder || "Search previous samples, or type a new value…")
+        : (placeholder || "Type a new value…"),
       maxlength,
       dataset: {
         ...dataset,
-        configSource: usingSample ? samples[selectedIndex].token : "",
+        configSource: matched?.token || "",
       },
       multiline,
       rows,
     });
-    input.hidden = usingSample;
-    input.addEventListener("input", () => {
-      delete input.dataset.configSource;
-      if (select.value !== NEW_VALUE) select.value = NEW_VALUE;
-    });
+    input.autocomplete = "off";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", listId);
 
-    const applySelection = () => {
-      if (select.value === NEW_VALUE) {
-        input.hidden = false;
-        delete input.dataset.configSource;
-        input.focus?.();
-        return;
-      }
-      const index = Number(String(select.value).replace(/^sample:/, ""));
-      const item = samples[index];
-      if (!item) {
-        select.value = NEW_VALUE;
-        input.hidden = false;
-        return;
-      }
+    const menu = element("div", "company-picker-options automation-sample-picker-options");
+    menu.id = listId;
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "Previous samples");
+    menu.hidden = true;
+
+    let activeIndex = -1;
+
+    const close = () => {
+      menu.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      activeIndex = -1;
+    };
+
+    const filteredSamples = () => {
+      const needle = String(input.value || "").trim().toLocaleLowerCase();
+      if (!needle) return samples.slice();
+      return samples.filter((item) => (
+        String(item.value || "").toLocaleLowerCase().includes(needle)
+        || String(item.metaLabel || "").toLocaleLowerCase().includes(needle)
+        || String(item.optionLabel || "").toLocaleLowerCase().includes(needle)
+      ));
+    };
+
+    const choose = (item) => {
       input.value = item.value;
       input.dataset.configSource = item.token;
-      input.hidden = true;
+      close();
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     };
 
-    select.addEventListener("change", applySelection);
-    wrap.append(select, input);
+    const render = ({ forceOpen = false } = {}) => {
+      menu.replaceChildren();
+      activeIndex = -1;
+      input.removeAttribute("aria-activedescendant");
+      if (!samples.length) {
+        close();
+        return;
+      }
+      const options = filteredSamples();
+      const draft = String(input.value || "").trim();
+      if (!forceOpen && !draft && document.activeElement !== input) {
+        close();
+        return;
+      }
+      if (!options.length) {
+        const empty = element("p", "", draft ? "No matching samples — keep typing to use as a new value." : "No previous samples yet.");
+        menu.append(empty);
+        menu.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+        return;
+      }
+      options.forEach((item, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.role = "option";
+        button.id = `${listId}_opt_${index}`;
+        button.tabIndex = -1;
+        button.setAttribute("aria-selected", "false");
+        button.title = `${item.metaLabel}: ${item.value}`;
+        button.append(document.createTextNode(item.optionLabel || item.value));
+        const meta = document.createElement("small");
+        meta.textContent = item.metaLabel;
+        button.append(meta);
+        button.addEventListener("mousedown", (event) => event.preventDefault());
+        button.addEventListener("click", () => choose(item));
+        menu.append(button);
+      });
+      menu.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    };
+
+    input.addEventListener("focus", () => render({ forceOpen: true }));
+    input.addEventListener("input", () => {
+      const current = String(input.value || "");
+      const match = samples.find((item) => item.value === current);
+      if (match) input.dataset.configSource = match.token;
+      else delete input.dataset.configSource;
+      render({ forceOpen: true });
+    });
+    input.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        if (menu.contains(document.activeElement)) return;
+        close();
+      }, 120);
+    });
+    input.addEventListener("keydown", (event) => {
+      const buttons = [...menu.querySelectorAll("button")];
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        return;
+      }
+      if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !menu.hidden && buttons.length) {
+        event.preventDefault();
+        activeIndex = (activeIndex + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+        buttons.forEach((button, index) => button.setAttribute("aria-selected", String(index === activeIndex)));
+        input.setAttribute("aria-activedescendant", buttons[activeIndex].id);
+        buttons[activeIndex].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (event.key === "Enter" && !menu.hidden && buttons[activeIndex]) {
+        event.preventDefault();
+        buttons[activeIndex].click();
+      }
+    });
+
+    wrap.append(input, menu);
+    if (samples.length) {
+      wrap.append(element(
+        "p",
+        "field-hint",
+        "Select an existing sample from the list, or type a new value.",
+      ));
+    }
     return wrap;
   }
 
@@ -4499,8 +4565,8 @@
         "p",
         "field-hint automation-previous-response-hint",
         sampleValues.length
-          ? "Use the dropdown to select a previous sample, or choose New value to type one."
-          : "Capture a sample on earlier steps first. Then select it from the dropdown, or choose New value.",
+          ? "Search and select a previous sample, or type a new value in the same field."
+          : "Capture a sample on earlier steps first. Then search/select it here, or type a new value.",
       ));
     }
 
