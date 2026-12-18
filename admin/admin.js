@@ -2091,12 +2091,13 @@ function renderBills() {
       period.textContent = `Service ${formatBillDate(item.periodStart)} – ${formatBillDate(servicePeriodEnd(item.periodEnd))}`;
       invoice.append(period);
     }
-    const company = cell(item.companyName || item.clientName || 'Company', 'name');
-    if (item.clientSlug) {
-      const slug = document.createElement('span');
-      slug.className = 'sub';
-      slug.textContent = item.clientSlug;
-      company.append(slug);
+    const contact = cell(item.companyName || item.clientName || 'Contact', 'name');
+    const contactBits = [item.contactEmail, item.contactPhone].map(value => String(value || '').trim()).filter(Boolean);
+    if (contactBits.length) {
+      const detail = document.createElement('span');
+      detail.className = 'sub';
+      detail.textContent = contactBits.join(' | ');
+      contact.append(detail);
     }
     const client = cell(item.clientName || item.companyName || 'Client');
     const payment = document.createElement('td');
@@ -2117,7 +2118,7 @@ function renderBills() {
     download.textContent = 'Download';
     download.addEventListener('click', () => downloadBill(item, download));
     actions.append(preview, download);
-    row.append(invoice, company, client, cell(formatBillDate(item.invoiceDate)), payment, cell(formatBillAmount(item), 'num'), actions);
+    row.append(invoice, contact, client, cell(formatBillDate(item.invoiceDate)), payment, cell(formatBillAmount(item), 'num'), actions);
     rows.append(row);
   });
   if (pagination) pagination.hidden = false;

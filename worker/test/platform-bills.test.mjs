@@ -59,6 +59,30 @@ async function database() {
     VALUES
       ('ws-a','acme','Acme','Acme Pvt Ltd','Acme Billing','+919999999991','12 MG Road','Bengaluru','Karnataka','560001','India','active','client','2026-01-01','2026-01-01'),
       ('ws-b','bravo','Bravo','Bravo LLP','Bravo Billing','+919999999992','44 Residency','Kochi','Kerala','682001','India','active','client','2026-01-01','2026-01-01')`);
+  sqlite.exec(`CREATE TABLE users (
+    user_id TEXT PRIMARY KEY,
+    email TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT ''
+  )`);
+  sqlite.exec(`CREATE TABLE memberships (
+    membership_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'agent',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL DEFAULT ''
+  )`);
+  sqlite.exec(`CREATE TABLE invitations (
+    invitation_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'agent',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL DEFAULT ''
+  )`);
+  sqlite.exec(`INSERT INTO users (user_id,email,display_name) VALUES ('user-a','abc@abc.com','Acme Owner')`);
+  sqlite.exec(`INSERT INTO memberships (membership_id,workspace_id,user_id,role,status,created_at)
+    VALUES ('mem-a','ws-a','user-a','owner','active','2026-01-01')`);
   sqlite.exec(`UPDATE billing_config SET company_name='Helixcer Enterprises',state='Kerala',country='India',show_address=1 WHERE config_id='default'`);
   const env = {
     DB: {
@@ -115,6 +139,8 @@ test('platform bills list filters by client, payment status and bill date range'
   assert.ok(all.items.every(item => item.companyName));
   assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.companyName, 'Acme');
   assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.clientName, 'Acme Billing');
+  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.contactEmail, 'abc@abc.com');
+  assert.equal(all.items.find(item => item.workspaceId === 'ws-a')?.contactPhone, '+919999999991');
 
   const client = await listPlatformInvoices(env, url('?workspaceId=ws-b&pageSize=100'));
   assert.equal(client.total, 1);
