@@ -4706,6 +4706,55 @@ async function runCustomAutomation(env, {
       continue;
     }
 
+    if (stepKey === 'assign_chat') {
+      const assignee = String(config.assignee || '').trim();
+      if (assignee) {
+        try {
+          const result = await updateConversation(env, workspaceId, conversationId, {
+            assignedTo: assignee
+          }, principal);
+          const item = result.item;
+          await broadcast(env, workspaceId, {
+            type: 'conversation.updated',
+            conversationId,
+            conversation: item
+          });
+          if (result.assignmentEvent) {
+            await broadcast(env, workspaceId, {
+              type: 'message.created',
+              conversationId,
+              messageId: result.assignmentEvent.messageId,
+              message: result.assignmentEvent,
+              assignmentSilent: !result.assignmentNotify
+            });
+          }
+          if (result.assignmentChanged) {
+            await broadcast(env, workspaceId, {
+              type: 'conversation.assigned',
+              conversationId,
+              conversation: item,
+              assignedTo: item?.assignedTo || '',
+              assignmentSilent: !result.assignmentNotify
+            });
+          }
+          if (result.assignmentNotify) {
+            scheduleAssignmentPush(null, env, workspaceId, item, result.assignmentNotify);
+          }
+        } catch (error) {
+          console.warn('custom_automation_assign_failed', {
+            workspaceId,
+            conversationId,
+            automationId: automation.id,
+            assignee,
+            message: cleanError(error)
+          });
+        }
+      }
+      progressed = true;
+      queue.push(...nextCustomAutomationNodes(automation, nodeId));
+      continue;
+    }
+
     // Unknown / unsupported action types are skipped without stopping the graph walk.
     progressed = true;
     queue.push(...nextCustomAutomationNodes(automation, nodeId));
@@ -16681,7 +16730,7 @@ export {
   normalizeFieldMapping
 } from './imports/interakt.js';
 
-export { outboundSenderAttribution, outboundSenderLabel };
+export { outboundSenderAttribution, outboundSenderLabel, runCustomAutomation };
 
 export function normalizeWhatsAppRecipient(value) {
   const input = String(value || '').trim();
