@@ -3831,9 +3831,6 @@
         return {
           matchMode: "any",
           matchText: "",
-          sampleMessage: "",
-          sampleContactName: "",
-          sampleContactPhone: "",
         };
       case "filter_values":
       case "if_condition":
@@ -3907,9 +3904,6 @@
     if ("matchMode" in defaults) next.matchMode = normalizeAutomationMatchMode(next.matchMode);
     if ("matchText" in defaults) next.matchText = String(next.matchText || "").trim();
     if ("matchTextSource" in defaults || next.matchTextSource) next.matchTextSource = String(next.matchTextSource || "").trim();
-    if ("sampleMessage" in defaults) next.sampleMessage = String(next.sampleMessage || "").trim();
-    if ("sampleContactName" in defaults) next.sampleContactName = String(next.sampleContactName || "").trim();
-    if ("sampleContactPhone" in defaults) next.sampleContactPhone = String(next.sampleContactPhone || "").trim();
     if ("field" in defaults) next.field = String(next.field || defaults.field || "message").trim() || defaults.field;
     if ("message" in defaults) next.message = String(next.message || "");
     if ("method" in defaults) {
@@ -4235,16 +4229,28 @@
     return label;
   }
 
+  function customAutomationSelectedChannelIds(draft = state.automationCustomDraft) {
+    const fromDraft = normalizeAllowedChannelIds(draft?.channelIds);
+    if (fromDraft.length) return fromDraft;
+    return selectedAutomationChannelIds("custom");
+  }
+
+  function ensureCustomAutomationChannelsSelected({ toast = true } = {}) {
+    syncCustomAutomationDraftFromDom();
+    const channelIds = customAutomationSelectedChannelIds();
+    if (channelIds.length) return channelIds;
+    if (toast) {
+      showToast("Choose channels", "Select at least one applicable channel before building or capturing samples.", true);
+    }
+    $("automationBuilderChannels")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    return [];
+  }
+
   function buildAutomationSampleOutputsFromConfig(node) {
     const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
     const stepKey = String(node.stepKey || "");
     const samples = { ...normalizeAutomationSampleOutputs(node.sampleOutputs, stepKey) };
-    if (stepKey === "incoming_message") {
-      if (config.matchText) samples.message = config.matchText;
-      if (config.sampleMessage) samples.message = config.sampleMessage;
-      if (config.sampleContactName) samples["contact.name"] = config.sampleContactName;
-      if (config.sampleContactPhone) samples["contact.phone"] = config.sampleContactPhone;
-    } else if (stepKey === "send_reply" && config.message) {
+    if (stepKey === "send_reply" && config.message) {
       samples.message = config.message;
     } else if (stepKey === "send_interactive_list") {
       const row = (config.rows || []).find((item) => item.title) || (config.rows || [])[0];
@@ -4264,30 +4270,91 @@
       }
     } else if (stepKey === "assign_chat" && config.assignee) {
       samples.assignee = config.assignee;
-    } else if (stepKey === "api_request") {
-      if (config.sampleStatus) samples["response.status"] = config.sampleStatus;
-      if (config.sampleBody) samples["response.body"] = config.sampleBody;
-      if (config.sampleJson) samples["response.json"] = config.sampleJson;
     }
     return normalizeAutomationSampleOutputs(samples, stepKey);
+  }
+
+  async function fetchIncomingMessageSampleFromChannels(channelIds) {
+    if (!state.api?.listConversations || !state.api?.getMessages) {
+      throw new Error("Chat API is not available.");
+    }
+    const ids = normalizeAllowedChannelIds(channelIds);
+    if (!ids.length) throw new Error("Select at least one applicable channel first.");
+
+    for (const channelId of ids) {
+      const payload = await state.api.listConversations({ limit: 15, channelId });
+      const conversations = asItems(payload?.conversations || payload)
+        .slice()
+        .sort((left, right) => String(right.lastMessageAt || "").localeCompare(String(left.lastMessageAt || "")));
+      for (const conversation of conversations) {
+        const conversationId = String(conversation.conversationId || "").trim();
+        if (!conversationId) continue;
+        const messagePayload = await state.api.getMessages(conversationId, { limit: 40 });
+        const messages = asItems(messagePayload?.messages || messagePayload);
+        const inbound = [...messages]
+          .reverse()
+          .find((message) => String(message.direction || "").toLowerCase() === "inbound"
+            && String(message.text || "").trim());
+        if (!inbound) continue;
+        const text = String(inbound.text || "").trim();
+        const contactName = String(
+          conversation.subject
+          || inbound.senderName
+          || conversation.contactName
+          || ""
+        ).trim();
+        const phone = String(
+          conversation.channelProfileId
+          || inbound.channelProfileId
+          || ""
+        ).trim();
+        return {
+          message: text,
+          "contact.name": contactName,
+          "contact.phone": phone,
+          "contact.id": String(conversation.contactId || "").trim(),
+          "channel.id": String(conversation.channelId || channelId).trim(),
+          list_reply: String(inbound.listReplyId || inbound.interactive?.list_reply?.id || "").trim(),
+          button_reply: String(inbound.buttonReplyId || inbound.interactive?.button_reply?.id || "").trim(),
+        };
+      }
+    }
+    throw new Error("No inbound messages found on the selected channels yet.");
   }
 
   async function captureCustomAutomationStepSample() {
     const draft = state.automationCustomDraft;
     const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
     if (!node) return;
+    const captureButton = document.querySelector('[data-action="automation-builder-capture-sample"]');
+    if (captureButton?.classList.contains("is-busy")) return;
+
     syncCustomAutomationDraftFromDom();
     const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
     node.config = config;
-    let samples = buildAutomationSampleOutputsFromConfig(node);
+    const busyLabel = node.stepKey === "api_request" ? "Running…" : "Waiting for sample…";
+    setActionButtonBusy(captureButton, true, busyLabel);
 
-    if (node.stepKey === "api_request") {
-      const url = String(config.url || "").trim();
-      if (!url) {
-        showToast("URL required", "Enter an API URL before capturing a sample response.", true);
-        return;
-      }
-      try {
+    try {
+      let samples = {};
+
+      if (node.stepKey === "incoming_message") {
+        const channelIds = ensureCustomAutomationChannelsSelected();
+        if (!channelIds.length) return;
+        samples = normalizeAutomationSampleOutputs(
+          await fetchIncomingMessageSampleFromChannels(channelIds),
+          node.stepKey,
+        );
+        if (!String(config.matchText || "").trim() && samples.message) {
+          node.config.matchText = samples.message;
+        }
+        showToast("Sample captured", "Inserted a real inbound message from the selected channel.");
+      } else if (node.stepKey === "api_request") {
+        const url = String(config.url || "").trim();
+        if (!url) {
+          showToast("URL required", "Enter an API URL before capturing a sample response.", true);
+          return;
+        }
         const headers = {};
         const rawHeaders = String(config.headers || "").trim();
         if (rawHeaders) {
@@ -4310,23 +4377,26 @@
         } catch {
           samples["response.json"] = body.slice(0, 4000);
         }
+        samples = normalizeAutomationSampleOutputs(samples, node.stepKey);
         showToast("Sample captured", `API responded with status ${response.status}.`);
-      } catch (error) {
-        showToast("Capture failed", error?.message || "Could not run the API request for a sample.", true);
-        return;
+      } else {
+        samples = buildAutomationSampleOutputsFromConfig(node);
+        if (!Object.keys(samples).length) {
+          showToast("Nothing to capture", "Fill this step first, then capture a sample response.", true);
+          return;
+        }
+        showToast("Sample captured", "Downstream steps can pick these actual sample values.");
       }
-    } else {
-      if (!Object.keys(samples).length) {
-        showToast("Nothing to capture", "Fill this step first, then capture a sample response.", true);
-        return;
-      }
-      showToast("Sample captured", "Downstream steps can pick these actual sample values.");
-    }
 
-    node.sampleOutputs = samples;
-    node.sampleCapturedAt = new Date().toISOString();
-    renderAutomationBuilderInspector();
-    renderCustomAutomationBuilder();
+      node.sampleOutputs = samples;
+      node.sampleCapturedAt = new Date().toISOString();
+      renderAutomationBuilderInspector();
+      renderCustomAutomationBuilder();
+    } catch (error) {
+      showToast("Capture failed", error?.message || "Could not capture a real sample yet.", true);
+    } finally {
+      setActionButtonBusy(captureButton, false, node.stepKey === "api_request" ? "Run & capture" : "Capture sample");
+    }
   }
 
   function renderAutomationBuilderNodeFields(node) {
@@ -4400,25 +4470,11 @@
 
     if (stepKey === "incoming_message") {
       appendMatchFields({ modeLabel: "Match", textLabel: "Value" });
-      host.append(createAutomationMappedFieldLabel(
-        "Sample message",
-        createAutomationTextInput({
-          value: config.sampleMessage || config.matchText || "",
-          placeholder: "Example customer message used as sample output…",
-          maxlength: 500,
-          dataset: { configKey: "sampleMessage" },
-        }),
+      host.append(element(
+        "p",
+        "field-hint",
+        "Use Any, Equal to, or Contains. Capture sample loads a real inbound message from the selected channel.",
       ));
-      host.append(createAutomationMappedFieldLabel(
-        "Sample contact name",
-        createAutomationTextInput({
-          value: config.sampleContactName || "",
-          placeholder: "Example contact name…",
-          maxlength: 120,
-          dataset: { configKey: "sampleContactName" },
-        }),
-      ));
-      host.append(element("p", "field-hint", "Use Any, Equal to, or Contains. Capture sample to pass the actual message into later steps."));
     } else {
       host.append(element(
         "p",
@@ -4435,7 +4491,11 @@
     const capture = element("button", "secondary-button");
     capture.type = "button";
     capture.dataset.action = "automation-builder-capture-sample";
-    capture.textContent = stepKey === "api_request" ? "Run & capture" : "Capture sample";
+    capture.textContent = stepKey === "api_request"
+      ? "Run & capture"
+      : stepKey === "incoming_message"
+        ? "Capture sample"
+        : "Capture sample";
     sampleHead.append(capture);
     sampleBox.append(sampleHead);
     if (Object.keys(ownSamples).length) {
@@ -4450,6 +4510,12 @@
       if (node.sampleCapturedAt) {
         sampleBox.append(element("p", "field-hint", `Captured ${new Date(node.sampleCapturedAt).toLocaleString()}`));
       }
+    } else if (stepKey === "incoming_message") {
+      sampleBox.append(element(
+        "p",
+        "field-hint",
+        "Click Capture sample to load a real inbound message from the selected channel. The button spins until a response is found.",
+      ));
     } else {
       sampleBox.append(element("p", "field-hint", "No sample yet. Capture this step’s response to use it in later actions."));
     }
@@ -4680,9 +4746,6 @@
     if (stepKey === "incoming_message") {
       setIfPresent("matchMode", normalizeAutomationMatchMode);
       setIfPresent("matchText", (value) => String(value || "").trim());
-      setIfPresent("sampleMessage", (value) => String(value || "").trim());
-      setIfPresent("sampleContactName", (value) => String(value || "").trim());
-      setIfPresent("sampleContactPhone", (value) => String(value || "").trim());
       return next;
     }
     if (stepKey === "filter_values" || stepKey === "if_condition") {
@@ -4829,6 +4892,7 @@
   function openAutomationStepPicker({ mode = "append", afterId = "", edgeId = "" } = {}) {
     const draft = state.automationCustomDraft;
     if (!draft) return;
+    if (!ensureCustomAutomationChannelsSelected().length) return;
     if (mode === "trigger" && draft.nodes.some((node) => node.type === "trigger")) {
       showToast("Trigger exists", "This automation already has a trigger. Use + to add the next step.", true);
       return;
@@ -4884,8 +4948,34 @@
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
     if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
     renderAutomationChannelOptions("custom", draft.channelIds || []);
+    const channelIds = normalizeAllowedChannelIds(draft.channelIds);
+    const hasChannels = channelIds.length > 0;
+    const requiredHint = $("automationCustomChannelRequiredHint");
+    if (requiredHint) requiredHint.hidden = hasChannels;
+    const channelsWrap = $("automationBuilderChannels");
+    channelsWrap?.classList.toggle("is-required-empty", !hasChannels);
     const hasNodes = draft.nodes.length > 0;
-    if (empty) empty.hidden = hasNodes;
+    if (empty) {
+      empty.hidden = hasNodes;
+      const title = empty.querySelector("strong");
+      const summary = empty.querySelector(".subtle");
+      const addTrigger = empty.querySelector('[data-action="automation-builder-open-step-picker"]');
+      if (!hasChannels) {
+        if (title) title.textContent = "Select channels first";
+        if (summary) summary.textContent = "Choose at least one applicable channel above, then add a trigger to begin.";
+        if (addTrigger) {
+          addTrigger.disabled = true;
+          addTrigger.textContent = "Select channels to continue";
+        }
+      } else {
+        if (title) title.textContent = "Add a trigger to begin";
+        if (summary) summary.textContent = "Choose what starts this automation, then add filters, routers, and actions with +.";
+        if (addTrigger) {
+          addTrigger.disabled = false;
+          addTrigger.textContent = "Add trigger";
+        }
+      }
+    }
     canvas.style.transform = `scale(${state.automationBuilderZoom || 1})`;
     canvas.replaceChildren();
     if (!hasNodes) {
@@ -5031,8 +5121,8 @@
       ...state.automationCustomDraft,
       updatedAt: new Date().toISOString(),
     });
-    if (draft.enabled && !draft.channelIds.length) {
-      showToast("Choose channels", "Select at least one applicable channel before enabling this automation.", true);
+    if (!draft.channelIds.length) {
+      showToast("Choose channels", "Select at least one applicable channel before saving this automation.", true);
       return;
     }
     const items = loadCustomAutomations();
@@ -25980,6 +26070,7 @@
           "automation-custom-select-all-channels": () => {
             toggleAutomationSelectAllChannels("custom");
             syncCustomAutomationDraftFromDom();
+            renderCustomAutomationBuilder();
           },
           "automation-builder-zoom-in": () => {
             state.automationBuilderZoom = Math.min(1.6, Number(state.automationBuilderZoom || 1) + 0.1);
@@ -26330,6 +26421,7 @@
       if (!event.target.matches('input[name="customAutomationChannelIds"]')) return;
       syncCustomAutomationDraftFromDom();
       updateAutomationSelectAllLabel("custom");
+      renderCustomAutomationBuilder();
     });
     $("automationBuilderCanvas")?.addEventListener("pointerdown", (event) => {
       const node = event.target.closest(".automation-flow-node");
