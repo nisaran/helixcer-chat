@@ -5238,6 +5238,10 @@
       });
     });
     picker.hidden = false;
+    requestAnimationFrame(() => {
+      list.scrollTop = 0;
+      $("automationStepPicker")?.querySelector('[data-action="automation-builder-close-step-picker"]')?.focus?.();
+    });
   }
 
   function renderCustomAutomationBuilder() {
@@ -26933,6 +26937,7 @@
       });
     $("automationBuilderCanvasWrap")?.addEventListener("wheel", (event) => {
       if (!state.automationCustomDraft || $("automationCustomBuilder")?.hidden) return;
+      if (!$("automationStepPicker")?.hidden) return;
       event.preventDefault();
       const direction = event.deltaY > 0 ? -0.1 : 0.1;
       setAutomationBuilderZoom((state.automationBuilderZoom || 1) + direction, {
@@ -26940,6 +26945,16 @@
         clientY: event.clientY,
       });
     }, { passive: false });
+    $("automationStepPicker")?.addEventListener("click", (event) => {
+      if (event.target === $("automationStepPicker")) closeAutomationStepPicker();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      if ($("automationStepPicker")?.hidden === false) {
+        event.preventDefault();
+        closeAutomationStepPicker();
+      }
+    });
     $("automationBuilderCanvas")?.addEventListener("pointerdown", (event) => {
       const node = event.target.closest(".automation-flow-node");
       if (!node || !state.automationCustomDraft) return;

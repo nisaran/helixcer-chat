@@ -3668,23 +3668,26 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   position: absolute;
   inset: 0;
   z-index: 5;
-  display: grid;
-  place-items: center;
-  padding: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: auto;
   background: rgba(23, 32, 51, .28);
 }
 .automation-step-picker[hidden] { display: none !important; }
 .automation-builder-layout { position: relative; }
 .automation-step-picker-card {
   width: min(420px, 100%);
-  max-height: min(70vh, 560px);
-  overflow: auto;
+  max-height: min(100%, 560px);
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: #fff;
   box-shadow: 0 24px 60px rgba(23, 32, 51, .2);
   padding: 16px;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 .automation-step-picker-card header {
@@ -3692,9 +3695,27 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  flex: 0 0 auto;
+}
+.automation-step-picker-card header .icon-button {
+  border-color: var(--line);
+  background: #f7f8f6;
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
 }
 .automation-step-picker-card .eyebrow { margin: 0 0 2px; }
-.automation-step-picker-list { display: grid; gap: 8px; }
+.automation-step-picker-list {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
 .automation-step-picker-group {
   margin: 8px 0 0;
   color: var(--muted);
