@@ -3471,19 +3471,28 @@
   }
 
   function automationChannelHostIds(kind) {
-    return kind === "ooo"
-      ? {
-          options: "automationOooChannelOptions",
-          empty: "automationOooChannelEmpty",
-          selectAll: "automationOooSelectAll",
-          checkboxName: "oooChannelIds",
-        }
-      : {
-          options: "automationGreetingChannelOptions",
-          empty: "automationGreetingChannelEmpty",
-          selectAll: "automationGreetingSelectAll",
-          checkboxName: "greetingChannelIds",
-        };
+    if (kind === "ooo") {
+      return {
+        options: "automationOooChannelOptions",
+        empty: "automationOooChannelEmpty",
+        selectAll: "automationOooSelectAll",
+        checkboxName: "oooChannelIds",
+      };
+    }
+    if (kind === "custom") {
+      return {
+        options: "automationCustomChannelOptions",
+        empty: "automationCustomChannelEmpty",
+        selectAll: "automationCustomSelectAllChannels",
+        checkboxName: "customAutomationChannelIds",
+      };
+    }
+    return {
+      options: "automationGreetingChannelOptions",
+      empty: "automationGreetingChannelEmpty",
+      selectAll: "automationGreetingSelectAll",
+      checkboxName: "greetingChannelIds",
+    };
   }
 
   function selectedAutomationChannelIds(kind) {
@@ -3692,7 +3701,9 @@
     if (!canUseCustomAutomations()) return [];
     try {
       const raw = JSON.parse(localStorage.getItem(customAutomationStorageKey()) || "[]");
-      return Array.isArray(raw) ? raw.filter((item) => item && item.id) : [];
+      return Array.isArray(raw)
+        ? raw.filter((item) => item && item.id).map((item) => normalizeCustomAutomationDraft(item))
+        : [];
     } catch {
       return [];
     }
@@ -3729,7 +3740,12 @@
         card.dataset.automationId = item.id;
         const copy = element("div");
         copy.append(element("strong", "", item.name || "Untitled automation"));
-        copy.append(element("span", "", `${(item.nodes || []).length} steps · ${(item.edges || []).length} connections`));
+        const channelCount = (item.channelIds || []).length;
+        copy.append(element(
+          "span",
+          "",
+          `${(item.nodes || []).length} steps · ${channelCount} channel${channelCount === 1 ? "" : "s"}`,
+        ));
         const status = element("em", item.enabled ? "is-on" : "", item.enabled ? "On" : "Off");
         card.append(copy, status);
         list.append(card);
@@ -3745,10 +3761,29 @@
       id: newCustomAutomationId(),
       name,
       enabled: false,
+      channelIds: [],
       updatedAt: new Date().toISOString(),
       nodes: [],
       edges: [],
     };
+  }
+
+  function normalizeCustomAutomationDraft(item = {}) {
+    const draft = {
+      id: String(item.id || newCustomAutomationId()),
+      name: String(item.name || "Untitled automation").trim() || "Untitled automation",
+      enabled: Boolean(item.enabled),
+      channelIds: normalizeAllowedChannelIds(item.channelIds ?? item.channel_ids),
+      updatedAt: String(item.updatedAt || new Date().toISOString()),
+      nodes: Array.isArray(item.nodes) ? item.nodes.map((node) => normalizeCustomAutomationNode(node)) : [],
+      edges: Array.isArray(item.edges)
+        ? item.edges
+          .filter((edge) => edge && edge.id && edge.from && edge.to)
+          .map((edge) => ({ id: String(edge.id), from: String(edge.from), to: String(edge.to) }))
+        : [],
+    };
+    renumberCustomAutomationNodes(draft);
+    return draft;
   }
 
   function automationNodeIcon(type) {
@@ -3756,6 +3791,20 @@
     if (type === "filter") return "▽";
     if (type === "router") return "⇢";
     return "⚙";
+  }
+
+  function automationMatchModeOptions() {
+    return [
+      { value: "any", label: "Any message" },
+      { value: "contains", label: "Contains" },
+      { value: "exact", label: "Exactly matches" },
+    ];
+  }
+
+  function normalizeAutomationMatchMode(value) {
+    const mode = String(value || "").trim().toLowerCase();
+    if (mode === "contains" || mode === "exact") return mode;
+    return "any";
   }
 
   function automationStepCatalog(mode = "append") {
@@ -3766,11 +3815,128 @@
     }
     return [
       { key: "filter_values", type: "filter", label: "Filter", subtitle: "Only continue when conditions match", group: "Logic" },
+      { key: "if_condition", type: "filter", label: "If condition", subtitle: "Branch when a condition is true", group: "Logic" },
       { key: "router", type: "router", label: "Router", subtitle: "Split into conditional paths", group: "Logic" },
       { key: "send_reply", type: "action", label: "Send reply", subtitle: "Send a message to the customer", group: "Action" },
+      { key: "send_interactive_list", type: "action", label: "Interactive list", subtitle: "Send a list with optional if conditions", group: "Action" },
+      { key: "api_request", type: "action", label: "API request", subtitle: "Call an external HTTP endpoint", group: "Action" },
       { key: "update_contact", type: "action", label: "Update contact", subtitle: "Change contact fields or tags", group: "Action" },
       { key: "assign_chat", type: "action", label: "Assign conversation", subtitle: "Assign to a team member", group: "Action" },
     ];
+  }
+
+  function defaultAutomationStepConfig(stepKey) {
+    switch (String(stepKey || "")) {
+      case "incoming_message":
+        return { matchMode: "any", matchText: "" };
+      case "filter_values":
+      case "if_condition":
+        return { field: "message", matchMode: "contains", matchText: "" };
+      case "router":
+        return { note: "" };
+      case "send_reply":
+        return { message: "" };
+      case "send_interactive_list":
+        return {
+          header: "",
+          body: "",
+          footer: "",
+          buttonLabel: "Options",
+          rows: [
+            { id: "row_1", title: "Option 1", description: "", ifMode: "any", ifValue: "" },
+          ],
+        };
+      case "api_request":
+        return {
+          method: "POST",
+          url: "",
+          headers: "",
+          body: "",
+        };
+      case "update_contact":
+        return { field: "tags", value: "" };
+      case "assign_chat":
+        return { assignee: "" };
+      default:
+        return {};
+    }
+  }
+
+  function normalizeInteractiveListRows(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const normalized = list
+      .map((row, index) => ({
+        id: String(row?.id || `row_${index + 1}`).trim() || `row_${index + 1}`,
+        title: String(row?.title || "").trim(),
+        description: String(row?.description || "").trim(),
+        ifMode: normalizeAutomationMatchMode(row?.ifMode ?? row?.if_mode),
+        ifValue: String(row?.ifValue ?? row?.if_value ?? "").trim(),
+      }))
+      .filter((row) => row.title || row.description || row.ifValue);
+    return normalized.length
+      ? normalized
+      : [{ id: "row_1", title: "Option 1", description: "", ifMode: "any", ifValue: "" }];
+  }
+
+  function normalizeAutomationNodeConfig(stepKey, config) {
+    const defaults = defaultAutomationStepConfig(stepKey);
+    let raw = config;
+    if (typeof raw === "string") {
+      const text = raw.trim();
+      if (!text) raw = {};
+      else {
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          if (stepKey === "send_reply") raw = { message: text };
+          else if (stepKey === "incoming_message") raw = { matchMode: "contains", matchText: text };
+          else if (stepKey === "filter_values" || stepKey === "if_condition") raw = { matchMode: "contains", matchText: text };
+          else if (stepKey === "api_request") raw = { ...defaults, url: text };
+          else raw = { note: text };
+        }
+      }
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
+    const next = { ...defaults, ...raw };
+    if ("matchMode" in defaults) next.matchMode = normalizeAutomationMatchMode(next.matchMode);
+    if ("matchText" in defaults) next.matchText = String(next.matchText || "").trim();
+    if ("field" in defaults) next.field = String(next.field || defaults.field || "message").trim() || defaults.field;
+    if ("message" in defaults) next.message = String(next.message || "");
+    if ("method" in defaults) {
+      const method = String(next.method || "POST").trim().toUpperCase();
+      next.method = ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) ? method : "POST";
+      next.url = String(next.url || "").trim();
+      next.headers = String(next.headers || "");
+      next.body = String(next.body || "");
+    }
+    if ("buttonLabel" in defaults) {
+      next.header = String(next.header || "").trim();
+      next.body = String(next.body || "");
+      next.footer = String(next.footer || "").trim();
+      next.buttonLabel = String(next.buttonLabel || "Options").trim() || "Options";
+      next.rows = normalizeInteractiveListRows(next.rows);
+    }
+    if ("assignee" in defaults) next.assignee = String(next.assignee || "").trim();
+    if ("value" in defaults && stepKey === "update_contact") next.value = String(next.value || "").trim();
+    if ("note" in defaults) next.note = String(next.note || "").trim();
+    return next;
+  }
+
+  function normalizeCustomAutomationNode(node = {}) {
+    const defaults = automationStepDefaults(node.stepKey || node.type || "send_reply");
+    const stepKey = String(node.stepKey || defaults.stepKey || "send_reply");
+    const type = String(node.type || defaults.type || "action");
+    return {
+      id: String(node.id || `n_${Date.now().toString(36)}`),
+      type,
+      stepKey,
+      title: String(node.title || defaults.title || "Step").replace(/^\d+\.\s*/, "").trim() || defaults.title,
+      label: String(node.label || defaults.title || "Step"),
+      subtitle: String(node.subtitle || defaults.subtitle || ""),
+      config: normalizeAutomationNodeConfig(stepKey, node.config),
+      x: Number(node.x) || 80,
+      y: Number(node.y) || 260,
+    };
   }
 
   function automationStepDefaults(stepKey) {
@@ -3780,9 +3946,434 @@
       type: match.type,
       title: match.label,
       subtitle: match.subtitle,
-      config: "",
+      config: defaultAutomationStepConfig(match.key),
       stepKey: match.key,
     };
+  }
+
+  function automationNodeConfigSummary(node) {
+    const config = normalizeAutomationNodeConfig(node?.stepKey, node?.config);
+    const stepKey = String(node?.stepKey || "");
+    if (stepKey === "incoming_message") {
+      if (config.matchMode === "any") return "Any incoming message";
+      if (config.matchMode === "exact") return config.matchText ? `Exactly “${config.matchText}”` : "Exactly matches…";
+      return config.matchText ? `Contains “${config.matchText}”` : "Contains…";
+    }
+    if (stepKey === "filter_values" || stepKey === "if_condition") {
+      const field = config.field || "message";
+      if (config.matchMode === "any") return `Any ${field}`;
+      if (config.matchMode === "exact") return config.matchText ? `${field} equals “${config.matchText}”` : `${field} equals…`;
+      return config.matchText ? `${field} contains “${config.matchText}”` : `${field} contains…`;
+    }
+    if (stepKey === "send_reply") {
+      const message = String(config.message || "").trim();
+      return message ? (message.length > 48 ? `${message.slice(0, 45)}…` : message) : "Write a reply";
+    }
+    if (stepKey === "send_interactive_list") {
+      const count = Array.isArray(config.rows) ? config.rows.length : 0;
+      return `${count} list option${count === 1 ? "" : "s"}`;
+    }
+    if (stepKey === "api_request") {
+      return config.url ? `${config.method} ${config.url}` : `${config.method} request`;
+    }
+    if (stepKey === "update_contact") {
+      return config.value ? `Set ${config.field || "field"}` : "Update contact fields";
+    }
+    if (stepKey === "assign_chat") {
+      return config.assignee ? `Assign to ${config.assignee}` : "Assign conversation";
+    }
+    return String(node?.subtitle || automationStepDefaults(stepKey).subtitle || "");
+  }
+
+  function createAutomationFieldLabel(text, control) {
+    const label = element("label", "field-label");
+    label.append(document.createTextNode(text));
+    label.append(control);
+    return label;
+  }
+
+  function createAutomationSelect(options, value, dataset = {}) {
+    const select = document.createElement("select");
+    select.className = "text-field";
+    Object.entries(dataset).forEach(([key, val]) => {
+      select.dataset[key] = val;
+    });
+    options.forEach((option) => {
+      const item = document.createElement("option");
+      item.value = option.value;
+      item.textContent = option.label;
+      if (option.value === value) item.selected = true;
+      select.append(item);
+    });
+    return select;
+  }
+
+  function createAutomationTextInput({ value = "", placeholder = "", maxlength, dataset = {}, multiline = false, rows = 3 } = {}) {
+    const input = multiline ? document.createElement("textarea") : document.createElement("input");
+    if (!multiline) input.type = "text";
+    input.className = multiline ? "text-field workspace-textarea" : "text-field";
+    input.value = value;
+    if (placeholder) input.placeholder = placeholder;
+    if (maxlength) input.maxLength = maxlength;
+    if (multiline) input.rows = rows;
+    Object.entries(dataset).forEach(([key, val]) => {
+      input.dataset[key] = val;
+    });
+    return input;
+  }
+
+  function renderAutomationBuilderNodeFields(node) {
+    const host = $("automationBuilderNodeFields");
+    if (!host || !node) return;
+    host.replaceChildren();
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    const stepKey = String(node.stepKey || "");
+
+    const appendMatchFields = ({ includeField = false, modeKey = "matchMode", textKey = "matchText", modeLabel = "Match", textLabel = "Text" } = {}) => {
+      if (includeField) {
+        host.append(createAutomationFieldLabel(
+          "Field",
+          createAutomationSelect(
+            [
+              { value: "message", label: "Message text" },
+              { value: "list_reply", label: "Interactive list reply" },
+              { value: "button_reply", label: "Button reply" },
+            ],
+            config.field || "message",
+            { configKey: "field" },
+          ),
+        ));
+      }
+      const modeSelect = createAutomationSelect(
+        automationMatchModeOptions(),
+        config[modeKey] || "any",
+        { configKey: modeKey },
+      );
+      host.append(createAutomationFieldLabel(modeLabel, modeSelect));
+      const textInput = createAutomationTextInput({
+        value: config[textKey] || "",
+        placeholder: modeKey === "ifMode" ? "Value when this option is selected…" : "Text to match…",
+        maxlength: 500,
+        dataset: { configKey: textKey },
+      });
+      const textLabelEl = createAutomationFieldLabel(textLabel, textInput);
+      textLabelEl.hidden = normalizeAutomationMatchMode(config[modeKey]) === "any";
+      textLabelEl.dataset.matchTextWrap = "true";
+      host.append(textLabelEl);
+      modeSelect.addEventListener("change", () => {
+        textLabelEl.hidden = normalizeAutomationMatchMode(modeSelect.value) === "any";
+      });
+    };
+
+    if (stepKey === "incoming_message") {
+      appendMatchFields({ modeLabel: "Message match", textLabel: "Match text" });
+      host.append(element("p", "field-hint", "Any runs on every message. Contains and Exactly matches filter by the customer’s text."));
+      return;
+    }
+
+    if (stepKey === "filter_values" || stepKey === "if_condition") {
+      appendMatchFields({ includeField: true, modeLabel: "Condition", textLabel: "Value" });
+      return;
+    }
+
+    if (stepKey === "router") {
+      host.append(createAutomationFieldLabel(
+        "Routing note",
+        createAutomationTextInput({
+          value: config.note || "",
+          placeholder: "Describe how paths should split…",
+          maxlength: 500,
+          dataset: { configKey: "note" },
+          multiline: true,
+          rows: 3,
+        }),
+      ));
+      return;
+    }
+
+    if (stepKey === "send_reply") {
+      host.append(createAutomationFieldLabel(
+        "Reply message",
+        createAutomationTextInput({
+          value: config.message || "",
+          placeholder: "Message to send…",
+          maxlength: 2000,
+          dataset: { configKey: "message" },
+          multiline: true,
+          rows: 5,
+        }),
+      ));
+      return;
+    }
+
+    if (stepKey === "send_interactive_list") {
+      host.append(createAutomationFieldLabel(
+        "Header",
+        createAutomationTextInput({
+          value: config.header || "",
+          placeholder: "Optional header",
+          maxlength: 60,
+          dataset: { configKey: "header" },
+        }),
+      ));
+      host.append(createAutomationFieldLabel(
+        "Body",
+        createAutomationTextInput({
+          value: config.body || "",
+          placeholder: "List body text…",
+          maxlength: 1024,
+          dataset: { configKey: "body" },
+          multiline: true,
+          rows: 3,
+        }),
+      ));
+      host.append(createAutomationFieldLabel(
+        "Footer",
+        createAutomationTextInput({
+          value: config.footer || "",
+          placeholder: "Optional footer",
+          maxlength: 60,
+          dataset: { configKey: "footer" },
+        }),
+      ));
+      host.append(createAutomationFieldLabel(
+        "List button label",
+        createAutomationTextInput({
+          value: config.buttonLabel || "Options",
+          placeholder: "Options",
+          maxlength: 20,
+          dataset: { configKey: "buttonLabel" },
+        }),
+      ));
+
+      const rowsWrap = element("div", "automation-interactive-rows");
+      rowsWrap.append(element("strong", "", "List options"));
+      (config.rows || []).forEach((row, index) => {
+        const card = element("div", "automation-interactive-row");
+        card.dataset.rowIndex = String(index);
+        card.append(createAutomationFieldLabel(
+          `Option ${index + 1} title`,
+          createAutomationTextInput({
+            value: row.title || "",
+            placeholder: "Title",
+            maxlength: 24,
+            dataset: { configKey: "rowTitle", rowIndex: String(index) },
+          }),
+        ));
+        card.append(createAutomationFieldLabel(
+          "Description",
+          createAutomationTextInput({
+            value: row.description || "",
+            placeholder: "Optional description",
+            maxlength: 72,
+            dataset: { configKey: "rowDescription", rowIndex: String(index) },
+          }),
+        ));
+        const ifMode = createAutomationSelect(
+          automationMatchModeOptions(),
+          row.ifMode || "any",
+          { configKey: "rowIfMode", rowIndex: String(index) },
+        );
+        card.append(createAutomationFieldLabel("If selected matches", ifMode));
+        const ifValue = createAutomationTextInput({
+          value: row.ifValue || "",
+          placeholder: "Optional follow-up match value…",
+          maxlength: 200,
+          dataset: { configKey: "rowIfValue", rowIndex: String(index) },
+        });
+        const ifWrap = createAutomationFieldLabel("If value", ifValue);
+        ifWrap.hidden = normalizeAutomationMatchMode(row.ifMode) === "any";
+        ifWrap.dataset.matchTextWrap = "true";
+        card.append(ifWrap);
+        ifMode.addEventListener("change", () => {
+          ifWrap.hidden = normalizeAutomationMatchMode(ifMode.value) === "any";
+        });
+        if ((config.rows || []).length > 1) {
+          const remove = element("button", "secondary-button");
+          remove.type = "button";
+          remove.dataset.action = "automation-builder-remove-list-row";
+          remove.dataset.rowIndex = String(index);
+          remove.textContent = "Remove option";
+          card.append(remove);
+        }
+        rowsWrap.append(card);
+      });
+      const addRow = element("button", "secondary-button");
+      addRow.type = "button";
+      addRow.dataset.action = "automation-builder-add-list-row";
+      addRow.textContent = "Add list option";
+      rowsWrap.append(addRow);
+      host.append(rowsWrap);
+      host.append(element("p", "field-hint", "Use If condition on each option to continue only when the customer’s selection matches."));
+      return;
+    }
+
+    if (stepKey === "api_request") {
+      host.append(createAutomationFieldLabel(
+        "Method",
+        createAutomationSelect(
+          [
+            { value: "GET", label: "GET" },
+            { value: "POST", label: "POST" },
+            { value: "PUT", label: "PUT" },
+            { value: "PATCH", label: "PATCH" },
+            { value: "DELETE", label: "DELETE" },
+          ],
+          config.method || "POST",
+          { configKey: "method" },
+        ),
+      ));
+      host.append(createAutomationFieldLabel(
+        "URL",
+        createAutomationTextInput({
+          value: config.url || "",
+          placeholder: "https://example.com/hook",
+          maxlength: 2000,
+          dataset: { configKey: "url" },
+        }),
+      ));
+      host.append(createAutomationFieldLabel(
+        "Headers (JSON)",
+        createAutomationTextInput({
+          value: config.headers || "",
+          placeholder: '{"Authorization":"Bearer …"}',
+          maxlength: 2000,
+          dataset: { configKey: "headers" },
+          multiline: true,
+          rows: 3,
+        }),
+      ));
+      host.append(createAutomationFieldLabel(
+        "Body",
+        createAutomationTextInput({
+          value: config.body || "",
+          placeholder: "Request body…",
+          maxlength: 4000,
+          dataset: { configKey: "body" },
+          multiline: true,
+          rows: 4,
+        }),
+      ));
+      return;
+    }
+
+    if (stepKey === "update_contact") {
+      host.append(createAutomationFieldLabel(
+        "Field",
+        createAutomationSelect(
+          [
+            { value: "tags", label: "Tags" },
+            { value: "name", label: "Name" },
+            { value: "company", label: "Company" },
+            { value: "notes", label: "Notes" },
+          ],
+          config.field || "tags",
+          { configKey: "field" },
+        ),
+      ));
+      host.append(createAutomationFieldLabel(
+        "Value",
+        createAutomationTextInput({
+          value: config.value || "",
+          placeholder: "Value to set…",
+          maxlength: 500,
+          dataset: { configKey: "value" },
+        }),
+      ));
+      return;
+    }
+
+    if (stepKey === "assign_chat") {
+      host.append(createAutomationFieldLabel(
+        "Assignee",
+        createAutomationTextInput({
+          value: config.assignee || "",
+          placeholder: "Team member email or name",
+          maxlength: 120,
+          dataset: { configKey: "assignee" },
+        }),
+      ));
+      return;
+    }
+
+    host.append(element("p", "field-hint", "No extra settings for this step."));
+  }
+
+  function readAutomationBuilderNodeConfig(node) {
+    const host = $("automationBuilderNodeFields");
+    const stepKey = String(node?.stepKey || "");
+    const next = normalizeAutomationNodeConfig(stepKey, node?.config);
+    if (!host) return next;
+
+    const readKey = (key) => host.querySelector(`[data-config-key="${key}"]`);
+    const setIfPresent = (key, transform = (value) => value) => {
+      const field = readKey(key);
+      if (!field) return;
+      next[key] = transform(field.value);
+    };
+
+    if (stepKey === "incoming_message") {
+      setIfPresent("matchMode", normalizeAutomationMatchMode);
+      setIfPresent("matchText", (value) => String(value || "").trim());
+      return next;
+    }
+    if (stepKey === "filter_values" || stepKey === "if_condition") {
+      setIfPresent("field", (value) => String(value || "message").trim() || "message");
+      setIfPresent("matchMode", normalizeAutomationMatchMode);
+      setIfPresent("matchText", (value) => String(value || "").trim());
+      return next;
+    }
+    if (stepKey === "router") {
+      setIfPresent("note", (value) => String(value || "").trim());
+      return next;
+    }
+    if (stepKey === "send_reply") {
+      setIfPresent("message", (value) => String(value || ""));
+      return next;
+    }
+    if (stepKey === "send_interactive_list") {
+      setIfPresent("header", (value) => String(value || "").trim());
+      setIfPresent("body", (value) => String(value || ""));
+      setIfPresent("footer", (value) => String(value || "").trim());
+      setIfPresent("buttonLabel", (value) => String(value || "").trim() || "Options");
+      const rowCount = host.querySelectorAll(".automation-interactive-row").length;
+      const rows = [];
+      for (let index = 0; index < rowCount; index += 1) {
+        const title = host.querySelector(`[data-config-key="rowTitle"][data-row-index="${index}"]`)?.value || "";
+        const description = host.querySelector(`[data-config-key="rowDescription"][data-row-index="${index}"]`)?.value || "";
+        const ifMode = host.querySelector(`[data-config-key="rowIfMode"][data-row-index="${index}"]`)?.value || "any";
+        const ifValue = host.querySelector(`[data-config-key="rowIfValue"][data-row-index="${index}"]`)?.value || "";
+        rows.push({
+          id: `row_${index + 1}`,
+          title: String(title).trim(),
+          description: String(description).trim(),
+          ifMode: normalizeAutomationMatchMode(ifMode),
+          ifValue: String(ifValue).trim(),
+        });
+      }
+      next.rows = normalizeInteractiveListRows(rows);
+      return next;
+    }
+    if (stepKey === "api_request") {
+      setIfPresent("method", (value) => {
+        const method = String(value || "POST").trim().toUpperCase();
+        return ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) ? method : "POST";
+      });
+      setIfPresent("url", (value) => String(value || "").trim());
+      setIfPresent("headers", (value) => String(value || ""));
+      setIfPresent("body", (value) => String(value || ""));
+      return next;
+    }
+    if (stepKey === "update_contact") {
+      setIfPresent("field", (value) => String(value || "tags").trim() || "tags");
+      setIfPresent("value", (value) => String(value || "").trim());
+      return next;
+    }
+    if (stepKey === "assign_chat") {
+      setIfPresent("assignee", (value) => String(value || "").trim());
+      return next;
+    }
+    return next;
   }
 
   function renumberCustomAutomationNodes(draft) {
@@ -3796,6 +4387,9 @@
         .trim() || automationStepDefaults(node.stepKey || node.type).title;
       node.title = bare;
       node.label = `${index + 1}. ${bare}`;
+      if (!String(node.subtitle || "").trim()) {
+        node.subtitle = automationNodeConfigSummary(node);
+      }
     });
   }
 
@@ -3804,6 +4398,7 @@
     if (!draft) return;
     draft.name = String($("automationCustomName")?.value || "").trim() || "Untitled automation";
     draft.enabled = Boolean($("automationCustomEnabled")?.checked);
+    draft.channelIds = selectedAutomationChannelIds("custom");
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
       if (node) {
@@ -3811,11 +4406,47 @@
           .replace(/^\d+\.\s*/, "")
           .trim() || node.title || "Step";
         node.title = bare;
-        node.subtitle = String($("automationBuilderNodeSubtitle")?.value || "").trim();
-        node.config = String($("automationBuilderNodeConfig")?.value || "").trim();
+        const manualSubtitle = String($("automationBuilderNodeSubtitle")?.value || "").trim();
+        node.config = readAutomationBuilderNodeConfig(node);
+        node.subtitle = manualSubtitle || automationNodeConfigSummary(node);
         renumberCustomAutomationNodes(draft);
       }
     }
+  }
+
+  function addCustomAutomationListRow() {
+    const draft = state.automationCustomDraft;
+    const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+    if (!node || node.stepKey !== "send_interactive_list") return;
+    syncCustomAutomationDraftFromDom();
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    config.rows = normalizeInteractiveListRows([
+      ...(config.rows || []),
+      {
+        id: `row_${(config.rows || []).length + 1}`,
+        title: `Option ${(config.rows || []).length + 1}`,
+        description: "",
+        ifMode: "any",
+        ifValue: "",
+      },
+    ]);
+    node.config = config;
+    node.subtitle = automationNodeConfigSummary(node);
+    renderAutomationBuilderInspector();
+  }
+
+  function removeCustomAutomationListRow(rowIndex) {
+    const draft = state.automationCustomDraft;
+    const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+    if (!node || node.stepKey !== "send_interactive_list") return;
+    syncCustomAutomationDraftFromDom();
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    const index = Number(rowIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= config.rows.length || config.rows.length <= 1) return;
+    config.rows = normalizeInteractiveListRows(config.rows.filter((_, i) => i !== index));
+    node.config = config;
+    node.subtitle = automationNodeConfigSummary(node);
+    renderAutomationBuilderInspector();
   }
 
   function closeAutomationStepPicker() {
@@ -3880,6 +4511,7 @@
     if (!draft || !canvas || !edges) return;
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
     if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
+    renderAutomationChannelOptions("custom", draft.channelIds || []);
     const hasNodes = draft.nodes.length > 0;
     if (empty) empty.hidden = hasNodes;
     canvas.style.transform = `scale(${state.automationBuilderZoom || 1})`;
@@ -3904,7 +4536,7 @@
       icon.setAttribute("aria-hidden", "true");
       const copy = element("div", "automation-flow-node-copy");
       copy.append(element("strong", "", node.label || "Step"));
-      copy.append(element("span", "", node.subtitle || node.type));
+      copy.append(element("span", "", automationNodeConfigSummary(node) || node.subtitle || node.type));
       button.append(icon, copy);
       canvas.append(button);
     });
@@ -3976,15 +4608,21 @@
     if (!inspector) return;
     const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
     inspector.hidden = !node;
-    if (!node) return;
+    if (!node) {
+      if ($("automationBuilderNodeFields")) $("automationBuilderNodeFields").replaceChildren();
+      return;
+    }
+    node.config = normalizeAutomationNodeConfig(node.stepKey, node.config);
     if ($("automationBuilderInspectorTitle")) {
       $("automationBuilderInspectorTitle").textContent = `${node.type[0].toUpperCase()}${node.type.slice(1)} step`;
     }
     if ($("automationBuilderNodeLabel")) {
       $("automationBuilderNodeLabel").value = node.title || String(node.label || "").replace(/^\d+\.\s*/, "");
     }
-    if ($("automationBuilderNodeSubtitle")) $("automationBuilderNodeSubtitle").value = node.subtitle || "";
-    if ($("automationBuilderNodeConfig")) $("automationBuilderNodeConfig").value = node.config || "";
+    if ($("automationBuilderNodeSubtitle")) {
+      $("automationBuilderNodeSubtitle").value = node.subtitle || automationNodeConfigSummary(node);
+    }
+    renderAutomationBuilderNodeFields(node);
   }
 
   function openCustomAutomationBuilder(item) {
@@ -3993,8 +4631,8 @@
       return;
     }
     state.automationEditor = "custom";
-    state.automationCustomDraft = JSON.parse(JSON.stringify(item));
-    state.automationCustomId = item.id;
+    state.automationCustomDraft = normalizeCustomAutomationDraft(item);
+    state.automationCustomId = state.automationCustomDraft.id;
     state.automationBuilderSelectedNodeId = "";
     state.automationBuilderZoom = 1;
     closeAutomationStepPicker();
@@ -4015,10 +4653,14 @@
   function persistCustomAutomationDraft() {
     if (!canUseCustomAutomations() || !state.automationCustomDraft) return;
     syncCustomAutomationDraftFromDom();
-    const draft = {
+    const draft = normalizeCustomAutomationDraft({
       ...state.automationCustomDraft,
       updatedAt: new Date().toISOString(),
-    };
+    });
+    if (draft.enabled && !draft.channelIds.length) {
+      showToast("Choose channels", "Select at least one applicable channel before enabling this automation.", true);
+      return;
+    }
     const items = loadCustomAutomations();
     const index = items.findIndex((item) => item.id === draft.id);
     if (index >= 0) items[index] = draft;
@@ -4028,6 +4670,7 @@
     state.automationCustomId = draft.id;
     showToast("Custom automation saved", `${draft.name} is saved as a draft for this workspace.`);
     renderAutomationCustomSection();
+    renderCustomAutomationBuilder();
   }
 
   function deleteCustomAutomationDraft() {
@@ -24960,6 +25603,10 @@
           },
           "automation-custom-save": () => persistCustomAutomationDraft(),
           "automation-custom-delete": () => deleteCustomAutomationDraft(),
+          "automation-custom-select-all-channels": () => {
+            toggleAutomationSelectAllChannels("custom");
+            syncCustomAutomationDraftFromDom();
+          },
           "automation-builder-zoom-in": () => {
             state.automationBuilderZoom = Math.min(1.6, Number(state.automationBuilderZoom || 1) + 0.1);
             renderCustomAutomationBuilder();
@@ -24985,6 +25632,8 @@
             renderCustomAutomationBuilder();
           },
           "automation-builder-delete-node": () => deleteSelectedCustomAutomationNode(),
+          "automation-builder-add-list-row": () => addCustomAutomationListRow(),
+          "automation-builder-remove-list-row": () => removeCustomAutomationListRow(actionButton.dataset.rowIndex),
           "copy-invite-link": copyInviteLink,
           "open-api-key": openApiKeyDialog,
           "close-api-key": closeApiKeyDialog,
@@ -25289,11 +25938,21 @@
       }
       openCustomAutomationBuilder(item);
     });
-    ["automationBuilderNodeLabel", "automationBuilderNodeSubtitle", "automationBuilderNodeConfig"].forEach((id) => {
+    ["automationBuilderNodeLabel", "automationBuilderNodeSubtitle"].forEach((id) => {
       $(id)?.addEventListener("change", () => {
         syncCustomAutomationDraftFromDom();
         renderCustomAutomationBuilder();
       });
+    });
+    $("automationBuilderNodeFields")?.addEventListener("change", (event) => {
+      if (!event.target.closest("[data-config-key]")) return;
+      syncCustomAutomationDraftFromDom();
+      renderCustomAutomationBuilder();
+    });
+    $("automationCustomChannelOptions")?.addEventListener("change", (event) => {
+      if (!event.target.matches('input[name="customAutomationChannelIds"]')) return;
+      syncCustomAutomationDraftFromDom();
+      updateAutomationSelectAllLabel("custom");
     });
     $("automationBuilderCanvas")?.addEventListener("pointerdown", (event) => {
       const node = event.target.closest(".automation-flow-node");

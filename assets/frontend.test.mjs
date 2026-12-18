@@ -1741,12 +1741,26 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="automationBuilderCanvas"/);
   assert.match(html, /id="automationBuilderEmpty"/);
   assert.match(html, /id="automationStepPicker"/);
+  assert.match(html, /id="automationCustomChannelOptions"/);
+  assert.match(html, /id="automationBuilderNodeFields"/);
+  assert.match(html, /Applicable channels/);
   assert.match(html, /Add trigger/);
   assert.doesNotMatch(html, /data-action="automation-builder-add"/);
-  assert.match(app, /function defaultCustomAutomationDraft[\s\S]*nodes:\s*\[\],\s*edges:\s*\[\]/);
+  assert.doesNotMatch(html, /id="automationBuilderNodeConfig"/);
+  assert.match(app, /function defaultCustomAutomationDraft[\s\S]*channelIds:\s*\[\],\s*updatedAt:[\s\S]*nodes:\s*\[\],\s*edges:\s*\[\]/);
   assert.match(app, /function openAutomationStepPicker/);
   assert.match(app, /function chooseCustomAutomationStep/);
   assert.match(app, /What starts this automation\?/);
+  assert.match(app, /key: "incoming_message"/);
+  assert.match(app, /matchMode: "any"/);
+  assert.match(app, /\{ value: "contains", label: "Contains" \}/);
+  assert.match(app, /\{ value: "exact", label: "Exactly matches" \}/);
+  assert.match(app, /key: "send_interactive_list"/);
+  assert.match(app, /key: "api_request"/);
+  assert.match(app, /key: "if_condition"/);
+  assert.match(app, /function renderAutomationBuilderNodeFields/);
+  assert.match(app, /function readAutomationBuilderNodeConfig/);
+  assert.match(app, /"automation-custom-select-all-channels"/);
   assert.match(html, /data-action="automation-select-all-channels"[^>]*data-automation-channels="greeting"/);
   assert.match(html, /data-action="automation-select-all-channels"[^>]*data-automation-channels="ooo"/);
   assert.match(app, /"automation-select-all-channels": \(\) => toggleAutomationSelectAllChannels\(actionButton\.dataset\.automationChannels/);
@@ -1769,8 +1783,10 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-surface/);
   assert.match(styles, /\.automation-time-grid/);
   assert.match(styles, /\.automation-channel-access/);
+  assert.match(styles, /\.automation-builder-channels/);
   assert.match(styles, /\.automation-builder-canvas/);
   assert.match(styles, /\.automation-flow-node/);
+  assert.match(styles, /\.automation-interactive-row/);
 });
 
 test("roles path survives reload and stays aligned with setRoute", () => {

@@ -3717,6 +3717,17 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   color: var(--muted);
   font-weight: 650;
 }
+.automation-builder-channels {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fbfcfd;
+}
+.automation-builder-channels .invite-channel-options {
+  max-height: 140px;
+  margin-top: 10px;
+}
 .automation-builder-inspector {
   display: grid;
   align-content: start;
@@ -3725,6 +3736,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   border-radius: 14px;
   background: #fff;
   padding: 14px;
+  max-height: min(72vh, 760px);
+  overflow: auto;
 }
 .automation-builder-inspector[hidden] { display: none !important; }
 .automation-builder-inspector header {
@@ -3732,6 +3745,30 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.automation-builder-node-fields {
+  display: grid;
+  gap: 12px;
+}
+.automation-builder-node-fields .field-label {
+  display: grid;
+  gap: 7px;
+}
+.automation-interactive-rows {
+  display: grid;
+  gap: 10px;
+}
+.automation-interactive-rows > strong {
+  font-size: 12px;
+  font-weight: 760;
+}
+.automation-interactive-row {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e8ece9;
+  border-radius: 12px;
+  background: #fbfcfc;
 }
 .automation-builder-note { margin: 0; padding: 0 4px; }
 .automation-card {
