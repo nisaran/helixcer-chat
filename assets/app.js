@@ -5564,6 +5564,9 @@
     }
     renderConversationList();
     try {
+      // Metadata matches come from listConversations. Message-body matches use the
+      // bounded /api/search/messages endpoint so list search never correlates a
+      // full text scan per conversation (that caused intermittent 500s).
       const [data, messageHits] = await Promise.all([
         state.api.listConversations({
           cursor: "",
@@ -5573,9 +5576,11 @@
         q ? state.api.searchMessages({ q, limit: 100, textOnly: true }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       ]);
       if (requestId !== state.conversationSearchRequestId) return;
-      state.conversations = asItems(data.items || data).map(normalizeConversation);
+      const listed = asItems(data.items || data).map(normalizeConversation);
+      const hitItems = asItems(messageHits.items || messageHits);
+      state.searchMessageHits = indexSearchMessageHits(hitItems, q);
+      state.conversations = mergeSearchConversations(listed, hitItems, q);
       applyConversationPageMeta(data.nextCursor);
-      state.searchMessageHits = indexSearchMessageHits(asItems(messageHits.items || messageHits), q);
     } catch (error) {
       if (requestId !== state.conversationSearchRequestId) return;
       state.conversationsLoadError = error.message || "Could not search conversations.";
@@ -5589,6 +5594,29 @@
       renderConversationList();
       renderCounts();
     }
+  }
+
+  function mergeSearchConversations(listed, messageHits, query) {
+    const byId = new Map();
+    asItems(listed).forEach((conversation) => {
+      if (!conversation?.conversationId) return;
+      byId.set(conversation.conversationId, conversation);
+    });
+    asItems(messageHits).forEach((hit) => {
+      const conversationId = String(hit.conversationId || "").trim();
+      if (!conversationId || byId.has(conversationId)) return;
+      if (!messageTextMatchesQuery(hit, query)) return;
+      byId.set(conversationId, normalizeConversation({
+        ...hit,
+        status: hit.conversationStatus || hit.status || "open",
+        subject: hit.contactName || hit.subject,
+        lastMessage: hit.text,
+        lastMessageAt: hit.timestamp || hit.lastMessageAt,
+        lastMessageType: hit.messageType,
+      }));
+    });
+    return [...byId.values()].sort((a, b) =>
+      new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0));
   }
 
   function messageTextMatchesQuery(message, query) {

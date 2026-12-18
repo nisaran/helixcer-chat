@@ -6876,11 +6876,7 @@ async function listConversations(env, workspaceId, url, options = {}) {
           WHERE route_identity.workspace_id=c.workspace_id
             AND route_identity.contact_id=c.contact_id
             AND (route_binding.scoped_profile_id LIKE '%'||?4||'%'
-              OR route_identity.profile_id LIKE '%'||?4||'%'))
-        OR EXISTS (SELECT 1 FROM messages search_message
-          WHERE search_message.workspace_id=c.workspace_id
-            AND search_message.conversation_id=c.conversation_id
-            AND instr(lower(COALESCE(search_message.text,'')),lower(?4))>0))
+              OR route_identity.profile_id LIKE '%'||?4||'%')))
       AND (?5='' OR c.last_message_at<?5)
       AND (?7=0 OR c.channel_id IN (SELECT value FROM json_each(?8)))
       AND (?9=0 OR lower(c.assigned_to) IN (SELECT lower(value) FROM json_each(?10)))
@@ -6890,7 +6886,13 @@ async function listConversations(env, workspaceId, url, options = {}) {
       assignedMatchers.length ? 1 : 0, JSON.stringify(assignedMatchers)).all();
   const items = result.results.map(conversationListItem);
   const contactIds = [...new Set(items.map(item => item.contactId).filter(Boolean))];
-  const routes = await conversationRouteOptionsByContact(env, workspaceId, { contactIds });
+  // Message-body matches come from /api/search/messages (bounded). Skip the
+  // correlated MAX(timestamp) scan on search pages — it caused intermittent
+  // D1 CPU / 500 storms when combined with a large inbox.
+  const routes = await conversationRouteOptionsByContact(env, workspaceId, {
+    contactIds,
+    ...(q ? { refreshFromMessages: false } : {})
+  });
   const mapped = items.map(item => {
     const next = withConversationRoutes(item, routes.get(item.contactId) || []);
     if (!allowedChannelIds) return next;
@@ -6955,6 +6957,7 @@ export async function searchMessages(env, workspaceId, url, options = {}) {
     LEFT JOIN channel_identity_bindings b ON b.workspace_id=m.workspace_id AND b.identity_id=m.identity_id
       AND b.channel_id=m.channel_id AND b.active=1
     WHERE m.workspace_id=?1
+      AND m.direction!='internal'
       AND (?6='' OR m.conversation_id=?6)
       AND (
         instr(lower(COALESCE(m.text,'')),lower(?2))>0
