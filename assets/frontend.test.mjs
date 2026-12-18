@@ -2095,6 +2095,11 @@ test("Campaign page supports create flow, contact/upload audiences, and expandab
   assert.match(app, /function renderCampaignMessagePreview/);
   assert.match(app, /function bindCampaignConstantAutoSelect/);
   assert.match(app, /function campaignSendConfirmationDetails/);
+  assert.match(app, /function campaignUploadConfirmationStats/);
+  assert.match(app, /Total Contacts:/);
+  assert.match(app, /Opt-out Contacts:/);
+  assert.match(app, /Actual Recipients:/);
+  assert.match(app, /uploadStats:\s*\{\s*total:\s*0,\s*optOut:\s*0\s*\}/);
   assert.match(app, /"Send this campaign\?"/);
   assert.match(app, /\/\/ Cancel only closes the confirm dialog and keeps the draft inputs\/filters\.\s*if \(!confirmed\) return;/);
   assert.doesNotMatch(app, /if \(!confirmed\) \{\s*resetCampaignCreateForm\(\);\s*return;\s*\}/);
