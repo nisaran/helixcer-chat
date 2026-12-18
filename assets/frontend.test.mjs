@@ -1623,6 +1623,9 @@ test("inbox search clears stale rows and ignores unfiltered bootstrap while sear
   const refresh = app.slice(app.indexOf("async function refreshInboxCatalogue"), app.indexOf("function inboxSearchActive"));
   assert.match(refresh, /state\.conversations = \[\]/);
   assert.match(refresh, /listConversations\(\{[\s\S]*?q/);
+  assert.match(refresh, /mergeSearchConversations\(/);
+  assert.match(refresh, /searchMessages\(\{[\s\S]*?textOnly:\s*true/);
+  assert.match(app, /function mergeSearchConversations\(/);
   assert.match(app, /function inboxSearchActive\(\)/);
   assert.match(app, /function upsertConversationDuringSearch\(incoming\)/);
   const reconcile = app.slice(app.indexOf("async function reconcileWorkspace"), app.indexOf("function renderAll"));

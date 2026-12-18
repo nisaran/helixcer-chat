@@ -87,7 +87,9 @@ test('conversation route options stay scoped for inbox bootstrap', async () => {
   const index = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
   const listConversations = index.slice(index.indexOf('async function listConversations'),
     index.indexOf('function assertPrincipalChannelAccess'));
-  assert.match(listConversations, /conversationRouteOptionsByContact\(env, workspaceId, \{ contactIds \}\)/);
+  assert.match(listConversations, /conversationRouteOptionsByContact\(env, workspaceId, \{/);
+  assert.match(listConversations, /contactIds/);
+  assert.match(listConversations, /refreshFromMessages:\s*false/);
   assert.match(listConversations, /nextCursor/);
   assert.match(listConversations, /items: mapped/);
   const routeOptions = index.slice(index.indexOf('async function conversationRouteOptionsByContact'),
@@ -113,8 +115,11 @@ test('contact and conversation lists page at 100 with totals and cursors', async
   assert.match(index, /const MAX_CONTACT_LIST_LIMIT = 2000/);
   const listConversations = index.slice(index.indexOf('async function listConversations'),
     index.indexOf('function assertPrincipalChannelAccess'));
-  assert.match(listConversations, /search_message/);
+  // Message-body search lives on /api/search/messages; listConversations only
+  // matches metadata so inbox search does not hit D1 CPU limits.
+  assert.doesNotMatch(listConversations, /search_message/);
   assert.match(listConversations, /route_contact\.display_name/);
+  assert.match(listConversations, /refreshFromMessages:\s*false/);
   const listContacts = index.slice(index.indexOf('async function listContacts'),
     index.indexOf('function csvCell'));
   assert.match(listContacts, /searchParams\.get\('page'\)/);
@@ -190,6 +195,7 @@ test('message search is bounded and explicitly scoped to the authenticated works
 
   assert.deepEqual(bindings, ['workspace-a', 'invoice', 100, 0, '[]', '', 0]);
   assert.match(sql, /WHERE m\.workspace_id=\?1/);
+  assert.match(sql, /m\.direction!='internal'/);
   assert.match(sql, /ct\.workspace_id=m\.workspace_id/);
   assert.match(sql, /ch\.workspace_id=m\.workspace_id/);
   assert.match(sql, /json_each\(\?5\)/);
