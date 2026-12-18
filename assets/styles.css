@@ -1904,6 +1904,10 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .contact-platform-id-field .text-field { margin-top: 5px; }
 .contact-platform-id-field .field-help { display: block; margin-top: 4px; }
 .contact-platform-id-action-spacer { width: 0; }
+.contact-platform-id-trailing { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.contact-platform-optin { display: grid; gap: 3px; min-width: 102px; margin: 0; }
+.contact-platform-optin-label { color: var(--muted); font-size: 8px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
+.contact-platform-optin-select { min-height: 32px; margin: 0; padding: 5px 8px; font-size: 10px; font-weight: 700; }
 .contact-identity-list { display: grid; gap: 10px; }
 .contact-identities-empty { border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--muted); padding: 15px; text-align: center; font-size: 10px; }
 .contact-identity-card { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: #fafbf9; }
@@ -4580,7 +4584,8 @@ html.vv-keyboard-open .viewport-fit-modal {
   .contact-identities-head { align-items: flex-start; }
   .contact-platform-add { align-items: stretch; }
   .contact-platform-id-row { grid-template-columns: 68px minmax(0, 1fr); }
-  .contact-platform-id-row .identity-message-split { grid-column: 2; justify-self: start; }
+  .contact-platform-id-row .contact-platform-id-trailing { grid-column: 2; justify-self: start; }
+  .contact-platform-id-row .identity-message-split { justify-self: start; }
   .contact-modal { max-height: calc(100dvh - 16px); }
   .confirmation-modal,
   .confirmation-card { max-height: calc(100dvh - 16px); }

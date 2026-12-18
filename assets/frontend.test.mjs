@@ -303,7 +303,10 @@ test("Channel navigation is collapsed by default and nests the WhatsApp template
   assert.match(html, /id="messageOptInChannelGrid"/);
   assert.match(html, /id="messageOptInEditor"[^>]*hidden/);
   assert.match(html, /id="messageOptInWhatsappEnabled"/);
-  assert.match(html, /id="contactEditWhatsappOptIn"/);
+  assert.doesNotMatch(html, /id="contactEditWhatsappOptIn"/);
+  assert.match(app, /function createContactWhatsAppOptInSelect/);
+  assert.match(app, /contact-platform-optin/);
+  assert.match(app, /mode === "edit" && platform === "whatsapp"/);
   assert.match(html, /id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments"/);
   assert.match(html, /id="whatsappPaymentCurrencySelect"/);
   assert.match(html, /id="whatsappPaymentChannelGrid"/);

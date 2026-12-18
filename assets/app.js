@@ -8143,8 +8143,33 @@
     if (!missing.length) closeContactPlatformMenu();
   }
 
+  function createContactWhatsAppOptInSelect(selected = "") {
+    const wrap = element("label", "contact-platform-optin");
+    wrap.title = "WhatsApp Opt-In for this contact. Updated automatically when Message Opt-In phrases match an inbound WhatsApp message.";
+    const caption = element("span", "contact-platform-optin-label", "Opt-In");
+    const select = document.createElement("select");
+    select.className = "text-field contact-platform-optin-select";
+    select.id = "contactEditWhatsappOptIn";
+    select.name = "whatsappOptIn";
+    select.setAttribute("aria-label", "WhatsApp Opt-In");
+    [
+      ["", "Not set"],
+      ["Opt-In", "Opt-In"],
+      ["Opt-Out", "Opt-Out"],
+    ].forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    });
+    select.value = normalizeWhatsAppOptInValue(selected) || "";
+    wrap.append(caption, select);
+    return wrap;
+  }
+
   function renderContactPlatformIdFields(host, contact = null, mode = "create", options = {}) {
     if (!host) return;
+    const draftOptIn = options.draftWhatsappOptIn ?? host.querySelector("#contactEditWhatsappOptIn")?.value;
     host.replaceChildren();
     const ids = { ...contactPlatformIds(contact || {}), ...(options.draftIds || {}) };
     const visiblePlatforms = new Set(options.visiblePlatforms || []);
@@ -8154,6 +8179,7 @@
       const identity = asItems(contact?.identities).find((item) => item.platform === platform) || null;
       const locked = Boolean(identity && value && identityHasHistory(identity));
       const row = element("div", "contact-platform-id-row");
+      if (platform === "whatsapp") row.classList.add("has-optin");
       const badge = element("span", "contact-identity-platform-badge", profile.label);
       badge.dataset.platform = platform;
       const label = element("label", "field-label contact-platform-id-field", profile.profileLabel);
@@ -8175,6 +8201,11 @@
       if (locked) label.append(element("span", "field-help", "Used by conversation history · locked"));
       row.append(badge, label);
 
+      const trailing = element("div", "contact-platform-id-trailing");
+      if (mode === "edit" && platform === "whatsapp") {
+        const selected = draftOptIn != null ? draftOptIn : contact?.whatsappOptIn;
+        trailing.append(createContactWhatsAppOptInSelect(selected));
+      }
       if (mode === "edit" && contact && identity && value) {
         const routes = contactPlatformRoutes(contact, platform, identity.identityId);
         const eligibleRoutes = routes.filter((route) => route.eligible);
@@ -8200,10 +8231,10 @@
         choose.setAttribute("aria-label", `Choose ${profile.label} channel`);
         choose.title = "Choose another connected channel";
         actions.append(message, choose);
-        row.append(actions);
-      } else {
-        row.append(element("span", "contact-platform-id-action-spacer", ""));
+        trailing.append(actions);
       }
+      if (trailing.childNodes.length) row.append(trailing);
+      else row.append(element("span", "contact-platform-id-action-spacer", ""));
       host.append(row);
     });
     if (mode === "edit") refreshContactPlatformAddControl();
@@ -9388,12 +9419,13 @@
     $("contactEditId").value = normalized.contactId;
     $("contactEditName").value = normalized.displayName;
     $("contactEditCompany").value = normalized.company;
-    if ($("contactEditWhatsappOptIn")) $("contactEditWhatsappOptIn").value = normalized.whatsappOptIn || "";
     const editTagInput = tagInputRoot("edit");
     bindTagInput(editTagInput);
     renderTagInput(editTagInput, normalized.tags);
     setTagInputMenuOpen(editTagInput, false);
-    renderContactPlatformIdFields($("contactEditPlatformIds"), normalized, "edit");
+    renderContactPlatformIdFields($("contactEditPlatformIds"), normalized, "edit", {
+      draftWhatsappOptIn: normalized.whatsappOptIn || "",
+    });
   }
 
   async function selectContact(contactId) {
@@ -9484,8 +9516,10 @@
       displayName: String(data.get("displayName") || "").trim(),
       company: canonicalContactCompany(data.get("company")),
       tags: readTagInputValues(editTagInput),
-      whatsappOptIn: normalizeWhatsAppOptInValue(data.get("whatsappOptIn")),
     };
+    if (form.querySelector('[name="whatsappOptIn"]')) {
+      payload.whatsappOptIn = normalizeWhatsAppOptInValue(data.get("whatsappOptIn"));
+    }
     if (!contactId || !payload.displayName) {
       form.reportValidity();
       return;
