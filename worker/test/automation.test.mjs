@@ -606,6 +606,106 @@ test('expireAutomationSessions sends expired reply without waiting for inbound',
   database.close();
 });
 
+test('invalid automation outbound resets session expires_at and keeps session_id', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+  const originalExpires = new Date(Date.now() + 60_000).toISOString();
+
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-reset','Reset WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-reset','Reset Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-reset',?1,'ct-reset','whatsapp','919999000333','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-reset',?1,'id-reset','wa-reset','919999000333','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-reset','ct-reset','wa-reset','open','','Reset Customer',?1,0,'[]','{}',?1,?1,?2,'id-reset')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-reset','cv-reset','ct-reset','wa-reset','id-reset','inbound','text','hi',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+
+  const automation = {
+    id: 'auto_reset_1',
+    enabled: true,
+    channelIds: ['wa-reset'],
+    sessionMinutes: 10,
+    invalidReplyMessage: 'Please pick from the list',
+    sessionExpiredMessage: 'Expired',
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      {
+        id: 'n_list',
+        type: 'action',
+        stepKey: 'send_interactive_list',
+        config: {
+          body: 'Pick one',
+          buttonLabel: 'Options',
+          rows: [{ id: 'opt_a', title: 'Option A' }]
+        }
+      }
+    ],
+    edges: [{ id: 'e1', from: 'n_trigger', to: 'n_list' }]
+  };
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-reset',?1,'cv-reset','auto_reset_1','n_list',?2,?3,?3)`)
+    .run(workspaceId, originalExpires, inboundAt);
+
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+  const beforeMs = Date.now();
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-reset',
+    channel: { channelId: 'wa-reset', connectorType: 'whatsapp_cloud', name: 'Reset WhatsApp' },
+    inbound: { conversationId: 'cv-reset', text: 'not-a-list-choice' },
+    inboundText: 'not-a-list-choice',
+    context: { contactName: 'Reset Customer', company: '', channelName: 'Reset WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => ({ messageId: 'msg-invalid' }),
+    activeSession: {
+      session_id: 'sess-reset',
+      automation_id: 'auto_reset_1',
+      waiting_node_id: 'n_list',
+      expires_at: originalExpires
+    }
+  });
+  const afterMs = Date.now();
+
+  const session = database.prepare(
+    `SELECT session_id, expires_at, waiting_node_id FROM automation_sessions WHERE conversation_id='cv-reset'`
+  ).get();
+  assert.equal(session?.session_id, 'sess-reset');
+  assert.equal(session?.waiting_node_id, 'n_list');
+  const expiresMs = Date.parse(String(session?.expires_at || ''));
+  assert.ok(Number.isFinite(expiresMs));
+  // Window restarts from the invalid outbound (~10 minutes from now).
+  assert.ok(expiresMs >= beforeMs + (9 * 60 * 1000));
+  assert.ok(expiresMs <= afterMs + (11 * 60 * 1000));
+  assert.notEqual(session.expires_at, originalExpires);
+  database.close();
+});
+
 test('runCustomAutomation terminal send_reply finalizes without session', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);

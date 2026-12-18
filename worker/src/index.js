@@ -309,7 +309,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-18-expire-per-session';
+const API_VERSION = '2026-12-18-session-reset-outbound';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4484,6 +4484,11 @@ async function recoverAutomationSessionFromLastOutbound(env, {
   }
 }
 
+/**
+ * Create or refresh a waiting session. Every call resets expires_at from now
+ * (session window restarts on each automation outbound). Existing session_id
+ * is kept on update so expire dedupe stays tied to the same wait.
+ */
 async function upsertAutomationConversationSession(env, {
   workspaceId,
   conversationId,
@@ -4501,7 +4506,6 @@ async function upsertAutomationConversationSession(env, {
         (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
       VALUES (?1,?2,?3,?4,?5,?6,?7,?7)
       ON CONFLICT(workspace_id, conversation_id) DO UPDATE SET
-        session_id=excluded.session_id,
         automation_id=excluded.automation_id,
         waiting_node_id=excluded.waiting_node_id,
         expires_at=excluded.expires_at,
@@ -4725,6 +4729,14 @@ async function runCustomAutomation(env, {
       const invalidText = String(automation.invalidReplyMessage || '').trim();
       if (invalidText && sendAutomation) {
         await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+        // Invalid outbound still resets the wait window from this message.
+        await upsertAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          waitingNodeId,
+          sessionMinutes
+        });
       }
       return;
     }
@@ -4741,6 +4753,13 @@ async function runCustomAutomation(env, {
         const invalidText = String(automation.invalidReplyMessage || '').trim();
         if (invalidText && sendAutomation) {
           await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+          await upsertAutomationConversationSession(env, {
+            workspaceId,
+            conversationId,
+            automationId: automation.id,
+            waitingNodeId,
+            sessionMinutes
+          });
         }
         return;
       }
@@ -4953,6 +4972,16 @@ async function runCustomAutomation(env, {
     const invalidText = String(automation.invalidReplyMessage || '').trim();
     if (invalidText && sendAutomation) {
       await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+      const waitingNodeId = String(activeSession?.waiting_node_id || '');
+      if (waitingNodeId) {
+        await upsertAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          waitingNodeId,
+          sessionMinutes
+        });
+      }
     }
     return;
   }
