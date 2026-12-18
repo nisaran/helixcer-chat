@@ -2066,6 +2066,10 @@ test("Campaign page supports create flow, contact/upload audiences, and expandab
   assert.match(html, /id="campaignContactSelectAll"/);
   assert.match(html, /id="campaignAudienceSearch"/);
   assert.match(html, /id="campaignTemplateToggle"/);
+  assert.match(html, /campaign-contact-head[\s\S]*?>Opt-In</);
+  assert.match(app, /function campaignContactOptInLabel/);
+  assert.match(app, /campaign-contact-optin/);
+  assert.match(styles, /\.campaign-contact-optin/);
   assert.match(html, /campaign-contact-head/);
   assert.match(html, /campaign-audience-action-head/);
   assert.match(html, /campaign-filter-search/);
