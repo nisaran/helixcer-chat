@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="/assets/styles.css?v=20261218-inbox-search-lean">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-message-opt-in-icon" defer></script>
+  <script src="/assets/app.js?v=20261218-message-opt-in-channel" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1061,34 +1061,47 @@
           <div>
             <p class="eyebrow">Channel data</p>
             <h2 id="messageOptInTitle">Message Opt-In</h2>
-            <p>Define how customers opt in or out of campaign and API messages on each platform.</p>
+            <p>Each WhatsApp channel has its own opt-in and opt-out phrases. Choose a channel to open it.</p>
           </div>
         </div>
-        <form class="surface settings-surface automation-surface" id="messageOptInForm" autocomplete="off">
-          <fieldset class="automation-card">
-            <div class="automation-card-head">
-              <div>
-                <legend>WhatsApp</legend>
-                <p class="subtle">When enabled, matching inbound phrases update the contact’s WhatsApp Opt-In status. Opted-out contacts are blocked from campaigns and Developer API template messages.</p>
-              </div>
-              <label class="switch-control"><input type="checkbox" id="messageOptInWhatsappEnabled" name="whatsappEnabled"><span aria-hidden="true"></span><em>Enable WhatsApp Opt-In feature</em></label>
+        <div class="whatsapp-payment-channel-picker" id="messageOptInChannelPicker">
+          <div class="whatsapp-payment-channel-grid" id="messageOptInChannelGrid" aria-label="WhatsApp channels"></div>
+        </div>
+        <section class="surface whatsapp-payments-surface" id="messageOptInEditor" aria-labelledby="messageOptInFormTitle" hidden>
+          <button class="integration-back" id="messageOptInBack" type="button">All channels</button>
+          <div class="surface-toolbar">
+            <div>
+              <strong id="messageOptInFormTitle">Message Opt-In</strong>
+              <span class="subtle" id="messageOptInChannelSummary">Opt-in settings for this WhatsApp channel.</span>
             </div>
-            <label class="field-label" for="messageOptInWhatsappOptInPhrases">
-              Opt-in phrases
-              <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptInPhrases" name="whatsappOptInPhrases" rows="3" maxlength="800" placeholder="START"></textarea>
-              <span class="field-help">One phrase per line (or comma-separated). Exact match, case-insensitive. Example: START</span>
-            </label>
-            <label class="field-label" for="messageOptInWhatsappOptOutPhrases">
-              Opt-out phrases
-              <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptOutPhrases" name="whatsappOptOutPhrases" rows="3" maxlength="800" placeholder="STOP"></textarea>
-              <span class="field-help">One phrase per line (or comma-separated). Exact match, case-insensitive. Example: STOP</span>
-            </label>
-          </fieldset>
-          <div class="workspace-form-actions automation-actions">
-            <span class="workspace-save-state" id="messageOptInSaveState" role="status" aria-live="polite"></span>
-            <button class="primary-button" id="messageOptInSave" type="submit">Save Message Opt-In</button>
           </div>
-        </form>
+          <form class="settings-surface automation-surface" id="messageOptInForm" autocomplete="off">
+            <input type="hidden" id="messageOptInChannelSelect" name="channelId" value="">
+            <fieldset class="automation-card">
+              <div class="automation-card-head">
+                <div>
+                  <legend>WhatsApp Opt-In</legend>
+                  <p class="subtle">When enabled, matching inbound phrases on this channel update the contact’s WhatsApp Opt-In status. Opted-out contacts are blocked from campaigns and Developer API template messages on this channel.</p>
+                </div>
+                <label class="switch-control"><input type="checkbox" id="messageOptInWhatsappEnabled" name="whatsappEnabled"><span aria-hidden="true"></span><em>Enable WhatsApp Opt-In feature</em></label>
+              </div>
+              <label class="field-label" for="messageOptInWhatsappOptInPhrases">
+                Opt-in phrases
+                <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptInPhrases" name="whatsappOptInPhrases" rows="3" maxlength="800" placeholder="START"></textarea>
+                <span class="field-help">One phrase per line (or comma-separated). Exact match, case-insensitive. Example: START</span>
+              </label>
+              <label class="field-label" for="messageOptInWhatsappOptOutPhrases">
+                Opt-out phrases
+                <textarea class="text-field workspace-textarea" id="messageOptInWhatsappOptOutPhrases" name="whatsappOptOutPhrases" rows="3" maxlength="800" placeholder="STOP"></textarea>
+                <span class="field-help">One phrase per line (or comma-separated). Exact match, case-insensitive. Example: STOP</span>
+              </label>
+            </fieldset>
+            <div class="workspace-form-actions automation-actions">
+              <span class="workspace-save-state" id="messageOptInSaveState" role="status" aria-live="polite"></span>
+              <button class="primary-button" id="messageOptInSave" type="submit">Save Message Opt-In</button>
+            </div>
+          </form>
+        </section>
       </section>
 
       <section class="route content-route" id="whatsappPaymentsRoute" data-route-panel="whatsapp-payments" aria-labelledby="whatsappPaymentsTitle" hidden>
