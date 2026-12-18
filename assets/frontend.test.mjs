@@ -1739,6 +1739,14 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /Create custom automation/);
   assert.match(html, /id="automationCustomBuilder"[^>]*hidden/);
   assert.match(html, /id="automationBuilderCanvas"/);
+  assert.match(html, /id="automationBuilderEmpty"/);
+  assert.match(html, /id="automationStepPicker"/);
+  assert.match(html, /Add trigger/);
+  assert.doesNotMatch(html, /data-action="automation-builder-add"/);
+  assert.match(app, /function defaultCustomAutomationDraft[\s\S]*nodes:\s*\[\],\s*edges:\s*\[\]/);
+  assert.match(app, /function openAutomationStepPicker/);
+  assert.match(app, /function chooseCustomAutomationStep/);
+  assert.match(app, /What starts this automation\?/);
   assert.match(html, /data-action="automation-select-all-channels"[^>]*data-automation-channels="greeting"/);
   assert.match(html, /data-action="automation-select-all-channels"[^>]*data-automation-channels="ooo"/);
   assert.match(app, /"automation-select-all-channels": \(\) => toggleAutomationSelectAllChannels\(actionButton\.dataset\.automationChannels/);

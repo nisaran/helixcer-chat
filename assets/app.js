@@ -195,6 +195,7 @@
     automationBuilderZoom: 1,
     automationBuilderSelectedNodeId: "",
     automationBuilderDrag: null,
+    automationBuilderInsert: null,
     messageOptInSettings: null,
     messageOptInPlatform: "",
     messageOptInSettingsLoaded: false,
@@ -3655,6 +3656,7 @@
     state.automationCustomId = "";
     state.automationCustomDraft = null;
     state.automationBuilderSelectedNodeId = "";
+    closeAutomationStepPicker();
     if ($("automationPicker")) $("automationPicker").hidden = false;
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = true;
@@ -3739,27 +3741,13 @@
   }
 
   function defaultCustomAutomationDraft(name = "New custom automation") {
-    const trigger = { id: "n1", type: "trigger", label: "1. Incoming message", subtitle: "When a customer messages", x: 60, y: 240, config: "Trigger: inbound customer message" };
-    const filter = { id: "n2", type: "filter", label: "2. Filter", subtitle: "Filter values", x: 280, y: 240, config: "Only continue when conditions match" };
-    const router = { id: "n3", type: "router", label: "3. Router", subtitle: "Conditionally run", x: 500, y: 240, config: "Branch by condition" };
-    const addFilter = { id: "n4", type: "filter", label: "4. Add path", subtitle: "Match add rules", x: 720, y: 120, config: "Path A conditions" };
-    const addAction = { id: "n5", type: "action", label: "5. Send reply", subtitle: "Execute action", x: 940, y: 120, config: "Send a reply message" };
-    const removeFilter = { id: "n6", type: "filter", label: "6. Remove path", subtitle: "Match remove rules", x: 720, y: 360, config: "Path B conditions" };
-    const removeAction = { id: "n7", type: "action", label: "7. Update contact", subtitle: "Execute action", x: 940, y: 360, config: "Update contact or tag" };
     return {
       id: newCustomAutomationId(),
       name,
       enabled: false,
       updatedAt: new Date().toISOString(),
-      nodes: [trigger, filter, router, addFilter, addAction, removeFilter, removeAction],
-      edges: [
-        { id: "e1", from: "n1", to: "n2" },
-        { id: "e2", from: "n2", to: "n3" },
-        { id: "e3", from: "n3", to: "n4" },
-        { id: "e4", from: "n4", to: "n5" },
-        { id: "e5", from: "n3", to: "n6" },
-        { id: "e6", from: "n6", to: "n7" },
-      ],
+      nodes: [],
+      edges: [],
     };
   }
 
@@ -3770,6 +3758,47 @@
     return "⚙";
   }
 
+  function automationStepCatalog(mode = "append") {
+    if (mode === "trigger") {
+      return [
+        { key: "incoming_message", type: "trigger", label: "Incoming message", subtitle: "When a customer messages", group: "Trigger" },
+      ];
+    }
+    return [
+      { key: "filter_values", type: "filter", label: "Filter", subtitle: "Only continue when conditions match", group: "Logic" },
+      { key: "router", type: "router", label: "Router", subtitle: "Split into conditional paths", group: "Logic" },
+      { key: "send_reply", type: "action", label: "Send reply", subtitle: "Send a message to the customer", group: "Action" },
+      { key: "update_contact", type: "action", label: "Update contact", subtitle: "Change contact fields or tags", group: "Action" },
+      { key: "assign_chat", type: "action", label: "Assign conversation", subtitle: "Assign to a team member", group: "Action" },
+    ];
+  }
+
+  function automationStepDefaults(stepKey) {
+    const catalog = [...automationStepCatalog("trigger"), ...automationStepCatalog("append")];
+    const match = catalog.find((item) => item.key === stepKey) || catalog[0];
+    return {
+      type: match.type,
+      title: match.label,
+      subtitle: match.subtitle,
+      config: "",
+      stepKey: match.key,
+    };
+  }
+
+  function renumberCustomAutomationNodes(draft) {
+    if (!draft?.nodes?.length) return;
+    const ordered = draft.nodes
+      .slice()
+      .sort((a, b) => Number(a.x) - Number(b.x) || Number(a.y) - Number(b.y));
+    ordered.forEach((node, index) => {
+      const bare = String(node.title || node.label || "")
+        .replace(/^\d+\.\s*/, "")
+        .trim() || automationStepDefaults(node.stepKey || node.type).title;
+      node.title = bare;
+      node.label = `${index + 1}. ${bare}`;
+    });
+  }
+
   function syncCustomAutomationDraftFromDom() {
     const draft = state.automationCustomDraft;
     if (!draft) return;
@@ -3778,23 +3807,93 @@
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
       if (node) {
-        node.label = String($("automationBuilderNodeLabel")?.value || node.label || "").trim() || node.label;
+        const bare = String($("automationBuilderNodeLabel")?.value || node.title || node.label || "")
+          .replace(/^\d+\.\s*/, "")
+          .trim() || node.title || "Step";
+        node.title = bare;
         node.subtitle = String($("automationBuilderNodeSubtitle")?.value || "").trim();
         node.config = String($("automationBuilderNodeConfig")?.value || "").trim();
+        renumberCustomAutomationNodes(draft);
       }
     }
+  }
+
+  function closeAutomationStepPicker() {
+    state.automationBuilderInsert = null;
+    if ($("automationStepPicker")) $("automationStepPicker").hidden = true;
+  }
+
+  function openAutomationStepPicker({ mode = "append", afterId = "", edgeId = "" } = {}) {
+    const draft = state.automationCustomDraft;
+    if (!draft) return;
+    if (mode === "trigger" && draft.nodes.some((node) => node.type === "trigger")) {
+      showToast("Trigger exists", "This automation already has a trigger. Use + to add the next step.", true);
+      return;
+    }
+    if (mode !== "trigger" && !draft.nodes.length) {
+      mode = "trigger";
+      afterId = "";
+      edgeId = "";
+    }
+    state.automationBuilderInsert = { mode, afterId, edgeId };
+    const picker = $("automationStepPicker");
+    const list = $("automationStepPickerList");
+    if (!picker || !list) return;
+    if ($("automationStepPickerEyebrow")) {
+      $("automationStepPickerEyebrow").textContent = mode === "trigger" ? "Trigger" : "Next step";
+    }
+    if ($("automationStepPickerTitle")) {
+      $("automationStepPickerTitle").textContent = mode === "trigger"
+        ? "What starts this automation?"
+        : "Choose what happens next";
+    }
+    list.replaceChildren();
+    const groups = new Map();
+    automationStepCatalog(mode).forEach((step) => {
+      if (!groups.has(step.group)) groups.set(step.group, []);
+      groups.get(step.group).push(step);
+    });
+    groups.forEach((steps, group) => {
+      list.append(element("p", "automation-step-picker-group", group));
+      steps.forEach((step) => {
+        const button = element("button", "automation-step-picker-option");
+        button.type = "button";
+        button.dataset.action = "automation-builder-choose-step";
+        button.dataset.stepKey = step.key;
+        const icon = element("span", `automation-flow-node-icon is-${step.type}`, automationNodeIcon(step.type));
+        icon.setAttribute("aria-hidden", "true");
+        const copy = element("div");
+        copy.append(element("strong", "", step.label));
+        copy.append(element("span", "", step.subtitle));
+        button.append(icon, copy);
+        list.append(button);
+      });
+    });
+    picker.hidden = false;
   }
 
   function renderCustomAutomationBuilder() {
     const draft = state.automationCustomDraft;
     const canvas = $("automationBuilderCanvas");
     const edges = $("automationBuilderEdges");
+    const empty = $("automationBuilderEmpty");
     if (!draft || !canvas || !edges) return;
     if ($("automationCustomName")) $("automationCustomName").value = draft.name || "";
     if ($("automationCustomEnabled")) $("automationCustomEnabled").checked = Boolean(draft.enabled);
+    const hasNodes = draft.nodes.length > 0;
+    if (empty) empty.hidden = hasNodes;
     canvas.style.transform = `scale(${state.automationBuilderZoom || 1})`;
     canvas.replaceChildren();
-    draft.nodes.forEach((node, index) => {
+    if (!hasNodes) {
+      edges.replaceChildren();
+      edges.setAttribute("viewBox", "0 0 1100 640");
+      canvas.style.minWidth = "1100px";
+      canvas.style.minHeight = "640px";
+      renderAutomationBuilderInspector();
+      return;
+    }
+    renumberCustomAutomationNodes(draft);
+    draft.nodes.forEach((node) => {
       const button = element("button", `automation-flow-node${state.automationBuilderSelectedNodeId === node.id ? " is-selected" : ""}`);
       button.type = "button";
       button.dataset.nodeId = node.id;
@@ -3804,13 +3903,34 @@
       const icon = element("span", "automation-flow-node-icon", automationNodeIcon(node.type));
       icon.setAttribute("aria-hidden", "true");
       const copy = element("div", "automation-flow-node-copy");
-      copy.append(element("strong", "", node.label || `${index + 1}. Step`));
+      copy.append(element("strong", "", node.label || "Step"));
       copy.append(element("span", "", node.subtitle || node.type));
       button.append(icon, copy);
       canvas.append(button);
     });
-    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + 200));
-    const height = Math.max(640, ...draft.nodes.map((node) => Number(node.y) + 160));
+    const outgoing = new Map();
+    draft.edges.forEach((edge) => {
+      if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+      outgoing.get(edge.from).push(edge);
+    });
+    draft.nodes.forEach((node) => {
+      const children = outgoing.get(node.id) || [];
+      const showAppend = !children.length || node.type === "router";
+      if (!showAppend) return;
+      const plus = element("button", "automation-flow-add");
+      plus.type = "button";
+      plus.title = node.type === "router" ? "Add path" : "Add next step";
+      plus.dataset.action = "automation-builder-open-step-picker";
+      plus.dataset.insertMode = "append";
+      plus.dataset.afterId = node.id;
+      plus.textContent = "+";
+      const branchIndex = children.length;
+      plus.style.left = `${Number(node.x) + 188}px`;
+      plus.style.top = `${Number(node.y) + 16 + (node.type === "router" ? branchIndex * 40 : 0)}px`;
+      canvas.append(plus);
+    });
+    const width = Math.max(1100, ...draft.nodes.map((node) => Number(node.x) + 280));
+    const height = Math.max(640, ...draft.nodes.map((node) => Number(node.y) + 180));
     canvas.style.minWidth = `${width}px`;
     canvas.style.minHeight = `${height}px`;
     edges.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -3835,6 +3955,17 @@
       path.setAttribute("stroke-width", "2");
       path.setAttribute("marker-end", "url(#automationArrow)");
       edges.append(path);
+      const insert = element("button", "automation-flow-add is-on-edge");
+      insert.type = "button";
+      insert.title = "Insert step";
+      insert.dataset.action = "automation-builder-open-step-picker";
+      insert.dataset.insertMode = "insert";
+      insert.dataset.edgeId = edge.id;
+      insert.dataset.afterId = edge.from;
+      insert.textContent = "+";
+      insert.style.left = `${mid - 14}px`;
+      insert.style.top = `${((y1 + y2) / 2) - 14}px`;
+      canvas.append(insert);
     });
     renderAutomationBuilderInspector();
   }
@@ -3849,7 +3980,9 @@
     if ($("automationBuilderInspectorTitle")) {
       $("automationBuilderInspectorTitle").textContent = `${node.type[0].toUpperCase()}${node.type.slice(1)} step`;
     }
-    if ($("automationBuilderNodeLabel")) $("automationBuilderNodeLabel").value = node.label || "";
+    if ($("automationBuilderNodeLabel")) {
+      $("automationBuilderNodeLabel").value = node.title || String(node.label || "").replace(/^\d+\.\s*/, "");
+    }
     if ($("automationBuilderNodeSubtitle")) $("automationBuilderNodeSubtitle").value = node.subtitle || "";
     if ($("automationBuilderNodeConfig")) $("automationBuilderNodeConfig").value = node.config || "";
   }
@@ -3864,6 +3997,7 @@
     state.automationCustomId = item.id;
     state.automationBuilderSelectedNodeId = "";
     state.automationBuilderZoom = 1;
+    closeAutomationStepPicker();
     if ($("automationPicker")) $("automationPicker").hidden = true;
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = false;
@@ -3906,25 +4040,87 @@
     showAutomationPicker();
   }
 
-  function addCustomAutomationNode(type) {
+  function chooseCustomAutomationStep(stepKey) {
     const draft = state.automationCustomDraft;
-    if (!draft) return;
+    const insert = state.automationBuilderInsert;
+    if (!draft || !insert) return;
     syncCustomAutomationDraftFromDom();
-    const kind = ["trigger", "filter", "router", "action"].includes(type) ? type : "action";
-    const count = draft.nodes.length + 1;
-    const selected = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId) || draft.nodes[draft.nodes.length - 1];
+    const defaults = automationStepDefaults(stepKey);
+    if (insert.mode === "trigger" || !draft.nodes.length) {
+      if (defaults.type !== "trigger") {
+        showToast("Choose a trigger", "Start the automation with a trigger step.", true);
+        return;
+      }
+      if (draft.nodes.some((node) => node.type === "trigger")) {
+        showToast("Trigger exists", "Only one trigger is allowed. Add the next step with +.", true);
+        return;
+      }
+      const node = {
+        id: `n_${Date.now().toString(36)}`,
+        type: "trigger",
+        stepKey: defaults.stepKey,
+        title: defaults.title,
+        label: `1. ${defaults.title}`,
+        subtitle: defaults.subtitle,
+        config: defaults.config,
+        x: 80,
+        y: 260,
+      };
+      draft.nodes.push(node);
+      state.automationBuilderSelectedNodeId = node.id;
+      closeAutomationStepPicker();
+      renderCustomAutomationBuilder();
+      return;
+    }
+
+    const after = draft.nodes.find((item) => item.id === insert.afterId);
+    if (!after && insert.mode !== "insert") {
+      showToast("Choose a step", "Select where to add the next step.", true);
+      return;
+    }
+    if (defaults.type === "trigger") {
+      showToast("Trigger already set", "Add a filter, router, or action as the next step.", true);
+      return;
+    }
+
+    const siblings = draft.edges.filter((edge) => edge.from === insert.afterId);
+    const branchOffset = after?.type === "router" ? siblings.length * 140 : 0;
     const node = {
       id: `n_${Date.now().toString(36)}`,
-      type: kind,
-      label: `${count}. ${kind[0].toUpperCase()}${kind.slice(1)}`,
-      subtitle: kind === "trigger" ? "Start here" : kind === "filter" ? "Filter values" : kind === "router" ? "Conditionally run" : "Execute action",
-      x: Number(selected?.x || 60) + 220,
-      y: Number(selected?.y || 240) + (kind === "router" ? 0 : 0),
-      config: "",
+      type: defaults.type,
+      stepKey: defaults.stepKey,
+      title: defaults.title,
+      label: defaults.title,
+      subtitle: defaults.subtitle,
+      config: defaults.config,
+      x: Number(after?.x || 80) + 220,
+      y: Number(after?.y || 260) + (insert.mode === "append" && after?.type === "router" ? (siblings.length ? branchOffset : -70) : 0),
     };
-    draft.nodes.push(node);
-    if (selected) draft.edges.push({ id: `e_${Date.now().toString(36)}`, from: selected.id, to: node.id });
+
+    if (insert.mode === "insert" && insert.edgeId) {
+      const edge = draft.edges.find((item) => item.id === insert.edgeId);
+      if (!edge) {
+        showToast("Connection missing", "That connection is no longer available.", true);
+        return;
+      }
+      const target = draft.nodes.find((item) => item.id === edge.to);
+      node.x = Math.round((Number(after?.x || 80) + Number(target?.x || Number(after?.x || 80) + 220)) / 2);
+      node.y = Math.round((Number(after?.y || 260) + Number(target?.y || 260)) / 2);
+      draft.nodes.push(node);
+      edge.to = node.id;
+      draft.edges.push({ id: `e_${Date.now().toString(36)}`, from: node.id, to: target.id });
+    } else {
+      draft.nodes.push(node);
+      draft.edges.push({ id: `e_${Date.now().toString(36)}`, from: after.id, to: node.id });
+      if (after.type === "router" && siblings.length === 0) {
+        // First router path sits slightly above the trunk for readability.
+        node.y = Number(after.y) - 70;
+      }
+    }
+
+    renumberCustomAutomationNodes(draft);
     state.automationBuilderSelectedNodeId = node.id;
+    closeAutomationStepPicker();
     renderCustomAutomationBuilder();
   }
 
@@ -3932,9 +4128,21 @@
     const draft = state.automationCustomDraft;
     if (!draft || !state.automationBuilderSelectedNodeId) return;
     const id = state.automationBuilderSelectedNodeId;
+    const incoming = draft.edges.filter((edge) => edge.to === id);
+    const outgoing = draft.edges.filter((edge) => edge.from === id);
     draft.nodes = draft.nodes.filter((item) => item.id !== id);
     draft.edges = draft.edges.filter((edge) => edge.from !== id && edge.to !== id);
+    // Reconnect a single-parent / single-child chain so deleting a middle step keeps the flow.
+    if (incoming.length === 1 && outgoing.length === 1) {
+      draft.edges.push({
+        id: `e_${Date.now().toString(36)}`,
+        from: incoming[0].from,
+        to: outgoing[0].to,
+      });
+    }
+    renumberCustomAutomationNodes(draft);
     state.automationBuilderSelectedNodeId = "";
+    closeAutomationStepPicker();
     renderCustomAutomationBuilder();
   }
 
@@ -4306,6 +4514,7 @@
     state.automationCustomId = "";
     state.automationCustomDraft = null;
     state.automationBuilderSelectedNodeId = "";
+    state.automationBuilderInsert = null;
     state.messageOptInSettings = null;
     state.messageOptInPlatform = "";
     state.messageOptInSettingsLoaded = false;
@@ -24763,7 +24972,13 @@
             state.automationBuilderZoom = 1;
             renderCustomAutomationBuilder();
           },
-          "automation-builder-add": () => addCustomAutomationNode(actionButton.dataset.nodeType || "action"),
+          "automation-builder-open-step-picker": () => openAutomationStepPicker({
+            mode: actionButton.dataset.insertMode || "append",
+            afterId: actionButton.dataset.afterId || "",
+            edgeId: actionButton.dataset.edgeId || "",
+          }),
+          "automation-builder-close-step-picker": () => closeAutomationStepPicker(),
+          "automation-builder-choose-step": () => chooseCustomAutomationStep(actionButton.dataset.stepKey || ""),
           "automation-builder-close-inspector": () => {
             syncCustomAutomationDraftFromDom();
             state.automationBuilderSelectedNodeId = "";
