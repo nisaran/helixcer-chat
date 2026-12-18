@@ -7,7 +7,9 @@ import {
   WHATSAPP_OPT_OUT,
   applyWhatsAppOptInFromInbound,
   assertWhatsAppMarketingAllowed,
+  effectiveWhatsAppOptInStatus,
   getMessageOptInSettings,
+  isWhatsAppMarketingOptedOut,
   messageMatchesOptInPhrase,
   normalizeOptInPhrases,
   normalizeWhatsAppOptInStatus,
@@ -79,6 +81,10 @@ test('phrase helpers normalize and match exact inbound text', () => {
   assert.deepEqual(normalizeOptInPhrases('START, stop\nSTART'), ['START', 'stop']);
   assert.equal(normalizeWhatsAppOptInStatus('opt out'), WHATSAPP_OPT_OUT);
   assert.equal(normalizeWhatsAppOptInStatus('OPT-IN'), WHATSAPP_OPT_IN);
+  assert.equal(effectiveWhatsAppOptInStatus(''), WHATSAPP_OPT_IN);
+  assert.equal(effectiveWhatsAppOptInStatus(null), WHATSAPP_OPT_IN);
+  assert.equal(isWhatsAppMarketingOptedOut(''), false);
+  assert.equal(isWhatsAppMarketingOptedOut(WHATSAPP_OPT_OUT), true);
   assert.equal(messageMatchesOptInPhrase('STOP', ['stop']), true);
   assert.equal(messageMatchesOptInPhrase('please STOP', ['STOP']), false);
 });
@@ -97,6 +103,13 @@ test('settings CRUD and marketing gate honor WhatsApp opt-out', async () => {
   assert.deepEqual(saved.whatsappOptInPhrases, ['START', 'YES']);
   assert.deepEqual(saved.whatsappOptOutPhrases, ['STOP', 'UNSUBSCRIBE']);
 
+  // Empty / Not set is treated as Opt-In.
+  await assert.doesNotReject(() => assertWhatsAppMarketingAllowed({ DB }, workspaceId, 'contact-1', {
+    channel: { connectorType: 'whatsapp_cloud' }
+  }));
+
+  database.prepare(`UPDATE contacts SET whatsapp_opt_in=?3 WHERE workspace_id=?1 AND contact_id=?2`)
+    .run(workspaceId, 'contact-1', WHATSAPP_OPT_IN);
   await assert.doesNotReject(() => assertWhatsAppMarketingAllowed({ DB }, workspaceId, 'contact-1', {
     channel: { connectorType: 'whatsapp_cloud' }
   }));
