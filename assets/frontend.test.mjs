@@ -2028,8 +2028,13 @@ test("Campaign page supports create flow, contact/upload audiences, and expandab
   assert.match(html, /name="campaignAudience"/);
   assert.match(html, /name="campaignIncludeOptOut"/);
   assert.match(html, /Include Opt-out Contacts/);
+  assert.match(html, /id="campaignIncludeOptOutField"[^>]*hidden/);
   assert.match(html, /name="campaignIncludeOptOut" value="no"[^>]*checked/);
   assert.match(app, /includeOptOutContacts/);
+  assert.match(app, /function campaignChannelOptInFeatureEnabled/);
+  assert.match(app, /function campaignAllowsOptOutContactSelection/);
+  assert.match(app, /function renderCampaignIncludeOptOutField/);
+  assert.match(app, /function ensureCampaignMessageOptInSettings/);
   assert.match(app, /function setCampaignIncludeOptOutContacts/);
   assert.match(app, /function applyCampaignUploadOptOutFilter/);
   assert.match(app, /is-opted-out-disabled/);
