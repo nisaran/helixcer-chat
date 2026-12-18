@@ -1823,6 +1823,9 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function canUseCustomAutomations/);
   assert.match(app, /hasPermission\("automation\.custom"\)/);
   assert.match(app, /planAllowsCustomAutomations/);
+  assert.match(app, /function planFeatureList/);
+  assert.match(app, /limit && feature\.enabled/);
+  assert.doesNotMatch(app, /row\.textContent = limit \? `\$\{feature\.label\} \(Limit:/);
   assert.match(app, /customAutomations/);
   assert.match(app, /customAutomations: \[\]/);
   assert.match(app, /async function saveCustomAutomations/);
