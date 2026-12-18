@@ -1762,6 +1762,10 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /\{ value: "exact", label: "Equal to" \}/);
   assert.match(app, /\{ value: "contains", label: "Contains" \}/);
   assert.match(app, /key: "send_interactive_list"/);
+  assert.match(app, /function renderInteractiveListActions/);
+  assert.match(app, /function openInteractiveListView/);
+  assert.match(html, /id="interactiveListViewDialog"/);
+  assert.match(styles, /\.message-interactive-list-action/);
   assert.match(app, /key: "api_request"/);
   assert.match(app, /key: "if_condition"/);
   assert.match(app, /function previousAutomationSampleValues/);
