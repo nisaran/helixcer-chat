@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-custom-automation">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-scratch">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-custom-automation" defer></script>
+  <script src="/assets/app.js?v=20261218-automation-scratch" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1496,15 +1496,28 @@
               <button type="button" title="Zoom in" data-action="automation-builder-zoom-in">+</button>
               <button type="button" title="Zoom out" data-action="automation-builder-zoom-out">−</button>
               <button type="button" title="Fit view" data-action="automation-builder-fit">⊡</button>
-              <span class="automation-builder-tools-sep" aria-hidden="true"></span>
-              <button type="button" title="Add trigger" data-action="automation-builder-add" data-node-type="trigger">▶</button>
-              <button type="button" title="Add filter" data-action="automation-builder-add" data-node-type="filter">▽</button>
-              <button type="button" title="Add router" data-action="automation-builder-add" data-node-type="router">⇢</button>
-              <button type="button" title="Add action" data-action="automation-builder-add" data-node-type="action">⚙</button>
             </aside>
             <div class="automation-builder-canvas-wrap" id="automationBuilderCanvasWrap">
               <svg class="automation-builder-edges" id="automationBuilderEdges" aria-hidden="true"></svg>
               <div class="automation-builder-canvas" id="automationBuilderCanvas"></div>
+              <div class="automation-builder-empty" id="automationBuilderEmpty" hidden>
+                <p class="eyebrow">Start from scratch</p>
+                <strong>Add a trigger to begin</strong>
+                <span class="subtle">Choose what starts this automation, then add filters, routers, and actions with +.</span>
+                <button class="primary-button" type="button" data-action="automation-builder-open-step-picker" data-insert-mode="trigger">Add trigger</button>
+              </div>
+            </div>
+            <div class="automation-step-picker" id="automationStepPicker" hidden>
+              <div class="automation-step-picker-card" role="dialog" aria-labelledby="automationStepPickerTitle">
+                <header>
+                  <div>
+                    <p class="eyebrow" id="automationStepPickerEyebrow">Add step</p>
+                    <strong id="automationStepPickerTitle">Choose what happens next</strong>
+                  </div>
+                  <button type="button" class="icon-button" data-action="automation-builder-close-step-picker" aria-label="Close">×</button>
+                </header>
+                <div class="automation-step-picker-list" id="automationStepPickerList"></div>
+              </div>
             </div>
             <aside class="automation-builder-inspector" id="automationBuilderInspector" hidden>
               <header>

@@ -3531,12 +3531,6 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   cursor: pointer;
 }
 .automation-builder-tools button:hover { border-color: #cfc3f5; color: var(--brand-deep); }
-.automation-builder-tools-sep {
-  display: block;
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--line);
-}
 .automation-builder-canvas-wrap {
   position: relative;
   overflow: auto;
@@ -3548,6 +3542,117 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
     #f3f5f8;
   background-size: 24px 24px;
   min-height: 520px;
+}
+.automation-builder-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.automation-builder-empty[hidden] { display: none !important; }
+.automation-builder-empty .eyebrow { margin: 0; }
+.automation-builder-empty strong { font-size: 18px; letter-spacing: -.3px; }
+.automation-builder-empty .subtle { max-width: 42ch; margin: 0; }
+.automation-builder-empty .primary-button { pointer-events: auto; margin-top: 6px; }
+.automation-step-picker {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(23, 32, 51, .28);
+}
+.automation-step-picker[hidden] { display: none !important; }
+.automation-builder-layout { position: relative; }
+.automation-step-picker-card {
+  width: min(420px, 100%);
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(23, 32, 51, .2);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+.automation-step-picker-card header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.automation-step-picker-card .eyebrow { margin: 0 0 2px; }
+.automation-step-picker-list { display: grid; gap: 8px; }
+.automation-step-picker-group {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.automation-step-picker-option {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfcfd;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.automation-step-picker-option:hover,
+.automation-step-picker-option:focus-visible {
+  border-color: #cfc3f5;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(109, 59, 234, .08);
+}
+.automation-step-picker-option .automation-flow-node-icon {
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+  box-shadow: none;
+}
+.automation-step-picker-option .automation-flow-node-icon.is-trigger { background: #1f9d57; }
+.automation-step-picker-option .automation-flow-node-icon.is-filter,
+.automation-step-picker-option .automation-flow-node-icon.is-router { background: #2f6fed; }
+.automation-step-picker-option .automation-flow-node-icon.is-action { background: #e11d48; }
+.automation-step-picker-option strong { display: block; font-size: 13px; }
+.automation-step-picker-option span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.automation-flow-add {
+  position: absolute;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid #c9cfe0;
+  background: #fff;
+  color: var(--brand-deep);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(23, 32, 51, .12);
+}
+.automation-flow-add:hover,
+.automation-flow-add:focus-visible {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.automation-flow-add.is-on-edge {
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
 }
 .automation-builder-edges {
   position: absolute;
