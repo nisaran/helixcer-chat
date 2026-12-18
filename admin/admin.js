@@ -8,7 +8,19 @@ const state = {
   tab: 'clients',
   notifications: [],
   notificationWorkspaces: [],
-  bills: { items: [], page: 1, pageSize: '100', total: 0, totalPages: 1, loading: false }
+  bills: {
+    items: [],
+    page: 1,
+    pageSize: '100',
+    total: 0,
+    totalPages: 1,
+    loading: false,
+    clientIds: [],
+    paymentStatuses: [],
+    clientOptions: [],
+    clientFilterReady: false,
+    paymentFilterReady: false
+  }
 };
 const $ = id => document.getElementById(id);
 
@@ -2031,12 +2043,14 @@ function formatBillAmount(item) {
 
 function billsQuery() {
   const params = new URLSearchParams();
-  const workspaceId = $('billsClientFilter')?.value || '';
-  const paymentStatus = $('billsPaymentStatusFilter')?.value || '';
+  (state.bills.clientIds || []).forEach((workspaceId) => {
+    if (workspaceId) params.append('workspaceId', workspaceId);
+  });
+  (state.bills.paymentStatuses || []).forEach((paymentStatus) => {
+    if (paymentStatus) params.append('paymentStatus', paymentStatus);
+  });
   const dateFrom = $('billsDateFrom')?.value || '';
   const dateTo = $('billsDateTo')?.value || '';
-  if (workspaceId) params.set('workspaceId', workspaceId);
-  if (paymentStatus) params.set('paymentStatus', paymentStatus);
   if (dateFrom) params.set('dateFrom', dateFrom);
   if (dateTo) params.set('dateTo', dateTo);
   params.set('page', String(state.bills.page || 1));
@@ -2044,24 +2058,154 @@ function billsQuery() {
   return params;
 }
 
-async function ensureBillsClientOptions() {
-  const select = $('billsClientFilter');
-  if (!select || select.dataset.loaded === '1') return;
-  const data = await api('/api/platform/clients');
-  const current = select.value;
-  select.replaceChildren();
-  const all = document.createElement('option');
-  all.value = '';
-  all.textContent = 'All clients';
-  select.append(all);
-  (data.items || []).forEach(item => {
-    const option = document.createElement('option');
-    option.value = item.workspaceId;
-    option.textContent = item.name || item.workspaceId;
-    select.append(option);
+function multiFilterLabel(root, selectedValues, options) {
+  const placeholder = root?.dataset.placeholder || 'All';
+  if (!selectedValues.length) return placeholder;
+  if (selectedValues.length === 1) {
+    const match = options.find((item) => item.value === selectedValues[0]);
+    return match?.label || selectedValues[0];
+  }
+  return `${selectedValues.length} selected`;
+}
+
+function closeMultiFilter(root) {
+  if (!root) return;
+  const panel = root.querySelector('.multi-filter-panel');
+  const trigger = root.querySelector('.multi-filter-trigger');
+  const search = root.querySelector('.multi-filter-search');
+  if (panel) panel.hidden = true;
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  if (search) search.value = '';
+  root.classList.remove('is-open');
+}
+
+function renderMultiFilterOptions(root, options, selectedValues, query = '') {
+  const menu = root?.querySelector('.multi-filter-options');
+  if (!menu) return;
+  menu.replaceChildren();
+  const needle = String(query || '').trim().toLowerCase();
+  const filtered = options.filter((item) => {
+    if (!needle) return true;
+    return String(item.label || '').toLowerCase().includes(needle)
+      || String(item.value || '').toLowerCase().includes(needle);
   });
-  select.value = current;
-  select.dataset.loaded = '1';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'multi-filter-empty';
+    empty.textContent = 'No matches';
+    menu.append(empty);
+    return;
+  }
+  filtered.forEach((item) => {
+    const option = document.createElement('label');
+    option.className = 'multi-filter-option';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = item.value;
+    checkbox.checked = selectedValues.includes(item.value);
+    checkbox.addEventListener('change', () => {
+      const next = new Set(selectedValues);
+      if (checkbox.checked) next.add(item.value);
+      else next.delete(item.value);
+      const values = options.map((row) => row.value).filter((value) => next.has(value));
+      root.dispatchEvent(new CustomEvent('multi-filter-change', { detail: { values }, bubbles: true }));
+    });
+    const text = document.createElement('span');
+    text.textContent = item.label;
+    option.append(checkbox, text);
+    menu.append(option);
+  });
+}
+
+function syncMultiFilter(root, options, selectedValues) {
+  if (!root) return;
+  const label = root.querySelector('.multi-filter-label');
+  if (label) label.textContent = multiFilterLabel(root, selectedValues, options);
+  const search = root.querySelector('.multi-filter-search');
+  renderMultiFilterOptions(root, options, selectedValues, search?.value || '');
+}
+
+function mountMultiFilter(root, {
+  getOptions,
+  getSelected,
+  setSelected
+} = {}) {
+  if (!root || root.dataset.mounted === '1') return;
+  const trigger = root.querySelector('.multi-filter-trigger');
+  const panel = root.querySelector('.multi-filter-panel');
+  const search = root.querySelector('.multi-filter-search');
+  if (!trigger || !panel) return;
+  const refresh = () => syncMultiFilter(root, getOptions?.() || [], getSelected?.() || []);
+  trigger.addEventListener('click', () => {
+    const open = panel.hidden;
+    document.querySelectorAll('.multi-filter.is-open').forEach((node) => {
+      if (node !== root) closeMultiFilter(node);
+    });
+    if (open) {
+      panel.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      root.classList.add('is-open');
+      refresh();
+      search?.focus();
+    } else {
+      closeMultiFilter(root);
+    }
+  });
+  search?.addEventListener('input', () => {
+    renderMultiFilterOptions(root, getOptions?.() || [], getSelected?.() || [], search.value);
+  });
+  root.addEventListener('multi-filter-change', (event) => {
+    setSelected?.(event.detail?.values || []);
+    refresh();
+  });
+  document.addEventListener('click', (event) => {
+    if (!root.contains(event.target)) closeMultiFilter(root);
+  });
+  root.dataset.mounted = '1';
+  refresh();
+}
+
+function ensureBillsFilterWidgets() {
+  mountMultiFilter($('billsClientFilter'), {
+    getOptions: () => state.bills.clientOptions || [],
+    getSelected: () => state.bills.clientIds || [],
+    setSelected: (values) => { state.bills.clientIds = values; }
+  });
+  mountMultiFilter($('billsPaymentStatusFilter'), {
+    getOptions: () => ([
+      { value: 'paid', label: 'Paid' },
+      { value: 'unpaid', label: 'Unpaid' }
+    ]),
+    getSelected: () => state.bills.paymentStatuses || [],
+    setSelected: (values) => { state.bills.paymentStatuses = values; }
+  });
+  state.bills.paymentFilterReady = true;
+}
+
+async function ensureBillsClientOptions() {
+  ensureBillsFilterWidgets();
+  if (state.bills.clientFilterReady) {
+    syncMultiFilter($('billsClientFilter'), state.bills.clientOptions, state.bills.clientIds);
+    syncMultiFilter($('billsPaymentStatusFilter'), [
+      { value: 'paid', label: 'Paid' },
+      { value: 'unpaid', label: 'Unpaid' }
+    ], state.bills.paymentStatuses);
+    return;
+  }
+  const data = await api('/api/platform/clients');
+  state.bills.clientOptions = (data.items || []).map((item) => ({
+    value: item.workspaceId,
+    label: item.name || item.workspaceId
+  }));
+  state.bills.clientIds = (state.bills.clientIds || []).filter((id) => (
+    state.bills.clientOptions.some((item) => item.value === id)
+  ));
+  state.bills.clientFilterReady = true;
+  syncMultiFilter($('billsClientFilter'), state.bills.clientOptions, state.bills.clientIds);
+  syncMultiFilter($('billsPaymentStatusFilter'), [
+    { value: 'paid', label: 'Paid' },
+    { value: 'unpaid', label: 'Unpaid' }
+  ], state.bills.paymentStatuses);
 }
 
 function renderBills() {
@@ -2482,10 +2626,17 @@ $('billsExport')?.addEventListener('click', event => {
   exportBillsExcel(event.currentTarget).catch(() => {});
 });
 $('billsClearFilters')?.addEventListener('click', () => {
-  if ($('billsClientFilter')) $('billsClientFilter').value = '';
-  if ($('billsPaymentStatusFilter')) $('billsPaymentStatusFilter').value = '';
+  state.bills.clientIds = [];
+  state.bills.paymentStatuses = [];
   if ($('billsDateFrom')) $('billsDateFrom').value = '';
   if ($('billsDateTo')) $('billsDateTo').value = '';
+  closeMultiFilter($('billsClientFilter'));
+  closeMultiFilter($('billsPaymentStatusFilter'));
+  syncMultiFilter($('billsClientFilter'), state.bills.clientOptions, state.bills.clientIds);
+  syncMultiFilter($('billsPaymentStatusFilter'), [
+    { value: 'paid', label: 'Paid' },
+    { value: 'unpaid', label: 'Unpaid' }
+  ], state.bills.paymentStatuses);
   loadBills();
 });
 $('billsPageSize')?.addEventListener('change', event => {

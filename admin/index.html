@@ -7,8 +7,8 @@
   <meta name="helixcer-api-base" content="https://api.chat.helixcer.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.chat.helixcer.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Helixcer Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20261218-admin-bills-export">
-  <script src="/admin.js?v=20261218-admin-bills-export" defer></script>
+  <link rel="stylesheet" href="/admin.css?v=20261218-admin-bills-filters">
+  <script src="/admin.js?v=20261218-admin-bills-filters" defer></script>
   <link rel="icon" href="/assets/helixcer-chat-32.png?v=20261211-billing-locale" type="image/png">
 </head>
 <body>
@@ -81,32 +81,42 @@
 
       <section data-panel="bills" hidden>
         <div class="toolbar bills-toolbar">
-          <select class="input select" id="billsClientFilter" aria-label="Filter by client">
-            <option value="">All clients</option>
-          </select>
-          <select class="input select" id="billsPaymentStatusFilter" aria-label="Filter by payment status">
-            <option value="">All payment statuses</option>
-            <option value="paid">Paid</option>
-            <option value="unpaid">Unpaid</option>
-          </select>
-          <label class="field bills-date-field">From
+          <div class="multi-filter" id="billsClientFilter" data-placeholder="All clients">
+            <button class="multi-filter-trigger input" type="button" aria-label="Filter by client" aria-haspopup="listbox" aria-expanded="false">
+              <span class="multi-filter-label">All clients</span>
+            </button>
+            <div class="multi-filter-panel" hidden>
+              <input class="input multi-filter-search" type="search" placeholder="Search clients" aria-label="Search clients" autocomplete="off">
+              <div class="multi-filter-options" role="listbox" aria-multiselectable="true"></div>
+            </div>
+          </div>
+          <div class="multi-filter" id="billsPaymentStatusFilter" data-placeholder="All payment statuses">
+            <button class="multi-filter-trigger input" type="button" aria-label="Filter by payment status" aria-haspopup="listbox" aria-expanded="false">
+              <span class="multi-filter-label">All payment statuses</span>
+            </button>
+            <div class="multi-filter-panel" hidden>
+              <input class="input multi-filter-search" type="search" placeholder="Search statuses" aria-label="Search payment statuses" autocomplete="off">
+              <div class="multi-filter-options" role="listbox" aria-multiselectable="true"></div>
+            </div>
+          </div>
+          <label class="bills-inline-field">
+            <span class="bills-inline-label">From</span>
             <input class="input" id="billsDateFrom" type="date" aria-label="Bill date from">
           </label>
-          <label class="field bills-date-field">To
+          <label class="bills-inline-field">
+            <span class="bills-inline-label">To</span>
             <input class="input" id="billsDateTo" type="date" aria-label="Bill date to">
           </label>
           <button class="button button-secondary" type="button" id="billsApplyFilters">Apply</button>
           <button class="button button-quiet" type="button" id="billsClearFilters">Clear</button>
+          <button class="button button-secondary" type="button" id="billsExport">Export Excel</button>
+          <span class="chip" id="billsCountChip">0</span>
         </div>
         <section class="surface">
           <div class="surface-head">
             <div>
               <h2>Bills</h2>
               <p class="copy">Tax invoices across client workspaces. Dates filter by bill date, not the service period.</p>
-            </div>
-            <div class="surface-head-actions">
-              <button class="button button-secondary" type="button" id="billsExport">Export Excel</button>
-              <span class="chip" id="billsCountChip">0</span>
             </div>
           </div>
           <p class="empty" id="billsLoading" hidden>Loading bills…</p>
