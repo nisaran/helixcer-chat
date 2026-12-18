@@ -2989,6 +2989,9 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .campaign-choice-row { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .campaign-choice { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 11px; }
+.campaign-include-optout-field { margin-top: 12px; }
+.campaign-contact-item.is-opted-out-disabled { opacity: 0.55; }
+.campaign-contact-item.is-opted-out-disabled input { cursor: not-allowed; }
 .campaign-channel-picker { position: relative; margin-top: 4px; }
 .campaign-channel-trigger {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;

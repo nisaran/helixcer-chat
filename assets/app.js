@@ -122,6 +122,7 @@
       recipientPage: 1,
       recipientPageSize: 20,
       audienceSource: "contacts",
+      includeOptOutContacts: false,
       uploadMode: "file",
       uploadHeaders: [],
       uploadRows: [],
@@ -17546,7 +17547,7 @@
   function resetCampaignCreateForm() {
     $("campaignCreateForm")?.reset();
     Object.assign(state.campaigns, {
-      audienceSource: "contacts", uploadMode: "file", uploadHeaders: [], uploadRows: [],
+      audienceSource: "contacts", includeOptOutContacts: false, uploadMode: "file", uploadHeaders: [], uploadRows: [],
       fieldMapping: { displayName: "", profileId: "", company: "", tags: "" },
       selectedContactIds: new Set(), audienceContactIds: new Set(),
       audienceSearch: "", contactCandidates: [], channelSearch: "", channelMenuOpen: false,
@@ -17565,12 +17566,105 @@
     renderCampaignCreateForm();
   }
 
+  function campaignIncludeOptOutContacts() {
+    return state.campaigns.includeOptOutContacts === true;
+  }
+
+  function isCampaignContactOptedOut(contact) {
+    return normalizeWhatsAppOptInValue(contact?.whatsappOptIn) === "Opt-Out";
+  }
+
+  function campaignProfileDigits(value) {
+    return String(value || "").replace(/\D/g, "");
+  }
+
+  function campaignContactMatchesProfile(contact, profileId) {
+    const digits = campaignProfileDigits(profileId);
+    if (!digits) return false;
+    const ids = contactPlatformIds(contact);
+    if (Object.values(ids).some((id) => campaignProfileDigits(id) === digits)) return true;
+    return campaignProfileDigits(contact?.phone) === digits;
+  }
+
+  function findOptedOutCampaignContactByProfile(profileId) {
+    return campaignContactPool().find((contact) =>
+      isCampaignContactOptedOut(contact) && campaignContactMatchesProfile(contact, profileId)) || null;
+  }
+
+  function isCampaignAudienceRowOptedOut(rowKey) {
+    const { contactId } = parseCampaignAudienceRowKey(rowKey);
+    const contact = findCampaignContact(contactId);
+    return isCampaignContactOptedOut(contact);
+  }
+
+  function pruneCampaignOptedOutSelections() {
+    if (campaignIncludeOptOutContacts()) return false;
+    let changed = false;
+    const nextSelected = new Set();
+    for (const key of state.campaigns.selectedContactIds) {
+      if (isCampaignAudienceRowOptedOut(key)) { changed = true; continue; }
+      nextSelected.add(key);
+    }
+    const nextAudience = new Set();
+    for (const key of state.campaigns.audienceContactIds) {
+      if (isCampaignAudienceRowOptedOut(key)) { changed = true; continue; }
+      nextAudience.add(key);
+    }
+    state.campaigns.selectedContactIds = nextSelected;
+    state.campaigns.audienceContactIds = nextAudience;
+    return changed;
+  }
+
+  function setCampaignIncludeOptOutContacts(include, { silent = false } = {}) {
+    state.campaigns.includeOptOutContacts = include === true;
+    document.querySelectorAll('input[name="campaignIncludeOptOut"]').forEach((input) => {
+      input.checked = input.value === (include ? "yes" : "no");
+    });
+    if (!silent) {
+      pruneCampaignOptedOutSelections();
+      renderCampaignContactPicker();
+      renderCampaignSelectedContacts();
+    }
+  }
+
+  function filterCampaignUploadRowsExcludingOptOut(rows, fieldMapping = state.campaigns.fieldMapping) {
+    const header = String(fieldMapping?.profileId || "").trim();
+    if (!header || !Array.isArray(rows) || !rows.length) return { rows: rows || [], skipped: 0 };
+    const kept = [];
+    let skipped = 0;
+    for (const row of rows) {
+      const profileId = String(row?.[header] ?? "").trim();
+      if (profileId && findOptedOutCampaignContactByProfile(profileId)) {
+        skipped += 1;
+        continue;
+      }
+      kept.push(row);
+    }
+    return { rows: kept, skipped };
+  }
+
+  function applyCampaignUploadOptOutFilter({ toast = false } = {}) {
+    const before = state.campaigns.uploadRows.length;
+    const { rows, skipped } = filterCampaignUploadRowsExcludingOptOut(state.campaigns.uploadRows);
+    state.campaigns.uploadRows = rows;
+    if (toast && skipped) {
+      showToast(
+        "Opt-out contacts excluded",
+        `${skipped.toLocaleString()} opted-out contact${skipped === 1 ? "" : "s"} removed from the upload.`,
+      );
+    } else if (toast && before && !skipped) {
+      /* no-op */
+    }
+    return skipped;
+  }
+
   function renderCampaignCreateForm() {
     renderCampaignChannelPicker();
     const audience = state.campaigns.audienceSource === "upload" ? "upload" : "contacts";
     document.querySelectorAll('input[name="campaignAudience"]').forEach((input) => {
       input.checked = input.value === audience;
     });
+    setCampaignIncludeOptOutContacts(campaignIncludeOptOutContacts(), { silent: true });
     $("campaignContactsAudience").hidden = audience !== "contacts";
     $("campaignUploadAudience").hidden = audience !== "upload";
     const uploadMode = state.campaigns.uploadMode === "url" ? "url" : "file";
@@ -17645,15 +17739,21 @@
     } else if (!rows.length) {
       host.innerHTML = `<div class="campaign-empty-state">No contacts match these filters.</div>`;
     } else {
+      const allowOptOut = campaignIncludeOptOutContacts();
       for (const item of pageItems) {
         const row = document.createElement("label");
-        row.className = "campaign-contact-item";
+        const optedOut = isCampaignContactOptedOut(item.contact);
+        const selectionDisabled = loading || (optedOut && !allowOptOut);
+        row.className = `campaign-contact-item${selectionDisabled && optedOut ? " is-opted-out-disabled" : ""}`;
+        if (optedOut && !allowOptOut) {
+          row.title = "Opted out — turn on Include Opt-out Contacts to select";
+        }
         const checked = state.campaigns.selectedContactIds.has(item.rowKey);
         const messagingId = item.profileId || "—";
         const platformLabel = campaignPlatformLabel(item.platform);
         const company = String(item.contact.company || "").trim() || "—";
         const tags = campaignContactTagsLabel(item.contact);
-        row.innerHTML = `<span class="campaign-contact-check"><input type="checkbox" data-campaign-row-key="${escapeHtml(item.rowKey)}" ${checked ? "checked" : ""} ${loading ? "disabled" : ""}></span>
+        row.innerHTML = `<span class="campaign-contact-check"><input type="checkbox" data-campaign-row-key="${escapeHtml(item.rowKey)}" ${checked ? "checked" : ""} ${selectionDisabled ? "disabled" : ""}></span>
           <span class="campaign-contact-name" title="${escapeHtml(item.contact.displayName || "Contact")}">${escapeHtml(item.contact.displayName || "Contact")}</span>
           <span class="campaign-contact-platform" title="${escapeHtml(platformLabel)}">${escapeHtml(platformLabel)}</span>
           <span class="campaign-contact-id" title="${escapeHtml(messagingId)}">${escapeHtml(messagingId)}</span>
@@ -17664,10 +17764,13 @@
     }
     const selectAll = $("campaignContactSelectAll");
     if (selectAll) {
-      const filteredKeys = rows.map((item) => item.rowKey);
-      selectAll.disabled = loading || filteredKeys.length < 1;
-      selectAll.checked = !loading && filteredKeys.length > 0 && filteredKeys.every((key) => state.campaigns.selectedContactIds.has(key));
-      selectAll.indeterminate = !selectAll.checked && filteredKeys.some((key) => state.campaigns.selectedContactIds.has(key));
+      const allowOptOut = campaignIncludeOptOutContacts();
+      const selectableKeys = rows
+        .filter((item) => allowOptOut || !isCampaignContactOptedOut(item.contact))
+        .map((item) => item.rowKey);
+      selectAll.disabled = loading || selectableKeys.length < 1;
+      selectAll.checked = !loading && selectableKeys.length > 0 && selectableKeys.every((key) => state.campaigns.selectedContactIds.has(key));
+      selectAll.indeterminate = !selectAll.checked && selectableKeys.some((key) => state.campaigns.selectedContactIds.has(key));
       selectAll.title = loading ? "Loading all contacts…" : "Select all filtered contacts";
     }
     const meta = $("campaignContactListMeta");
@@ -17724,8 +17827,14 @@
   }
 
   function addSelectedContactsToCampaign() {
+    const allowOptOut = campaignIncludeOptOutContacts();
     let added = 0;
+    let skippedOptOut = 0;
     for (const rowKey of state.campaigns.selectedContactIds) {
+      if (!allowOptOut && isCampaignAudienceRowOptedOut(rowKey)) {
+        skippedOptOut += 1;
+        continue;
+      }
       if (state.campaigns.audienceContactIds.has(rowKey)) continue;
       state.campaigns.audienceContactIds.add(rowKey);
       added += 1;
@@ -17733,6 +17842,9 @@
     state.campaigns.selectedContactIds = new Set();
     renderCampaignContactPicker();
     renderCampaignSelectedContacts();
+    if (skippedOptOut) {
+      showToast("Opt-out contacts skipped", `${skippedOptOut} opted-out contact(s) were not added.`, true);
+    }
     showToast("Contacts added", `${added} contact(s) added to the campaign.`);
   }
 
@@ -18456,11 +18568,18 @@
       company: lower.company || "",
       tags: lower.tags || lower.tag || "",
     };
+    const skipped = applyCampaignUploadOptOutFilter();
     renderCampaignFieldMapping();
     renderCampaignUploadPreview();
     if (isWhatsAppCampaignChannel()) renderCampaignTemplateVariables();
     else renderCampaignTextVariables();
-    showToast("Contacts loaded", `${state.campaigns.uploadRows.length} rows from ${fileName}.`);
+    const loaded = state.campaigns.uploadRows.length;
+    showToast(
+      "Contacts loaded",
+      skipped
+        ? `${loaded.toLocaleString()} rows from ${fileName} (${skipped.toLocaleString()} opted-out excluded).`
+        : `${loaded.toLocaleString()} rows from ${fileName}.`,
+    );
   }
 
   function campaignAppliedFilterSummary() {
@@ -18512,10 +18631,12 @@
 
   function collectCampaignRecipients() {
     const audienceSource = state.campaigns.audienceSource === "upload" ? "upload" : "contacts";
+    const allowOptOut = campaignIncludeOptOutContacts();
     let recipients = [];
     if (audienceSource === "contacts") {
       const seen = new Set();
       for (const rowKey of state.campaigns.audienceContactIds) {
+        if (!allowOptOut && isCampaignAudienceRowOptedOut(rowKey)) continue;
         const { contactId } = parseCampaignAudienceRowKey(rowKey);
         if (!contactId || seen.has(contactId)) continue;
         seen.add(contactId);
@@ -18523,18 +18644,21 @@
       }
       if (!recipients.length) throw new Error("Select contacts and add them to the campaign list.");
     } else {
-      if (!state.campaigns.uploadRows.length) throw new Error("Upload a CSV or load a CSV URL first.");
       if (!state.campaigns.fieldMapping.profileId) throw new Error("Map a CSV column to Messaging ID / Phone.");
+      applyCampaignUploadOptOutFilter();
+      if (!state.campaigns.uploadRows.length) throw new Error("Upload a CSV or load a CSV URL first.");
       recipients = state.campaigns.uploadRows.map((row) => ({ row }));
     }
     return { audienceSource, recipients };
   }
 
   async function buildCampaignPayload({ name, channel, audienceSource, recipients, scheduledAt = "" }) {
+    const includeOptOutContacts = campaignIncludeOptOutContacts();
     const payload = {
       name,
       channelId: channel.channelId,
       audienceSource,
+      includeOptOutContacts,
       recipients,
       fieldMapping: {
         ...(audienceSource === "upload" ? state.campaigns.fieldMapping : {}),
@@ -18543,6 +18667,7 @@
           channelName: channel.name || channel.channelId,
           channelIdentifier: campaignChannelIdentifier(channel),
           filters: audienceSource === "contacts" ? campaignAppliedFilterSummary() : [],
+          includeOptOutContacts,
         },
       },
     };
@@ -24533,6 +24658,12 @@
         renderCampaignCreateForm();
       });
     });
+    document.querySelectorAll('input[name="campaignIncludeOptOut"]').forEach((input) => {
+      input.addEventListener("change", () => {
+        if (!input.checked) return;
+        setCampaignIncludeOptOutContacts(input.value === "yes");
+      });
+    });
     document.querySelectorAll('input[name="campaignUploadMode"]').forEach((input) => {
       input.addEventListener("change", () => {
         if (!input.checked) return;
@@ -24595,16 +24726,26 @@
       renderCampaignSelectedContacts();
     });
     $("campaignContactSelectAll")?.addEventListener("change", (event) => {
-      const keys = (state.campaigns.contactCandidates || []).map((item) => item.rowKey || item.contactId).filter(Boolean);
+      const allowOptOut = campaignIncludeOptOutContacts();
+      const keys = (state.campaigns.contactCandidates || [])
+        .filter((item) => allowOptOut || !isCampaignContactOptedOut(item.contact))
+        .map((item) => item.rowKey || item.contactId)
+        .filter(Boolean);
       if (event.target.checked) keys.forEach((key) => state.campaigns.selectedContactIds.add(key));
       else keys.forEach((key) => state.campaigns.selectedContactIds.delete(key));
       renderCampaignContactPicker();
     });
     $("campaignContactList")?.addEventListener("change", (event) => {
       const input = event.target.closest("[data-campaign-row-key]");
-      if (!input) return;
+      if (!input || input.disabled) return;
       const key = input.dataset.campaignRowKey;
       if (!key) return;
+      if (!campaignIncludeOptOutContacts() && isCampaignAudienceRowOptedOut(key)) {
+        input.checked = false;
+        state.campaigns.selectedContactIds.delete(key);
+        renderCampaignContactPicker();
+        return;
+      }
       if (input.checked) state.campaigns.selectedContactIds.add(key);
       else state.campaigns.selectedContactIds.delete(key);
       renderCampaignContactPicker();
@@ -24622,6 +24763,7 @@
       const select = event.target.closest("[data-campaign-csv-column]");
       if (!select) return;
       assignCampaignCsvColumnField(select.dataset.campaignCsvColumn, select.value || "");
+      applyCampaignUploadOptOutFilter({ toast: true });
       renderCampaignFieldMapping();
       renderCampaignUploadPreview();
       if (isWhatsAppCampaignChannel()) renderCampaignTemplateVariables();

@@ -254,7 +254,8 @@ import {
   assertWhatsAppMarketingAllowed,
   getMessageOptInSettings,
   normalizeWhatsAppOptInStatus,
-  updateMessageOptInSettings
+  updateMessageOptInSettings,
+  WHATSAPP_OPT_OUT
 } from './message-opt-in.js';
 import {
   INTERAKT_SOURCE,
@@ -14666,12 +14667,38 @@ function parseCampaignScheduledAt(value) {
   return iso;
 }
 
+function campaignIncludeOptOutFromMapping(fieldMapping) {
+  const details = isPlainObject(fieldMapping?.__campaignDetails) ? fieldMapping.__campaignDetails : {};
+  return details.includeOptOutContacts === true;
+}
+
+async function isExistingWhatsAppOptOutProfile(env, workspaceId, profileId) {
+  const raw = String(profileId || '').trim();
+  if (!raw) return false;
+  const digits = raw.replace(/\D/g, '');
+  try {
+    const row = await env.DB.prepare(`
+      SELECT c.whatsapp_opt_in
+      FROM contact_identities ci
+      JOIN contacts c ON c.workspace_id=ci.workspace_id AND c.contact_id=ci.contact_id
+      WHERE ci.workspace_id=?1
+        AND ci.platform='whatsapp'
+        AND (ci.profile_id=?2 OR (?3!='' AND ci.profile_id=?3))
+      LIMIT 1
+    `).bind(workspaceId, raw, digits).first();
+    return normalizeWhatsAppOptInStatus(row?.whatsapp_opt_in) === WHATSAPP_OPT_OUT;
+  } catch (error) {
+    if (/no such column|no such table/i.test(String(error?.message || error))) return false;
+    throw error;
+  }
+}
+
 function validateCampaignPayload(payload) {
   if (!isPlainObject(payload)) throw httpError(400, 'Campaign must be a JSON object.');
   rejectUnknownKeys(payload, new Set([
     'name', 'channelId', 'audienceSource', 'recipients', 'fieldMapping',
     'messageType', 'template', 'variableMappings', 'text', 'textVariables', 'previewText', 'mediaPreview',
-    'uploading', 'scheduledAt'
+    'uploading', 'scheduledAt', 'includeOptOutContacts'
   ]), 'campaign');
   const name = cleanRequired(payload.name, 'Campaign name', 120);
   const channelId = cleanId(payload.channelId, 'Channel ID');
@@ -14688,6 +14715,15 @@ function validateCampaignPayload(payload) {
   }
   const fieldMapping = payload.fieldMapping === undefined ? {} : payload.fieldMapping;
   if (!isPlainObject(fieldMapping)) throw httpError(400, 'Field mapping must be an object.');
+  const includeOptOutContacts = payload.includeOptOutContacts === true
+    || campaignIncludeOptOutFromMapping(fieldMapping);
+  const nextFieldMapping = {
+    ...fieldMapping,
+    __campaignDetails: {
+      ...(isPlainObject(fieldMapping.__campaignDetails) ? fieldMapping.__campaignDetails : {}),
+      includeOptOutContacts
+    }
+  };
   const variableMappings = payload.variableMappings === undefined ? [] : payload.variableMappings;
   if (!Array.isArray(variableMappings) || variableMappings.length > 100) {
     throw httpError(400, 'Variable mappings must be an array with no more than 100 items.');
@@ -14719,9 +14755,10 @@ function validateCampaignPayload(payload) {
     name,
     channelId,
     audienceSource,
+    includeOptOutContacts,
     messageType,
     recipients: payload.recipients,
-    fieldMapping,
+    fieldMapping: nextFieldMapping,
     variableMappings,
     textVariables,
     template,
@@ -14734,14 +14771,30 @@ function validateCampaignPayload(payload) {
 
 async function prepareCampaignRecipientRows(env, workspaceId, input) {
   const recipientRows = [];
+  const includeOptOutContacts = input.includeOptOutContacts === true
+    || campaignIncludeOptOutFromMapping(input.fieldMapping);
   for (const [index, raw] of input.recipients.entries()) {
     if (!isPlainObject(raw)) throw httpError(400, `Recipient ${index + 1} must be an object.`);
     if (input.audienceSource === 'contacts') {
       rejectUnknownKeys(raw, new Set(['contactId']), `recipient ${index + 1}`);
       const contactId = cleanId(raw.contactId, 'Contact ID');
-      const contact = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json FROM contacts
-        WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, contactId).first();
+      let contact;
+      try {
+        contact = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json,whatsapp_opt_in FROM contacts
+          WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, contactId).first();
+      } catch (error) {
+        if (/no such column/i.test(String(error?.message || error))) {
+          contact = await env.DB.prepare(`SELECT contact_id,display_name,company,tags_json FROM contacts
+            WHERE workspace_id=?1 AND contact_id=?2`).bind(workspaceId, contactId).first();
+        } else {
+          throw error;
+        }
+      }
       if (!contact) throw httpError(404, `Contact not found for recipient ${index + 1}.`);
+      if (!includeOptOutContacts
+        && normalizeWhatsAppOptInStatus(contact.whatsapp_opt_in) === WHATSAPP_OPT_OUT) {
+        throw httpError(409, `Contact ${contact.display_name || contactId} has opted out of WhatsApp campaigns.`);
+      }
       recipientRows.push({
         recipientId: crypto.randomUUID(),
         contactId,
@@ -14753,6 +14806,10 @@ async function prepareCampaignRecipientRows(env, workspaceId, input) {
       rejectUnknownKeys(raw, new Set(['row', 'displayName', 'profileId', 'company', 'tags']), `recipient ${index + 1}`);
       const row = isPlainObject(raw.row) ? raw.row : {};
       const mapped = mapUploadRecipient(row, input.fieldMapping, index);
+      // Bulk upload always excludes contacts that already opted out.
+      if (await isExistingWhatsAppOptOutProfile(env, workspaceId, mapped.profileId)) {
+        continue;
+      }
       recipientRows.push({
         recipientId: crypto.randomUUID(),
         contactId: '',
@@ -14791,6 +14848,11 @@ async function createCampaign(env, workspaceId, payload, principal) {
   const now = new Date().toISOString();
   const campaignId = crypto.randomUUID();
   const recipientRows = await prepareCampaignRecipientRows(env, workspaceId, input);
+  if (!recipientRows.length && !input.uploading) {
+    throw httpError(400, input.audienceSource === 'upload'
+      ? 'No recipients left after excluding opted-out contacts.'
+      : 'Select at least one recipient.');
+  }
   const scheduledAt = input.scheduledAt || '';
   const campaignStatus = scheduledAt ? 'scheduled' : 'queued';
   const jobState = input.uploading ? 'uploading' : (scheduledAt ? 'scheduled' : 'active');
@@ -14995,7 +15057,13 @@ async function appendCampaignRecipients(env, workspaceId, campaignId, payload, p
   const job = await env.DB.prepare('SELECT state FROM campaign_jobs WHERE workspace_id=?1 AND campaign_id=?2').bind(workspaceId,campaignId).first();
   if (job?.state !== 'uploading' || !['queued','scheduled'].includes(campaign.status)) throw httpError(409,'This campaign is no longer accepting recipients.');
   if (!Array.isArray(payload.recipients)) throw httpError(400,'Recipients must be an array.');
-  const rows = await prepareCampaignRecipientRows(env,workspaceId,{audienceSource:campaign.audience_source,fieldMapping:safeJsonParse(campaign.field_mapping_json,{}),recipients:payload.recipients});
+  const fieldMapping = safeJsonParse(campaign.field_mapping_json,{});
+  const rows = await prepareCampaignRecipientRows(env,workspaceId,{
+    audienceSource:campaign.audience_source,
+    fieldMapping,
+    includeOptOutContacts:campaignIncludeOptOutFromMapping(fieldMapping),
+    recipients:payload.recipients
+  });
   const now = new Date().toISOString();
   const statements = [env.DB.prepare(`INSERT OR IGNORE INTO campaign_upload_chunks (workspace_id,campaign_id,chunk_id,request_hash,created_at)
     VALUES (?1,?2,?3,?4,?5)`).bind(workspaceId,campaignId,chunkId,requestHash,now)];
@@ -15101,7 +15169,12 @@ async function processCampaign(env, workspaceId, campaignId, principal, batchSiz
         return;
       }
       const prepared = await prepareCampaignRecipientTarget(env, workspaceId, channel, platform, campaign, recipient, principal);
-      await assertWhatsAppMarketingAllowed(env, workspaceId, prepared.contactId, { channel });
+      const includeOptOut = campaign.audienceSource === 'contacts'
+        && campaignIncludeOptOutFromMapping(campaign.fieldMapping);
+      // Upload audiences always honor opt-out; contact audiences may include when opted in via campaign setting.
+      if (!includeOptOut) {
+        await assertWhatsAppMarketingAllowed(env, workspaceId, prepared.contactId, { channel });
+      }
       const context = {
         contact: prepared.contact,
         row: recipient.row || {},
