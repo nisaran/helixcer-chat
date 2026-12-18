@@ -287,10 +287,13 @@ import {
   customAutomationTriggerNode,
   defaultAutomationSettings,
   enabledCustomAutomationsForChannel,
+  inboundInteractiveReplyId,
   inboundMessageText,
+  interactiveListReplyMatches,
   localDayKey,
   matchAutomationText,
   nextCustomAutomationNodes,
+  normalizeAutomationSessionMinutes,
   parseAutomationChannelIds,
   parseCustomAutomations,
   parseTimeToMinutes,
@@ -4296,6 +4299,56 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
   }
 
+  const session = await getAutomationConversationSession(env, workspaceId, conversationId);
+  if (session) {
+    const expiresAtMs = Date.parse(String(session.expires_at || ''));
+    const expired = !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now();
+    const owner = customForChannel.find((item) => String(item?.id || '') === String(session.automation_id || ''));
+    if (!expired && owner) {
+      try {
+        await runCustomAutomation(env, {
+          workspaceId,
+          conversationId,
+          channel,
+          inbound,
+          inboundText,
+          context,
+          principal,
+          automation: owner,
+          logAutomationSend,
+          sendAutomation,
+          activeSession: session
+        });
+      } catch (error) {
+        console.error('custom_automation_failed', {
+          workspaceId,
+          conversationId,
+          automationId: owner?.id || '',
+          message: String(error?.message || error)
+        });
+      }
+      return;
+    }
+    if (expired) {
+      if (owner) {
+        const expiredText = String(owner.sessionExpiredMessage || '').trim();
+        if (expiredText) {
+          try {
+            await sendAutomation(`custom-expired:${String(owner.id || '').slice(0, 64)}`, expiredText);
+          } catch (error) {
+            console.error('custom_automation_expired_send_failed', {
+              workspaceId,
+              conversationId,
+              automationId: owner.id,
+              message: String(error?.message || error)
+            });
+          }
+        }
+      }
+      await clearAutomationConversationSession(env, workspaceId, conversationId);
+    }
+  }
+
   for (const automation of customForChannel) {
     try {
       await runCustomAutomation(env, {
@@ -4307,7 +4360,9 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
         context,
         principal,
         automation,
-        logAutomationSend
+        logAutomationSend,
+        sendAutomation,
+        activeSession: null
       });
     } catch (error) {
       console.error('custom_automation_failed', {
@@ -4320,29 +4375,132 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
   }
 }
 
+async function getAutomationConversationSession(env, workspaceId, conversationId) {
+  try {
+    return await env.DB.prepare(`SELECT session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at
+      FROM automation_sessions
+      WHERE workspace_id=?1 AND conversation_id=?2`)
+      .bind(workspaceId, conversationId)
+      .first();
+  } catch (error) {
+    console.warn('automation_session_read_failed', {
+      workspaceId,
+      conversationId,
+      message: String(error?.message || error)
+    });
+    return null;
+  }
+}
+
+async function upsertAutomationConversationSession(env, {
+  workspaceId,
+  conversationId,
+  automationId,
+  waitingNodeId,
+  sessionMinutes
+}) {
+  const now = new Date();
+  const minutes = normalizeAutomationSessionMinutes(sessionMinutes, 30);
+  const expiresAt = new Date(now.getTime() + (minutes * 60 * 1000)).toISOString();
+  const nowIso = now.toISOString();
+  const sessionId = crypto.randomUUID();
+  try {
+    await env.DB.prepare(`INSERT INTO automation_sessions
+        (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?7)
+      ON CONFLICT(workspace_id, conversation_id) DO UPDATE SET
+        session_id=excluded.session_id,
+        automation_id=excluded.automation_id,
+        waiting_node_id=excluded.waiting_node_id,
+        expires_at=excluded.expires_at,
+        updated_at=excluded.updated_at`)
+      .bind(
+        sessionId,
+        workspaceId,
+        conversationId,
+        String(automationId || ''),
+        String(waitingNodeId || ''),
+        expiresAt,
+        nowIso
+      )
+      .run();
+  } catch (error) {
+    console.warn('automation_session_upsert_failed', {
+      workspaceId,
+      conversationId,
+      automationId,
+      message: String(error?.message || error)
+    });
+  }
+}
+
+async function clearAutomationConversationSession(env, workspaceId, conversationId) {
+  try {
+    await env.DB.prepare(`DELETE FROM automation_sessions WHERE workspace_id=?1 AND conversation_id=?2`)
+      .bind(workspaceId, conversationId)
+      .run();
+  } catch (error) {
+    console.warn('automation_session_clear_failed', {
+      workspaceId,
+      conversationId,
+      message: String(error?.message || error)
+    });
+  }
+}
+
 async function runCustomAutomation(env, {
   workspaceId,
   conversationId,
   channel,
+  inbound,
   inboundText,
   context,
   principal,
   automation,
-  logAutomationSend
+  logAutomationSend,
+  sendAutomation,
+  activeSession = null
 }) {
-  if (!customAutomationTriggerMatches(automation, inboundText)) return;
-  const trigger = customAutomationTriggerNode(automation);
-  if (!trigger) return;
   const ruleType = `custom:${String(automation.id || '').slice(0, 80)}`;
-  const recent = await env.DB.prepare(`SELECT log_id FROM automation_send_log
-    WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type=?3
-      AND sent_at>=?4 LIMIT 1`)
-    .bind(workspaceId, conversationId, ruleType, new Date(Date.now() - (30 * 1000)).toISOString())
-    .first();
-  if (recent) return;
+  const sessionMinutes = normalizeAutomationSessionMinutes(automation.sessionMinutes, 30);
+  const replyId = inboundInteractiveReplyId(inbound);
+  let queue = [];
+  let continuing = false;
 
-  const queue = nextCustomAutomationNodes(automation, trigger.id);
+  if (activeSession && String(activeSession.automation_id || '') === String(automation.id || '')) {
+    continuing = true;
+    const waitingNodeId = String(activeSession.waiting_node_id || '');
+    const waitingNode = (Array.isArray(automation.nodes) ? automation.nodes : [])
+      .find((node) => String(node?.id || '') === waitingNodeId) || null;
+    if (waitingNode && !interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
+      const invalidText = String(automation.invalidReplyMessage || '').trim();
+      if (invalidText && sendAutomation) {
+        await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+      }
+      return;
+    }
+    queue = nextCustomAutomationNodes(automation, waitingNodeId);
+    if (!queue.length) {
+      await clearAutomationConversationSession(env, workspaceId, conversationId);
+      return;
+    }
+  } else {
+    if (!customAutomationTriggerMatches(automation, inboundText)) return;
+    const trigger = customAutomationTriggerNode(automation);
+    if (!trigger) return;
+    const recent = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+      WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type=?3
+        AND sent_at>=?4 LIMIT 1`)
+      .bind(workspaceId, conversationId, ruleType, new Date(Date.now() - (30 * 1000)).toISOString())
+      .first();
+    if (recent) return;
+    queue = nextCustomAutomationNodes(automation, trigger.id);
+  }
+
   const visited = new Set();
+  let progressed = false;
+  let pausedForSession = false;
+
   while (queue.length) {
     const node = queue.shift();
     const nodeId = String(node?.id || '');
@@ -4358,11 +4516,13 @@ async function runCustomAutomation(env, {
       if (!matchAutomationText(config.matchMode ?? config.match_mode, haystack, config.matchText ?? config.match_text)) {
         continue;
       }
+      progressed = true;
       queue.push(...nextCustomAutomationNodes(automation, nodeId));
       continue;
     }
 
     if (type === 'router' || stepKey === 'router') {
+      progressed = true;
       queue.push(...nextCustomAutomationNodes(automation, nodeId));
       continue;
     }
@@ -4381,8 +4541,16 @@ async function runCustomAutomation(env, {
       });
       await sendOrQueue(env, created.message.messageId);
       await logAutomationSend(ruleType, created.message.messageId);
-      queue.push(...nextCustomAutomationNodes(automation, nodeId));
-      continue;
+      progressed = true;
+      await upsertAutomationConversationSession(env, {
+        workspaceId,
+        conversationId,
+        automationId: automation.id,
+        waitingNodeId: nodeId,
+        sessionMinutes
+      });
+      pausedForSession = true;
+      break;
     }
 
     if (stepKey === 'send_interactive_list') {
@@ -4419,13 +4587,37 @@ async function runCustomAutomation(env, {
         });
         await sendOrQueue(env, created.message.messageId);
         await logAutomationSend(ruleType, created.message.messageId);
+        progressed = true;
+        await upsertAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          waitingNodeId: nodeId,
+          sessionMinutes
+        });
+        pausedForSession = true;
+        break;
       }
-      queue.push(...nextCustomAutomationNodes(automation, nodeId));
       continue;
     }
 
     // Unknown / unsupported action types are skipped without stopping the graph walk.
+    progressed = true;
     queue.push(...nextCustomAutomationNodes(automation, nodeId));
+  }
+
+  if (pausedForSession) return;
+
+  if (continuing && !progressed) {
+    const invalidText = String(automation.invalidReplyMessage || '').trim();
+    if (invalidText && sendAutomation) {
+      await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+    }
+    return;
+  }
+
+  if (continuing) {
+    await clearAutomationConversationSession(env, workspaceId, conversationId);
   }
 }
 

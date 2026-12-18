@@ -8,8 +8,10 @@ import {
   buildWhatsAppInteractiveList,
   customAutomationTriggerMatches,
   enabledCustomAutomationsForChannel,
+  interactiveListReplyMatches,
   isWithinDailyWindow,
   matchAutomationText,
+  normalizeAutomationSessionMinutes,
   parseAutomationChannelIds,
   parseCustomAutomations,
   parseTimeToMinutes,
@@ -77,7 +79,8 @@ async function testDatabase() {
     '0021_campaigns.sql', '0022_facebook_messenger_page.sql', '0023_workspace_roles.sql',
     '0024_password_auth.sql', '0025_campaign_jobs.sql', '0026_campaign_upload_chunks.sql',
     '0027_google_reviews_oauth.sql', '0028_campaign_scheduled_at.sql', '0029_workspace_automation.sql',
-    '0034_automation_channel_ids.sql', '0060_automation_custom_drafts.sql'
+    '0034_automation_channel_ids.sql', '0060_automation_custom_drafts.sql',
+    '0061_automation_sessions.sql'
   ];
   for (const name of migrations) {
     database.exec(await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
@@ -246,7 +249,7 @@ test('PATCH /api/automation requires channels when enabling greeting', async () 
   database.close();
 });
 
-test('parseCustomAutomations preserves enabled status', () => {
+test('parseCustomAutomations preserves enabled status and session fields', () => {
   const parsed = parseCustomAutomations([
     {
       id: 'auto_1',
@@ -254,6 +257,9 @@ test('parseCustomAutomations preserves enabled status', () => {
       enabled: true,
       status: 'live',
       channelIds: ['wa-1'],
+      session_minutes: 90,
+      session_expired_message: ' Session ended ',
+      invalid_reply_message: ' Try again ',
       nodes: [{ id: 'n1' }],
       edges: []
     },
@@ -272,6 +278,28 @@ test('parseCustomAutomations preserves enabled status', () => {
   assert.equal(parsed[1].enabled, false);
   assert.equal(parsed[1].status, 'off');
   assert.deepEqual(parsed[0].channelIds, ['wa-1']);
+  assert.equal(parsed[0].sessionMinutes, 90);
+  assert.equal(parsed[0].sessionExpiredMessage, 'Session ended');
+  assert.equal(parsed[0].invalidReplyMessage, 'Try again');
+  assert.equal(parsed[1].sessionMinutes, 30);
+  assert.equal(normalizeAutomationSessionMinutes(0, 30), 1);
+  assert.equal(normalizeAutomationSessionMinutes(5000, 30), 1440);
+});
+
+test('interactiveListReplyMatches validates list option replies', () => {
+  const node = {
+    stepKey: 'send_interactive_list',
+    config: {
+      rows: [
+        { id: 'row_sales', title: 'Sales' },
+        { id: 'row_support', title: 'Support' }
+      ]
+    }
+  };
+  assert.equal(interactiveListReplyMatches(node, 'Sales', ''), true);
+  assert.equal(interactiveListReplyMatches(node, '', 'row_support'), true);
+  assert.equal(interactiveListReplyMatches(node, 'Billing', ''), false);
+  assert.equal(interactiveListReplyMatches({ stepKey: 'send_reply', config: {} }, 'anything', ''), true);
 });
 
 test('custom automation matching and interactive list payload', () => {
@@ -326,6 +354,9 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
     enabled: true,
     status: 'live',
     channelIds: ['wa-sales'],
+    sessionMinutes: 45,
+    sessionExpiredMessage: 'Session timed out',
+    invalidReplyMessage: 'Please pick a valid option',
     nodes: [{ id: 'n1', type: 'trigger', stepKey: 'message_received' }],
     edges: []
   };
@@ -346,6 +377,9 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
   assert.equal(body.item.customAutomations[0].id, 'auto_draft_1');
   assert.equal(body.item.customAutomations[0].enabled, true);
   assert.equal(body.item.customAutomations[0].status, 'on');
+  assert.equal(body.item.customAutomations[0].sessionMinutes, 45);
+  assert.equal(body.item.customAutomations[0].sessionExpiredMessage, 'Session timed out');
+  assert.equal(body.item.customAutomations[0].invalidReplyMessage, 'Please pick a valid option');
 
   const greetingResponse = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation', {
     method: 'PATCH',
