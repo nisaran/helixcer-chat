@@ -4787,7 +4787,7 @@
           row.ifMode || "any",
           { configKey: "rowIfMode", rowIndex: String(index) },
         );
-        card.append(createAutomationMappedFieldLabel("If selected matches", ifMode));
+        card.append(createAutomationMappedFieldLabel("Show list if:", ifMode));
         const ifValue = createAutomationEditableSampleControl({
           value: row.ifValue || "",
           placeholder: "Type a value or pick a previous sample…",
