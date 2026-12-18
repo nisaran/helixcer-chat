@@ -8712,6 +8712,33 @@
     return card;
   }
 
+  function interactiveListButtonIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "message-interactive-list-action-icon");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    // WhatsApp-style list icon: three rows of (dot + line).
+    [[5, 6], [5, 12], [5, 18]].forEach(([cx, cy]) => {
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", String(cx));
+      dot.setAttribute("cy", String(cy));
+      dot.setAttribute("r", "1.7");
+      svg.append(dot);
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      line.setAttribute("d", `M10 ${cy} H19`);
+      line.setAttribute("fill", "none");
+      line.setAttribute("stroke", "currentColor");
+      line.setAttribute("stroke-width", "2");
+      line.setAttribute("stroke-linecap", "round");
+      svg.append(line);
+    });
+    svg.querySelectorAll("circle").forEach((dot) => {
+      dot.setAttribute("fill", "currentColor");
+    });
+    return svg;
+  }
+
   function renderInteractiveListActions(message) {
     const list = normalizeInteractiveList(message?.interactiveList);
     if (!list) return null;
@@ -8722,9 +8749,7 @@
     const action = document.createElement("button");
     action.type = "button";
     action.className = "message-interactive-list-action";
-    const icon = element("span", "message-interactive-list-action-icon", "☰");
-    icon.setAttribute("aria-hidden", "true");
-    action.append(icon, document.createTextNode(list.buttonLabel));
+    action.append(interactiveListButtonIcon(), document.createTextNode(list.buttonLabel));
     action.dataset.action = "open-interactive-list-view";
     if (messageId) action.dataset.messageId = messageId;
     action.title = "View list options";
