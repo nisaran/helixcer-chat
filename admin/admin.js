@@ -145,6 +145,25 @@ async function withBusy(button, task) {
   finally { if (button) button.disabled = false; }
 }
 
+function setButtonBusy(button, busy, label = '') {
+  if (!button) return;
+  if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent || label || 'Continue';
+  const text = label || button.dataset.idleLabel || 'Continue';
+  button.disabled = Boolean(busy);
+  button.classList.toggle('is-busy', Boolean(busy));
+  button.setAttribute('aria-busy', busy ? 'true' : 'false');
+  button.replaceChildren();
+  if (busy) {
+    const spinner = document.createElement('span');
+    spinner.className = 'button-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    button.append(spinner, document.createTextNode(text));
+  } else {
+    button.textContent = text;
+    delete button.dataset.idleLabel;
+  }
+}
+
 /* Navigation */
 document.querySelectorAll('[data-tab]').forEach(link => {
   link.addEventListener('click', event => {
@@ -2343,8 +2362,10 @@ function previewBill(invoiceId) {
 }
 
 async function downloadBill(item, button) {
-  if (!item?.invoiceId || button?.disabled) return;
-  await withBusy(button, async () => {
+  if (!item?.invoiceId || button?.disabled || button?.classList.contains('is-busy')) return;
+  const idleLabel = button?.textContent || 'Download';
+  setButtonBusy(button, true, 'Downloading…');
+  try {
     const response = await fetch(`${API_BASE}/api/platform/bills/${encodeURIComponent(item.invoiceId)}?download=1`, {
       credentials: 'include',
       headers: { Accept: 'application/pdf' }
@@ -2365,7 +2386,11 @@ async function downloadBill(item, button) {
     link.remove();
     URL.revokeObjectURL(href);
     toast('Invoice downloaded.');
-  }).catch(handleError);
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setButtonBusy(button, false, idleLabel);
+  }
 }
 
 const BILLS_EXPORT_HEADERS = [
