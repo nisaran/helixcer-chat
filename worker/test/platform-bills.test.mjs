@@ -152,7 +152,15 @@ test('platform bills list filters by client, payment status and bill date range'
   assert.equal(acme?.planName, 'Growth');
   assert.equal(acme?.sac, '998314');
   assert.equal(acme?.paymentGateway, 'Razorpay');
-  assert.ok(acme?.planTaxType === 'IGST' || acme?.planTaxType === 'CGST+SGST');
+  assert.equal(acme?.planTaxType, 'GST');
+  assert.equal(acme?.cessAmount, '0');
+  assert.equal(acme?.vatAmount, '0');
+  assert.ok(Number(acme?.totalTaxAmount) > 0);
+  assert.equal(
+    Number(acme?.sgtAmount) + Number(acme?.cgtAmount) + Number(acme?.igstAmount),
+    Number(acme?.totalTaxAmount)
+  );
+  assert.ok(acme?.totalBillAmount);
 
   const client = await listPlatformInvoices(env, url('?workspaceId=ws-b&pageSize=100'));
   assert.equal(client.total, 1);

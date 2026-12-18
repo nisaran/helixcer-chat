@@ -2383,13 +2383,25 @@ const BILLS_EXPORT_HEADERS = [
   'plan_base_amount',
   'plan_tax_type',
   'plan_tax_rate',
-  'plan_tax_amount',
+  'sgt_amount',
+  'cgt_amount',
+  'igst_amount',
+  'vat_amount',
+  'cess_amount',
+  'total_tax_amount',
   'sac',
-  'bill_total_amount',
+  'total_bill_amount',
   'payment_gateway',
   'payment_id',
   'subscription_id'
 ];
+
+function billsExportMoney(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '0';
+  const amount = Number(text);
+  return Number.isFinite(amount) ? String(amount) : '0';
+}
 
 function billsExportRow(item = {}) {
   return [
@@ -2409,12 +2421,17 @@ function billsExportRow(item = {}) {
     item.planDescription || '',
     item.planFrom || item.periodStart || '',
     item.planTo || servicePeriodEnd(item.periodEnd) || '',
-    item.planBaseAmount || item.baseAmount || '',
+    billsExportMoney(item.planBaseAmount || item.baseAmount),
     item.planTaxType || '',
-    item.planTaxRate || item.taxPercent || '',
-    item.planTaxAmount || item.taxAmount || '',
+    billsExportMoney(item.planTaxRate || item.taxPercent),
+    billsExportMoney(item.sgtAmount),
+    billsExportMoney(item.cgtAmount),
+    billsExportMoney(item.igstAmount),
+    billsExportMoney(item.vatAmount),
+    billsExportMoney(item.cessAmount),
+    billsExportMoney(item.totalTaxAmount || item.taxAmount),
     item.sac || '',
-    item.billTotalAmount || item.totalAmount || '',
+    billsExportMoney(item.totalBillAmount || item.billTotalAmount || item.totalAmount),
     item.paymentGateway || '',
     item.paymentId || '',
     item.subscriptionId || ''
