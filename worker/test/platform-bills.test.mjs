@@ -158,10 +158,16 @@ test('platform bills list filters by client, payment status and bill date range'
   assert.equal(client.total, 1);
   assert.equal(client.items[0].workspaceId, 'ws-b');
 
+  const multiClients = await listPlatformInvoices(env, url('?workspaceId=ws-a&workspaceId=ws-b&pageSize=100'));
+  assert.equal(multiClients.total, 3);
+  assert.deepEqual([...new Set(multiClients.items.map(item => item.workspaceId))].sort(), ['ws-a', 'ws-b']);
+
   const paid = await listPlatformInvoices(env, url('?paymentStatus=paid&pageSize=100'));
   assert.equal(paid.total, 3);
   const unpaid = await listPlatformInvoices(env, url('?paymentStatus=unpaid&pageSize=100'));
   assert.equal(unpaid.total, 0);
+  const bothStatuses = await listPlatformInvoices(env, url('?paymentStatus=paid&paymentStatus=unpaid&pageSize=100'));
+  assert.equal(bothStatuses.total, 3);
 
   const ranged = await listPlatformInvoices(env, url('?dateFrom=2026-03-01&dateTo=2026-03-31&pageSize=100'));
   assert.equal(ranged.total, 2);

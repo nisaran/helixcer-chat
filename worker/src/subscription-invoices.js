@@ -546,12 +546,29 @@ async function loadInvoiceForWorkspace(env, workspaceId, invoiceId) {
   return row;
 }
 
+function parsePlatformBillsListParam(url, names = []) {
+  const values = [];
+  for (const name of names) {
+    for (const raw of url.searchParams.getAll(name)) {
+      String(raw || '').split(',').forEach((part) => {
+        const value = String(part || '').trim();
+        if (value) values.push(value);
+      });
+    }
+  }
+  return [...new Set(values)];
+}
+
 export async function listPlatformInvoices(env, url) {
-  const workspaceId = String(url.searchParams.get('workspaceId') || url.searchParams.get('clientId') || '').trim();
-  const paymentStatus = String(url.searchParams.get('paymentStatus') || '').trim().toLowerCase();
-  if (paymentStatus && paymentStatus !== 'paid' && paymentStatus !== 'unpaid') {
+  const workspaceIds = parsePlatformBillsListParam(url, ['workspaceId', 'workspaceIds', 'clientId', 'clientIds']);
+  const paymentStatuses = parsePlatformBillsListParam(url, ['paymentStatus', 'paymentStatuses'])
+    .map((value) => value.toLowerCase());
+  const invalidPayment = paymentStatuses.find((value) => value !== 'paid' && value !== 'unpaid');
+  if (invalidPayment) {
     throw invoiceError(400, 'Payment status must be paid or unpaid.');
   }
+  const wantsPaid = paymentStatuses.includes('paid');
+  const wantsUnpaid = paymentStatuses.includes('unpaid');
   const dateFrom = parseInvoiceDateParam(url.searchParams.get('dateFrom') || url.searchParams.get('from'), 'From date');
   const dateTo = parseInvoiceDateParam(url.searchParams.get('dateTo') || url.searchParams.get('to'), 'To date');
   if (dateFrom && dateTo && dateFrom > dateTo) {
@@ -562,12 +579,18 @@ export async function listPlatformInvoices(env, url) {
 
   const conditions = ['1=1'];
   const params = [];
-  if (workspaceId) {
-    params.push(workspaceId);
+  if (workspaceIds.length === 1) {
+    params.push(workspaceIds[0]);
     conditions.push(`i.workspace_id=?${params.length}`);
+  } else if (workspaceIds.length > 1) {
+    const placeholders = workspaceIds.map((id) => {
+      params.push(id);
+      return `?${params.length}`;
+    });
+    conditions.push(`i.workspace_id IN (${placeholders.join(',')})`);
   }
-  if (paymentStatus === 'paid') conditions.push(`trim(i.razorpay_payment_id)<>''`);
-  if (paymentStatus === 'unpaid') conditions.push(`trim(i.razorpay_payment_id)=''`);
+  if (wantsPaid && !wantsUnpaid) conditions.push(`trim(i.razorpay_payment_id)<>''`);
+  if (wantsUnpaid && !wantsPaid) conditions.push(`trim(i.razorpay_payment_id)=''`);
   if (dateFrom) {
     params.push(dateFrom);
     conditions.push(`i.invoice_date>=?${params.length}`);
