@@ -1743,10 +1743,15 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="automationStepPicker"/);
   assert.match(html, /id="automationCustomChannelOptions"/);
   assert.match(html, /id="automationBuilderNodeFields"/);
+  assert.match(html, /id="automationBuilderNodeSubtitle"/);
+  assert.match(html, /id="automationBuilderInspectorType"/);
   assert.match(html, /Applicable channels/);
   assert.match(html, /Add trigger/);
   assert.doesNotMatch(html, /data-action="automation-builder-add"/);
   assert.doesNotMatch(html, /id="automationBuilderNodeConfig"/);
+  assert.doesNotMatch(html, /id="automationBuilderNodeLabel"/);
+  assert.match(app, /node\.title = automationStepDefaults\(node\.stepKey \|\| node\.type\)\.title/);
+  assert.match(app, /\$\("automationBuilderInspectorTitle"\)\.textContent = defaults\.title/);
   assert.match(app, /function defaultCustomAutomationDraft[\s\S]*channelIds:\s*\[\],\s*updatedAt:[\s\S]*nodes:\s*\[\],\s*edges:\s*\[\]/);
   assert.match(app, /function openAutomationStepPicker/);
   assert.match(app, /function chooseCustomAutomationStep/);

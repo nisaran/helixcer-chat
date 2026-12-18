@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-steps-config">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218-automation-builtin-names">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261218-automation-steps-config" defer></script>
+  <script src="/assets/app.js?v=20261218-automation-builtin-names" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1532,13 +1532,12 @@
             </div>
             <aside class="automation-builder-inspector" id="automationBuilderInspector" hidden>
               <header>
-                <strong id="automationBuilderInspectorTitle">Step</strong>
+                <div>
+                  <p class="eyebrow" id="automationBuilderInspectorType">Step</p>
+                  <strong id="automationBuilderInspectorTitle">Step</strong>
+                </div>
                 <button type="button" class="icon-button" data-action="automation-builder-close-inspector" aria-label="Close">×</button>
               </header>
-              <label class="field-label" for="automationBuilderNodeLabel">
-                Label
-                <input class="text-field" id="automationBuilderNodeLabel" maxlength="80">
-              </label>
               <label class="field-label" for="automationBuilderNodeSubtitle">
                 Description
                 <input class="text-field" id="automationBuilderNodeSubtitle" maxlength="120">
