@@ -5564,23 +5564,31 @@
     }
     renderConversationList();
     try {
-      // Metadata matches come from listConversations. Message-body matches use the
-      // bounded /api/search/messages endpoint so list search never correlates a
-      // full text scan per conversation (that caused intermittent 500s).
+      // Metadata + message-body searches run independently so a listConversations
+      // 500 cannot wipe message hits (and the other way around).
+      let listError = null;
       const [data, messageHits] = await Promise.all([
         state.api.listConversations({
           cursor: "",
           limit: CONVERSATION_PAGE_SIZE,
           q,
+        }).catch((error) => {
+          listError = error;
+          return { items: [], nextCursor: "" };
         }),
-        q ? state.api.searchMessages({ q, limit: 100, textOnly: true }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+        q
+          ? state.api.searchMessages({ q, limit: 100, textOnly: true }).catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] }),
       ]);
       if (requestId !== state.conversationSearchRequestId) return;
       const listed = asItems(data.items || data).map(normalizeConversation);
       const hitItems = asItems(messageHits.items || messageHits);
       state.searchMessageHits = indexSearchMessageHits(hitItems, q);
       state.conversations = mergeSearchConversations(listed, hitItems, q);
-      applyConversationPageMeta(data.nextCursor);
+      applyConversationPageMeta(data.nextCursor || "");
+      if (!state.conversations.length && listError) {
+        throw listError;
+      }
     } catch (error) {
       if (requestId !== state.conversationSearchRequestId) return;
       state.conversationsLoadError = error.message || "Could not search conversations.";

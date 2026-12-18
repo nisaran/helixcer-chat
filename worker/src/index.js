@@ -6841,7 +6841,40 @@ async function listConversations(env, workspaceId, url, options = {}) {
   if (allowedChannelIds && channelId && !allowedChannelIds.includes(channelId)) {
     return { items: [], nextCursor: '' };
   }
-  const result = await env.DB.prepare(`SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
+  // Search pages must stay lean: correlated last-message / inbound MAX(...)
+  // subqueries plus route hydration caused intermittent D1 CPU 500s when q was set.
+  // Message-body matches come from /api/search/messages; this path only matches
+  // conversation/contact/profile metadata.
+  const searching = Boolean(q);
+  const selectSql = searching
+    ? `SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
+      c.subject,c.last_message_at,c.unread_count,c.tags_json,ch.name AS channel_name,ch.connector_type,ch.provider_type,
+      COALESCE(ct.company,'') AS company,
+      COALESCE(b.scoped_profile_id,'') AS channel_profile_id,
+      '' AS last_message,
+      '' AS last_message_type,
+      '' AS last_inbound_at
+    FROM conversations c JOIN channels ch ON ch.channel_id=c.channel_id
+    LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.contact_id=c.contact_id
+    LEFT JOIN channel_identity_bindings b ON b.workspace_id=c.workspace_id AND b.identity_id=c.identity_id
+      AND b.channel_id=c.channel_id AND b.active=1
+    WHERE c.workspace_id=?1 AND ch.workspace_id=?1 AND (?2='' OR c.status=?2)
+      AND (?3='' OR c.channel_id=?3)
+      AND (
+        c.subject LIKE '%'||?4||'%' OR c.conversation_id LIKE '%'||?4||'%'
+        OR instr(lower(COALESCE(ct.display_name,'')),lower(?4))>0
+        OR instr(lower(COALESCE(ct.company,'')),lower(?4))>0
+        OR instr(lower(COALESCE(b.scoped_profile_id,'')),lower(?4))>0
+        OR EXISTS (SELECT 1 FROM contact_identities route_identity
+          WHERE route_identity.workspace_id=c.workspace_id
+            AND route_identity.contact_id=c.contact_id
+            AND instr(lower(COALESCE(route_identity.profile_id,'')),lower(?4))>0)
+      )
+      AND (?5='' OR c.last_message_at<?5)
+      AND (?7=0 OR c.channel_id IN (SELECT value FROM json_each(?8)))
+      AND (?9=0 OR lower(c.assigned_to) IN (SELECT lower(value) FROM json_each(?10)))
+    ORDER BY c.last_message_at DESC LIMIT ?6`
+    : `SELECT c.conversation_id,c.contact_id,c.channel_id,c.identity_id,c.status,c.assigned_to,
       c.subject,c.last_message_at,c.unread_count,c.tags_json,ch.name AS channel_name,ch.connector_type,ch.provider_type,
       COALESCE(ct.company,'') AS company,
       COALESCE(b.scoped_profile_id,CASE WHEN c.identity_id='' THEN (SELECT legacy.channel_profile_id FROM channel_identities legacy
@@ -6864,35 +6897,25 @@ async function listConversations(env, workspaceId, url, options = {}) {
         WHERE route_message.workspace_id=c.workspace_id
           AND route_message.conversation_id=c.conversation_id
           AND route_message.channel_id=?3))
-      AND (?4='' OR c.subject LIKE '%'||?4||'%' OR c.conversation_id LIKE '%'||?4||'%'
-        OR EXISTS (SELECT 1 FROM contacts route_contact
-          WHERE route_contact.workspace_id=c.workspace_id AND route_contact.contact_id=c.contact_id
-            AND (instr(lower(COALESCE(route_contact.display_name,'')),lower(?4))>0
-              OR instr(lower(COALESCE(route_contact.company,'')),lower(?4))>0))
-        OR EXISTS (SELECT 1 FROM contact_identities route_identity
-          JOIN channel_identity_bindings route_binding
-            ON route_binding.workspace_id=route_identity.workspace_id
-           AND route_binding.identity_id=route_identity.identity_id
-          WHERE route_identity.workspace_id=c.workspace_id
-            AND route_identity.contact_id=c.contact_id
-            AND (route_binding.scoped_profile_id LIKE '%'||?4||'%'
-              OR route_identity.profile_id LIKE '%'||?4||'%')))
+      AND (?4='' OR c.subject LIKE '%'||?4||'%' OR c.conversation_id LIKE '%'||?4||'%')
       AND (?5='' OR c.last_message_at<?5)
       AND (?7=0 OR c.channel_id IN (SELECT value FROM json_each(?8)))
       AND (?9=0 OR lower(c.assigned_to) IN (SELECT lower(value) FROM json_each(?10)))
-    ORDER BY c.last_message_at DESC LIMIT ?6`)
+    ORDER BY c.last_message_at DESC LIMIT ?6`;
+  const result = await env.DB.prepare(selectSql)
     .bind(workspaceId, status, channelId, q, cursor, limit,
       allowedChannelIds ? 1 : 0, JSON.stringify(allowedChannelIds || []),
       assignedMatchers.length ? 1 : 0, JSON.stringify(assignedMatchers)).all();
   const items = result.results.map(conversationListItem);
+  if (searching) {
+    const lastRow = result.results[result.results.length - 1];
+    return {
+      items,
+      nextCursor: items.length === limit ? String(lastRow?.last_message_at || '') : ''
+    };
+  }
   const contactIds = [...new Set(items.map(item => item.contactId).filter(Boolean))];
-  // Message-body matches come from /api/search/messages (bounded). Skip the
-  // correlated MAX(timestamp) scan on search pages — it caused intermittent
-  // D1 CPU / 500 storms when combined with a large inbox.
-  const routes = await conversationRouteOptionsByContact(env, workspaceId, {
-    contactIds,
-    ...(q ? { refreshFromMessages: false } : {})
-  });
+  const routes = await conversationRouteOptionsByContact(env, workspaceId, { contactIds });
   const mapped = items.map(item => {
     const next = withConversationRoutes(item, routes.get(item.contactId) || []);
     if (!allowedChannelIds) return next;
@@ -6942,7 +6965,27 @@ export async function searchMessages(env, workspaceId, url, options = {}) {
   // that actually contains the query, not a chat that only matched by contact name.
   const textOnly = ['1', 'true', 'yes'].includes(String(url.searchParams.get('textOnly') || '').toLowerCase());
   const allowedChannelIds = Array.isArray(options.allowedChannelIds) ? options.allowedChannelIds : null;
-  const result = await env.DB.prepare(`SELECT m.message_id,m.conversation_id,m.identity_id,m.text,m.message_type,m.direction,m.timestamp,
+  // textOnly inbox search is the hot path: keep it to messages + conversation/
+  // contact/channel joins only (no identity binding fan-out).
+  const result = await env.DB.prepare(textOnly
+    ? `SELECT m.message_id,m.conversation_id,m.identity_id,m.text,m.message_type,m.direction,m.timestamp,
+      c.contact_id,c.status AS conversation_status,c.assigned_to,c.unread_count,
+      ct.display_name,ct.company,ch.channel_id,
+      COALESCE(NULLIF(m.route_channel_name,''),ch.name) AS channel_name,
+      COALESCE(NULLIF(m.route_connector_type,''),NULLIF(ch.provider_type,''),ch.connector_type) AS connector_type,
+      '' AS provider_type,
+      COALESCE(NULLIF(m.route_channel_profile_id,''),'') AS channel_profile_id
+    FROM messages m
+    JOIN conversations c ON c.workspace_id=m.workspace_id AND c.conversation_id=m.conversation_id
+    JOIN contacts ct ON ct.workspace_id=m.workspace_id AND ct.contact_id=c.contact_id
+    JOIN channels ch ON ch.workspace_id=m.workspace_id AND ch.channel_id=m.channel_id
+    WHERE m.workspace_id=?1
+      AND m.direction!='internal'
+      AND (?6='' OR m.conversation_id=?6)
+      AND instr(lower(COALESCE(m.text,'')),lower(?2))>0
+      AND (?4=0 OR m.channel_id IN (SELECT value FROM json_each(?5)))
+    ORDER BY m.timestamp DESC,m.message_id DESC LIMIT ?3`
+    : `SELECT m.message_id,m.conversation_id,m.identity_id,m.text,m.message_type,m.direction,m.timestamp,
       c.contact_id,c.status AS conversation_status,c.assigned_to,c.unread_count,
       ct.display_name,ct.company,ch.channel_id,
       COALESCE(NULLIF(m.route_channel_name,''),ch.name) AS channel_name,
@@ -6961,11 +7004,9 @@ export async function searchMessages(env, workspaceId, url, options = {}) {
       AND (?6='' OR m.conversation_id=?6)
       AND (
         instr(lower(COALESCE(m.text,'')),lower(?2))>0
-        OR (?7=0 AND (
-          instr(lower(COALESCE(ct.display_name,'')),lower(?2))>0
-          OR instr(lower(COALESCE(ct.company,'')),lower(?2))>0
-          OR instr(lower(COALESCE(b.scoped_profile_id,ci.profile_id,'')),lower(?2))>0
-        ))
+        OR instr(lower(COALESCE(ct.display_name,'')),lower(?2))>0
+        OR instr(lower(COALESCE(ct.company,'')),lower(?2))>0
+        OR instr(lower(COALESCE(b.scoped_profile_id,ci.profile_id,'')),lower(?2))>0
       )
       AND (?4=0 OR m.channel_id IN (SELECT value FROM json_each(?5)))
     ORDER BY m.timestamp DESC,m.message_id DESC LIMIT ?3`)
@@ -6975,8 +7016,7 @@ export async function searchMessages(env, workspaceId, url, options = {}) {
       limit,
       allowedChannelIds ? 1 : 0,
       JSON.stringify(allowedChannelIds || []),
-      conversationId,
-      textOnly ? 1 : 0
+      conversationId
     ).all();
   return (result.results || []).map(row => ({
     messageId: row.message_id,
