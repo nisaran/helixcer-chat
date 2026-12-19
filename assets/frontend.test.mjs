@@ -1838,6 +1838,15 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /setAutomationBuilderExpanded\(true\)/);
   assert.match(app, /draft\.enabled = Boolean\(\$\("automationCustomEnabled"\)\?\.checked\)/);
   assert.match(html, /id="automationCustomEnabled"/);
+  assert.match(html, /id="automationDisableNotifications"/);
+  assert.match(html, /Turn off notification/);
+  assert.match(html, /id="automationUnassignExistingMember"/);
+  assert.match(html, /Unassign existing member/);
+  assert.match(app, /disableNotifications: false/);
+  assert.match(app, /unassignExistingMember: false/);
+  assert.match(app, /automationDisableNotifications/);
+  assert.match(app, /automationUnassignExistingMember/);
+  assert.match(styles, /\.automation-builder-session-toggles/);
   assert.match(html, /id="automationCustomEmptyHint"/);
   assert.doesNotMatch(html, /id="automationCustomList"/);
   assert.doesNotMatch(html, /id="automationCustomDraftBadge"/);

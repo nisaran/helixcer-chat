@@ -10,6 +10,38 @@ export const AUTOMATION_TIMEZONES = Object.freeze([
   'UTC'
 ]);
 
+export function parseAutomationFlag(value) {
+  if (value === true || value === 1) return true;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return normalized === 'true' || normalized === '1' || normalized === 'on' || normalized === 'yes';
+  }
+  return false;
+}
+
+export function customAutomationAssigneeLabel(automation) {
+  return String(automation?.name || 'Automation').trim().slice(0, 160) || 'Automation';
+}
+
+export function customAutomationShouldMuteInboundNotification({
+  automations,
+  inboundText,
+  session,
+  now = Date.now()
+} = {}) {
+  const list = Array.isArray(automations) ? automations : [];
+  if (session) {
+    const expiresAtMs = Date.parse(String(session.expires_at ?? session.expiresAt ?? ''));
+    const active = Number.isFinite(expiresAtMs) && expiresAtMs > now;
+    if (active) {
+      const ownerId = String(session.automation_id ?? session.automationId ?? '');
+      const owner = list.find((item) => String(item?.id || '') === ownerId);
+      if (owner) return Boolean(owner.disableNotifications);
+    }
+  }
+  return list.some((item) => Boolean(item?.disableNotifications) && customAutomationTriggerMatches(item, inboundText));
+}
+
 export function parseAutomationChannelIds(raw) {
   if (Array.isArray(raw)) {
     return [...new Set(raw.map((item) => String(item || '').trim()).filter(Boolean))];
@@ -71,6 +103,12 @@ export function parseCustomAutomations(raw) {
         invalidReplyMessage: String(
           item.invalidReplyMessage ?? item.invalid_reply_message ?? ''
         ).trim().slice(0, 4096),
+        disableNotifications: parseAutomationFlag(
+          item.disableNotifications ?? item.disable_notifications
+        ),
+        unassignExistingMember: parseAutomationFlag(
+          item.unassignExistingMember ?? item.unassign_existing_member
+        ),
         nodes: Array.isArray(item.nodes) ? item.nodes : [],
         edges: Array.isArray(item.edges) ? item.edges : [],
         updatedAt: String(item.updatedAt || item.updated_at || '')
