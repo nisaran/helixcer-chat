@@ -5572,6 +5572,24 @@
     };
   }
 
+  function automationFlowNodeEdgePoint(node, button, toward) {
+    const layout = AUTOMATION_FLOW_LAYOUT;
+    const origin = automationFlowIconCenter(node);
+    const left = Number(node?.x) || 0;
+    const top = Number(node?.y) || 0;
+    const right = left + (button?.offsetWidth || layout.nodeWidth);
+    const bottom = top + (button?.offsetHeight || layout.iconSize);
+    const dx = toward.x - origin.x;
+    const dy = toward.y - origin.y;
+    const horizontal = dx > 0 ? (right - origin.x) / dx : dx < 0 ? (left - origin.x) / dx : Infinity;
+    const vertical = dy > 0 ? (bottom - origin.y) / dy : dy < 0 ? (top - origin.y) / dy : Infinity;
+    const distance = Math.min(horizontal, vertical);
+    return {
+      x: origin.x + dx * distance,
+      y: origin.y + dy * distance,
+    };
+  }
+
   function setAutomationBuilderZoom(nextZoom, pointer = null) {
     const wrap = $("automationBuilderCanvasWrap");
     const previous = Number(state.automationBuilderZoom || 1) || 1;
@@ -5888,6 +5906,7 @@
       return;
     }
     renumberCustomAutomationNodes(draft);
+    const nodeButtons = new Map();
     draft.nodes.forEach((node) => {
       const button = element("button", `automation-flow-node${state.automationBuilderSelectedNodeId === node.id ? " is-selected" : ""}`);
       button.type = "button";
@@ -5902,6 +5921,7 @@
       copy.append(element("span", "", automationNodeConfigSummary(node) || node.subtitle || node.type));
       button.append(icon, copy);
       canvas.append(button);
+      nodeButtons.set(node.id, button);
     });
     const outgoing = new Map();
     draft.edges.forEach((edge) => {
@@ -5945,23 +5965,24 @@
     edges.style.height = `${height}px`;
     edges.replaceChildren();
     const marker = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-    marker.innerHTML = `<marker id="automationArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#8b93a7"/></marker>`;
+    marker.innerHTML = `<marker id="automationArrow" markerWidth="16" markerHeight="16" refX="14" refY="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,1 L14,8 L0,15 Z" fill="#6d3bea" stroke="none"/></marker>`;
     edges.append(marker);
     const byId = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
-    const iconRadius = layout.iconSize / 2 + 2;
     draft.edges.forEach((edge) => {
       const from = byId[edge.from];
       const to = byId[edge.to];
       if (!from || !to) return;
-      const start = automationFlowIconCenter(from);
-      const end = automationFlowIconCenter(to);
-      const dx = end.x - start.x;
-      const dy = end.y - start.y;
-      const distance = Math.hypot(dx, dy) || 1;
-      const x1 = start.x + (dx / distance) * iconRadius;
-      const y1 = start.y + (dy / distance) * iconRadius;
-      const x2 = end.x - (dx / distance) * iconRadius;
-      const y2 = end.y - (dy / distance) * iconRadius;
+      const startCenter = automationFlowIconCenter(from);
+      const endCenter = automationFlowIconCenter(to);
+      const start = automationFlowNodeEdgePoint(from, nodeButtons.get(from.id), endCenter);
+      const end = automationFlowNodeEdgePoint(to, nodeButtons.get(to.id), startCenter);
+      const distance = Math.hypot(endCenter.x - startCenter.x, endCenter.y - startCenter.y) || 1;
+      const dx = (endCenter.x - startCenter.x) / distance;
+      const dy = (endCenter.y - startCenter.y) / distance;
+      const x1 = start.x + dx * 2;
+      const y1 = start.y + dy * 2;
+      const x2 = end.x - dx * 2;
+      const y2 = end.y - dy * 2;
       const midX = (x1 + x2) / 2;
       const midY = (y1 + y2) / 2;
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
