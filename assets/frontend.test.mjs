@@ -1885,6 +1885,9 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-sample-box/);
   assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
   assert.match(styles, /#automationRoute\.is-builder-open/);
+  assert.match(styles, /#automationRoute\.is-builder-open \{[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto/);
+  assert.match(styles, /#automationRoute\.is-builder-open #automationCustomBuilder \{[^}]*flex:\s*0 0 auto[^}]*height:\s*auto/);
+  assert.match(styles, /#automationRoute\.is-builder-open \.automation-builder-layout \{[^}]*height:\s*min\(54vh,\s*620px\)/);
   assert.match(styles, /overflow-x:\s*scroll/);
   assert.match(styles, /\.automation-builder-scale/);
   assert.doesNotMatch(styles, /\.automation-custom-card em\.is-on/);
