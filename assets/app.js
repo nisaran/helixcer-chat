@@ -4338,6 +4338,19 @@
     return samples;
   }
 
+  function automationStepOutputFieldLabel(stepKey, fieldKey) {
+    const key = String(fieldKey || "");
+    const knownField = automationStepOutputFields(stepKey).find((field) => field.key === key);
+    if (knownField) return knownField.label;
+    const jsonPrefix = "response.json.";
+    if (stepKey === "api_request" && key.startsWith(jsonPrefix)) {
+      return key.slice(jsonPrefix.length)
+        .replace(/\.(\d+)(?=\.|$)/g, "[$1]")
+        .replace(/^(\d+)(?=\.|$)/, "[$1]");
+    }
+    return key;
+  }
+
   function automationAncestorNodeIds(nodeId, draft = state.automationCustomDraft) {
     if (!draft?.nodes?.length || !nodeId) return [];
     const incoming = new Map();
@@ -4367,21 +4380,20 @@
       if (!node) return;
       const stepLabel = String(node.label || node.title || automationStepDefaults(node.stepKey).title);
       const sampleMap = normalizeAutomationSampleOutputs(node.sampleOutputs, node.stepKey);
-      const fields = automationStepOutputFields(node.stepKey);
-      const fieldLabels = Object.fromEntries(fields.map((field) => [field.key, field.label]));
       Object.entries(sampleMap).forEach(([fieldKey, value]) => {
         const text = String(value || "").trim();
         if (!text) return;
+        const fieldLabel = automationStepOutputFieldLabel(node.stepKey, fieldKey);
         samples.push({
           nodeId: id,
           stepKey: node.stepKey,
           stepLabel,
           fieldKey,
-          fieldLabel: fieldLabels[fieldKey] || fieldKey,
+          fieldLabel,
           value: text,
           token: automationResponseToken(id, fieldKey),
           optionLabel: text.length > 80 ? `${text.slice(0, 77)}…` : text,
-          metaLabel: `${stepLabel} · ${fieldLabels[fieldKey] || fieldKey}`,
+          metaLabel: `${stepLabel} · ${fieldLabel}`,
         });
       });
     });
@@ -4930,6 +4942,10 @@
         samples["response.status"] = String(result?.status ?? "");
         samples["response.body"] = body.slice(0, 4000);
         samples["response.json"] = String(result?.json || body).slice(0, 4000);
+        Object.entries(result?.jsonFields && typeof result.jsonFields === "object" ? result.jsonFields : {})
+          .forEach(([key, value]) => {
+            samples[String(key)] = value == null ? "" : String(value);
+          });
         samples = normalizeAutomationSampleOutputs(samples, node.stepKey);
         showToast("Sample captured", `API responded with status ${result?.status ?? ""}.`);
       } else {
@@ -5121,14 +5137,27 @@
     sampleHead.append(capture);
     sampleBox.append(sampleHead);
     if (Object.keys(ownSamples).length) {
+      const hasStructuredApiResponse = stepKey === "api_request"
+        && Object.keys(ownSamples).some((key) => key.startsWith("response.json."));
+      const sampleEntries = Object.entries(ownSamples).filter(([key]) => (
+        stepKey !== "api_request"
+        || (key !== "response.json" && (!hasStructuredApiResponse || key !== "response.body"))
+      ));
       const list = element("div", "automation-sample-list");
-      Object.entries(ownSamples).forEach(([key, value]) => {
+      sampleEntries.forEach(([key, value]) => {
         const row = element("div", "automation-sample-list-row");
-        row.append(element("span", "", key));
+        row.append(element("span", "", automationStepOutputFieldLabel(stepKey, key)));
         row.append(element("code", "", value.length > 120 ? `${value.slice(0, 117)}…` : value));
         list.append(row);
       });
       sampleBox.append(list);
+      if (hasStructuredApiResponse) {
+        sampleBox.append(element(
+          "p",
+          "field-hint",
+          "JSON values are shown separately; array items use an index. Raw response fields remain available for mapping.",
+        ));
+      }
       if (node.sampleCapturedAt) {
         sampleBox.append(element("p", "field-hint", `Captured ${new Date(node.sampleCapturedAt).toLocaleString()}`));
       }

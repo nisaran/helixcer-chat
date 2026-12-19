@@ -1788,6 +1788,9 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.doesNotMatch(app, /Select an existing sample from the list, or type a new value/);
   assert.match(app, /function captureCustomAutomationStepSample/);
   assert.match(app, /function resolveAutomationMappedSampleText/);
+  assert.match(app, /result\?\.jsonFields/);
+  assert.match(app, /function automationStepOutputFieldLabel/);
+  assert.match(app, /JSON values are shown separately/);
   assert.match(app, /input\.value = replaceAll \? token/);
   assert.match(app, /\/api\/automation\/api-request/);
   assert.doesNotMatch(app, /const response = await fetch\(url, init\)/);
