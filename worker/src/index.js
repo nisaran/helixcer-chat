@@ -313,7 +313,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-assign-after-reply';
+const API_VERSION = '2026-12-19-close-chat-unassign';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -3721,6 +3721,10 @@ async function inboundMutedByCustomAutomation(env, channel, inbound) {
         customForChannel
       });
     }
+    // A member owns the chat after handoff, so later customer messages should notify.
+    if (!session && await conversationAssignedToActiveMember(env, workspaceId, conversationId)) {
+      return false;
+    }
     return customAutomationShouldMuteInboundNotification({
       automations: customForChannel,
       inboundText: inboundMessageText(inbound),
@@ -4400,6 +4404,10 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
   }
 
+  // After Assign chat hands the conversation to a member, later customer
+  // messages stay with that member until the chat is closed and unassigned.
+  if (await conversationAssignedToActiveMember(env, workspaceId, conversationId)) return;
+
   for (const automation of customForChannel) {
     try {
       await runCustomAutomation(env, {
@@ -4424,6 +4432,21 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       });
     }
   }
+}
+
+async function conversationAssignedToActiveMember(env, workspaceId, conversationId) {
+  const row = await env.DB.prepare(`SELECT assigned_to FROM conversations
+    WHERE conversation_id=?1 AND workspace_id=?2`)
+    .bind(conversationId, workspaceId).first();
+  const assignedTo = String(row?.assigned_to || '').trim();
+  if (!assignedTo) return false;
+  const member = await env.DB.prepare(`SELECT m.membership_id
+    FROM memberships m JOIN users u ON u.user_id=m.user_id
+    WHERE m.workspace_id=?1 AND m.status='active'
+      AND (lower(u.email)=lower(?2) OR u.user_id=?2)
+    LIMIT 1`)
+    .bind(workspaceId, assignedTo).first();
+  return Boolean(member?.membership_id);
 }
 
 async function getAutomationConversationSession(env, workspaceId, conversationId) {
@@ -10494,12 +10517,16 @@ async function updateConversation(env, workspaceId, id, payload, principal) {
   const hasStatusPatch = payload.status !== undefined && payload.status !== null;
   const status = payload.status ?? existing.status;
   if (!['open', 'pending', 'closed'].includes(status)) throw httpError(400, 'Invalid conversation status.');
-  const hasAssigneePatch = payload.assignedTo !== undefined;
+  const closingChat = hasStatusPatch && status === 'closed';
+  // Closing finishes the chat for every workspace and channel, so the assignee is cleared.
+  const hasAssigneePatch = payload.assignedTo !== undefined || closingChat;
   const previousAssignee = String(existing.assigned_to || '').trim();
   const previousStatus = String(existing.status || '');
-  let assignedTo = payload.assignedTo === undefined ? existing.assigned_to : String(payload.assignedTo).trim().slice(0, 160);
+  let assignedTo = closingChat
+    ? ''
+    : (payload.assignedTo === undefined ? existing.assigned_to : String(payload.assignedTo).trim().slice(0, 160));
   let assigneeMember = null;
-  if (payload.assignedTo !== undefined && assignedTo) {
+  if (!closingChat && payload.assignedTo !== undefined && assignedTo) {
     assigneeMember = await env.DB.prepare(`SELECT u.email,u.display_name,u.user_id,m.membership_id
       FROM memberships m JOIN users u ON u.user_id=m.user_id
       WHERE m.workspace_id=?1 AND m.status='active' AND (lower(u.email)=lower(?2) OR u.user_id=?2)`)
@@ -17261,6 +17288,7 @@ export {
   outboundSenderAttribution,
   outboundSenderLabel,
   runCustomAutomation,
+  maybeRunAutomationReplies,
   expireAutomationSessions,
   automationOutboundKeepsSession,
   pickAvailableMemberForRole

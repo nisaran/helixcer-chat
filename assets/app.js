@@ -1813,7 +1813,8 @@
       if (!item) throw new Error("Conversation not found");
       const previousStatus = item.status;
       if (patch.status) item.status = patch.status;
-      if (Object.prototype.hasOwnProperty.call(patch, "assignedTo")) item.assignedTo = patch.assignedTo || "Unassigned";
+      if (patch.status === "closed") item.assignedTo = "Unassigned";
+      else if (Object.prototype.hasOwnProperty.call(patch, "assignedTo")) item.assignedTo = patch.assignedTo || "Unassigned";
       if (patch.markRead) item.unreadCount = 0;
       if (patch.status && patch.status !== previousStatus && ["open", "closed"].includes(patch.status)) {
         const actorName = String(this.data.me?.displayName || this.data.me?.email || "You").trim() || "You";
@@ -25510,7 +25511,10 @@
         try {
           await state.api.updateConversation(conversationId, { status: "closed" });
           const conversation = state.conversations.find((item) => item.conversationId === conversationId);
-          if (conversation) conversation.status = "closed";
+          if (conversation) {
+            conversation.status = "closed";
+            conversation.assignedTo = "Unassigned";
+          }
           closed += 1;
           if (conversationId === state.selectedConversationId) clearSelectedConversation({ updateUrl: false });
         } catch {
@@ -27550,6 +27554,12 @@
         if (["pending", "closed"].includes(next)) conversationStatusDeferClearId = conversation.conversationId;
         const result = await state.api.updateConversation(conversation.conversationId, { status: next });
         conversation.status = next;
+        if (next === "closed") {
+          conversation.assignedTo = "Unassigned";
+          populateAssigneeSelect(conversation);
+        } else if (result?.item?.assignedTo !== undefined) {
+          conversation.assignedTo = result.item.assignedTo || "Unassigned";
+        }
         if (result?.statusEvent) {
           const eventMessage = normalizeMessage(result.statusEvent);
           upsertMessage(conversation.conversationId, eventMessage);

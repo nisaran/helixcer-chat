@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   handleRequest,
   runCustomAutomation,
+  maybeRunAutomationReplies,
   expireAutomationSessions,
   automationOutboundKeepsSession,
   pickAvailableMemberForRole
@@ -1552,5 +1553,101 @@ test('list reply sends handoff message and assigns the member in the same turn',
     `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-handoff'`
   ).get();
   assert.equal(session, undefined);
+  database.close();
+});
+
+test('customer messages stay with the assigned member until the chat is closed', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-hold','sub-hold','agent@example.com','Agent Ada','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-hold',?1,'user-hold','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-hold','Hold WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-hold','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-hold',?1,'ct-hold','whatsapp','919999000666','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-hold',?1,'id-hold','wa-hold','919999000666','{}',1,?2,?2,?2,?2,?2)`)
+    .run(workspaceId, now);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-hold','ct-hold','wa-hold','open','agent@example.com','Customer',?1,0,'[]','{}',?1,?1,?2,'id-hold')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,ooo_enabled,ooo_message,
+       ooo_timezone,ooo_start_time,ooo_end_time,updated_at,updated_by,greeting_channel_ids_json,
+       ooo_channel_ids_json,custom_automations_json)
+    VALUES (?1,0,'',24,0,'','Asia/Kolkata','18:00','09:00',?2,'test','[]','[]',?3)`)
+    .run(workspaceId, now, JSON.stringify([{
+      id: 'auto_hold_1',
+      name: 'Test',
+      enabled: true,
+      unassignExistingMember: true,
+      channelIds: ['wa-hold'],
+      sessionMinutes: 3,
+      nodes: [
+        { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+        { id: 'n_reply', type: 'action', stepKey: 'send_reply', config: { message: 'Welcome back' } }
+      ],
+      edges: [{ id: 'e1', from: 'n_trigger', to: 'n_reply' }]
+    }]));
+
+  await maybeRunAutomationReplies(env, {
+    workspaceId,
+    channelId: 'wa-hold',
+    connectorType: 'whatsapp_cloud',
+    name: 'Hold WhatsApp'
+  }, {
+    conversationId: 'cv-hold',
+    messageId: 'msg-hold',
+    text: 'Hi'
+  });
+
+  const held = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-hold'`
+  ).get();
+  assert.equal(held.assigned_to, 'agent@example.com');
+  const outboundWhileAssigned = database.prepare(
+    `SELECT count(*) AS count FROM messages WHERE conversation_id='cv-hold' AND direction='outbound'`
+  ).get();
+  assert.equal(outboundWhileAssigned.count, 0);
+
+  database.prepare(`UPDATE conversations SET assigned_to='', status='open'
+    WHERE conversation_id='cv-hold'`).run();
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-hold-in','cv-hold','ct-hold','wa-hold','id-hold','inbound','text','Hi',
+      'prov-hold','delivered',?1,'{}','',?2)`).run(now, workspaceId);
+
+  await maybeRunAutomationReplies(env, {
+    workspaceId,
+    channelId: 'wa-hold',
+    connectorType: 'whatsapp_cloud',
+    name: 'Hold WhatsApp'
+  }, {
+    conversationId: 'cv-hold',
+    messageId: 'msg-hold-2',
+    text: 'Hi'
+  });
+
+  const restarted = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-hold' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.equal(restarted?.text, 'Welcome back');
   database.close();
 });
