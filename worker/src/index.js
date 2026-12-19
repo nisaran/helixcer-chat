@@ -284,6 +284,7 @@ import {
   AUTOMATION_TIMEZONES,
   automationAppliesToChannel,
   automationMappedConfigValue,
+  automationFilterValueAtPath,
   buildWhatsAppInteractiveList,
   customAutomationAssigneeLabel,
   customAutomationAssignmentLabel,
@@ -298,6 +299,7 @@ import {
   interactiveListReplyMatches,
   localDayKey,
   matchAutomationText,
+  matchAutomationFilterCondition,
   nextCustomAutomationNodes,
   normalizeAutomationSessionMinutes,
   parseAutomationChannelIds,
@@ -5597,24 +5599,46 @@ async function runCustomAutomation(env, {
     const config = node.config && typeof node.config === 'object' ? node.config : {};
 
     if (type === 'filter' || stepKey === 'filter_values' || stepKey === 'if_condition') {
-      const field = String(config.field || 'message').trim().toLowerCase();
       const waitingNodeId = String(activeSession?.waiting_node_id || '');
       const waitingNode = (Array.isArray(automation.nodes) ? automation.nodes : [])
         .find((node) => String(node?.id || '') === waitingNodeId) || null;
       const resolvedWaitingNode = waitingNode && String(waitingNode.stepKey || waitingNode.step_key || '') === 'send_interactive_list'
         ? resolvedInteractiveListNode(waitingNode, runtimeContext)
         : waitingNode;
-      const haystack = automationFilterHaystack(field, {
-        inbound,
-        inboundText,
-        replyId,
-        waitingNode: resolvedWaitingNode
+      const conditions = Array.isArray(config.conditions) && config.conditions.length
+        ? config.conditions.slice(0, 20)
+        : [{
+          field: String(config.field || 'message').trim(),
+          path: '',
+          operator: config.matchMode ?? config.match_mode ?? 'any',
+          value: config.matchText ?? '',
+          valueSource: config.matchTextSource ?? ''
+        }];
+      const conditionResults = conditions.map((condition) => {
+        const field = String(condition?.field || 'message').trim();
+        const token = /^\{\{\s*[^{}.\s]+\.[^{}]+\s*\}\}$/.test(field);
+        const rawValue = token
+          ? renderAutomationMessage(field, runtimeContext)
+          : automationFilterHaystack(field, {
+            inbound,
+            inboundText,
+            replyId,
+            waitingNode: resolvedWaitingNode
+          });
+        const actual = automationFilterValueAtPath(rawValue, condition?.path);
+        const expected = renderAutomationMappedField(condition || {}, 'value', runtimeContext);
+        return matchAutomationFilterCondition(condition?.operator || 'any', actual, expected);
       });
-      const needle = renderAutomationMappedField(config, 'matchText', runtimeContext);
-      if (!matchAutomationText(config.matchMode ?? config.match_mode, haystack, needle)) {
+      const matches = String(config.conditionLogic || '').toLowerCase() === 'any'
+        ? conditionResults.some(Boolean)
+        : conditionResults.length > 0 && conditionResults.every(Boolean);
+      if (!matches) {
         continue;
       }
-      stepOutputs[nodeId] = { matched: haystack, field };
+      stepOutputs[nodeId] = {
+        matched: String(conditions[0]?.field || 'message'),
+        field: String(conditions[0]?.field || 'message')
+      };
       progressed = true;
       const nextNodes = nextCustomAutomationNodes(automation, nodeId);
       if (!nextNodes.length) {
