@@ -3462,7 +3462,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   flex-direction: column;
   gap: 0;
   overflow: hidden;
-  padding: 8px 10px 8px;
+  padding: 12px 14px;
   height: 100%;
 }
 #automationRoute.is-builder-open > .route-heading { display: none; }
@@ -3476,9 +3476,11 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   display: grid;
   /* topbar, channels, session settings, canvas layout, note */
   grid-template-rows: auto auto auto minmax(280px, 1fr) auto;
-  gap: 8px;
-  padding: 10px 12px 8px;
-  border-radius: 16px;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border: 1px solid #e5e9f2;
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(23, 32, 51, .06);
 }
 .message-bubble.is-interactive-list {
   padding-bottom: 0;
@@ -3573,22 +3575,44 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .automation-builder-topbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf0f5;
 }
-.automation-builder-title-wrap { flex: 1 1 220px; min-width: 160px; }
-.automation-builder-title-wrap .field-label { margin: 0; }
+.automation-builder-title-wrap { flex: 1 1 240px; min-width: 180px; }
+.automation-builder-title-wrap .field-label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.automation-builder-title-wrap .text-field {
+  min-height: 40px;
+  border-radius: 10px;
+  background: #fbfcff;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.automation-builder-topbar > .primary-button,
+.automation-builder-topbar > .secondary-button {
+  min-height: 40px;
+  padding-inline: 16px;
+}
 .automation-builder-layout {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) minmax(220px, 280px);
-  gap: 10px;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(300px, 340px);
+  gap: 12px;
   min-height: 520px;
 }
 .automation-builder-layout:has(#automationBuilderInspector[hidden]) {
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr);
 }
 #automationRoute.is-builder-open .automation-builder-layout {
-  min-height: min(52vh, 560px);
+  min-height: min(54vh, 620px);
   height: 100%;
   min-width: 0;
   overflow: hidden;
@@ -3600,49 +3624,62 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   flex-direction: column;
   gap: 6px;
   align-items: stretch;
-  padding: 8px 6px;
-  border: 1px solid var(--line);
+  padding: 8px 4px;
+  border: 1px solid #e5e9f2;
   border-radius: 14px;
-  background: #f8f9fb;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(23, 32, 51, .05);
 }
 .automation-builder-tools button {
   width: 36px;
   height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid #e7eaf1;
+  border-radius: 11px;
+  background: #fafbfe;
   color: var(--ink);
   font-size: 16px;
   font-weight: 700;
   cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
 }
-.automation-builder-tools button:hover { border-color: #cfc3f5; color: var(--brand-deep); }
+.automation-builder-tools button:hover,
+.automation-builder-tools button:focus-visible {
+  border-color: color-mix(in srgb, var(--brand) 45%, #e7eaf1);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+.automation-builder-tools button:focus-visible { outline: 2px solid color-mix(in srgb, var(--brand) 45%, transparent); outline-offset: 2px; }
 .automation-builder-canvas-wrap {
   position: relative;
   overflow: auto;
   overflow-x: scroll;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border: 1px solid #e2e7f0;
+  border-radius: 18px;
   background:
-    linear-gradient(90deg, rgba(23, 32, 51, .035) 1px, transparent 1px),
-    linear-gradient(rgba(23, 32, 51, .035) 1px, transparent 1px),
-    #f3f5f8;
-  background-size: 24px 24px;
+    linear-gradient(90deg, rgba(23, 32, 51, .025) 1px, transparent 1px),
+    linear-gradient(rgba(23, 32, 51, .025) 1px, transparent 1px),
+    #f8f9fc;
+  background-size: 28px 28px;
   min-height: 520px;
   scrollbar-gutter: stable both-edges;
+  box-shadow: inset 0 1px 3px rgba(23, 32, 51, .03);
 }
 #automationRoute.is-builder-open .automation-builder-canvas-wrap {
   min-height: min(48vh, 520px);
   height: 100%;
 }
 #automationRoute.is-builder-open .automation-builder-channels {
-  padding: 10px 12px;
+  padding: 12px 14px;
   margin: 0;
+  border-color: #e5e9f2;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(23, 32, 51, .04);
 }
 #automationRoute.is-builder-open .automation-builder-channels .invite-channel-options,
 #automationRoute.is-builder-open .automation-builder-channels .automation-channel-cards {
-  max-height: 72px;
-  margin-top: 6px;
+  max-height: 84px;
+  margin-top: 8px;
 }
 #automationRoute.is-builder-open .automation-builder-note {
   margin: 0;
@@ -3807,16 +3844,28 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   width: 168px;
   display: grid;
   justify-items: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
+  gap: 6px;
+  border: 1px solid #e5e9f2;
+  border-radius: 16px;
+  background: #fff;
   cursor: grab;
-  padding: 0;
+  padding: 0 8px 10px;
   color: inherit;
+  box-shadow: 0 5px 16px rgba(23, 32, 51, .08);
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 .automation-flow-node:active { cursor: grabbing; }
-.automation-flow-node.is-selected .automation-flow-node-icon {
-  box-shadow: 0 0 0 3px rgba(109, 59, 234, .28);
+.automation-flow-node:hover {
+  border-color: color-mix(in srgb, var(--brand) 42%, #e5e9f2);
+  box-shadow: 0 8px 20px rgba(23, 32, 51, .11);
+}
+.automation-flow-node:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand) 55%, transparent);
+  outline-offset: 3px;
+}
+.automation-flow-node.is-selected {
+  border-color: color-mix(in srgb, var(--brand) 65%, #e5e9f2);
+  box-shadow: 0 0 0 3px rgba(109, 59, 234, .12), 0 8px 20px rgba(23, 32, 51, .1);
 }
 .automation-flow-node-icon {
   width: 54px;
@@ -3982,11 +4031,11 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .automation-builder-session {
   margin: 0;
   padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fbfcfd;
+  border: 1px solid #e5e9f2;
+  border-radius: 16px;
+  background: #fbfcff;
   display: grid;
-  gap: 10px;
+  gap: 11px;
   min-width: 0;
   position: relative;
   z-index: 1;
@@ -3994,45 +4043,52 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 #automationRoute.is-builder-open .automation-builder-session {
   margin: 0;
   overflow: auto;
-  max-height: min(28vh, 210px);
+  max-height: min(30vh, 220px);
   min-height: min-content;
-  padding: 8px 12px;
-  gap: 6px;
+  padding: 12px 14px;
+  gap: 10px;
 }
 .automation-builder-session-head {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
 .automation-builder-session-head strong {
   font-size: 13px;
   letter-spacing: -.2px;
 }
 #automationRoute.is-builder-open .automation-builder-session-head .subtle {
-  display: none;
+  display: inline;
+  margin: 0;
+  font-size: 11px;
 }
 .automation-builder-session-grid {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
 }
 .automation-builder-session-grid .field-label {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   margin: 0;
   min-width: 0;
   font-size: 11px;
+  font-weight: 700;
 }
 .automation-builder-session-grid textarea.text-field {
-  min-height: 36px;
-  max-height: 56px;
+  min-height: 40px;
+  max-height: 64px;
   resize: vertical;
-  padding: 6px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
   font-size: 12px;
 }
 #automationRoute.is-builder-open .automation-builder-session-grid input.text-field {
-  min-height: 34px;
-  padding: 6px 8px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 10px;
 }
 .automation-builder-session-toggles {
   display: flex;
@@ -4047,25 +4103,80 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   .automation-builder-session-grid {
     grid-template-columns: 1fr;
   }
+  #automationRoute.is-builder-open {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  #automationRoute.is-builder-open #automationCustomBuilder {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 100%;
+    grid-template-rows: auto;
+  }
   #automationRoute.is-builder-open .automation-builder-session {
     max-height: none;
     min-height: min-content;
   }
-  #automationRoute.is-builder-open .automation-builder-layout,
+  #automationRoute.is-builder-open .automation-builder-layout {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  #automationRoute.is-builder-open .automation-builder-inspector {
+    max-height: min(55vh, 460px);
+  }
+}
+@media (min-width: 641px) and (max-width: 960px) {
+  #automationRoute.is-builder-open .automation-builder-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    align-items: end;
+  }
+  #automationRoute.is-builder-open .automation-builder-topbar > .integration-back {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  #automationRoute.is-builder-open .automation-builder-title-wrap { grid-column: 1; }
+  #automationRoute.is-builder-open .automation-builder-topbar > .switch-control { grid-column: 2; }
+  #automationRoute.is-builder-open .automation-builder-topbar > .secondary-button { grid-column: 1; }
+  #automationRoute.is-builder-open .automation-builder-topbar > .primary-button {
+    grid-column: 2;
+    justify-self: end;
+  }
+  #automationRoute.is-builder-open .automation-builder-layout {
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: minmax(340px, 50vh) auto;
+  }
+  #automationRoute.is-builder-open .automation-builder-layout:has(#automationBuilderInspector[hidden]) {
+    grid-template-rows: minmax(340px, 50vh);
+  }
+  #automationRoute.is-builder-open .automation-builder-tools {
+    grid-column: 1;
+    grid-row: 1;
+  }
   #automationRoute.is-builder-open .automation-builder-canvas-wrap {
-    min-height: min(32vh, 280px);
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 340px;
+    height: 100%;
+  }
+  #automationRoute.is-builder-open .automation-builder-inspector {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 .automation-builder-inspector {
   display: grid;
   align-content: start;
-  gap: 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  gap: 14px;
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
   background: #fff;
   padding: 14px;
   max-height: min(72vh, 760px);
   overflow: auto;
+  box-shadow: 0 8px 22px rgba(23, 32, 51, .06);
 }
 .automation-builder-inspector[hidden] { display: none !important; }
 .automation-builder-inspector header {
@@ -4073,6 +4184,13 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  position: sticky;
+  top: -14px;
+  z-index: 2;
+  margin: -4px 0 0;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid #edf0f5;
+  background: #fff;
 }
 .automation-builder-inspector header .eyebrow {
   margin: 0 0 2px;
@@ -4088,7 +4206,9 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .automation-builder-node-fields .field-label {
   display: grid;
-  gap: 7px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
 }
 .automation-previous-response-hint {
   margin: 0;
@@ -4128,9 +4248,9 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   display: grid;
   gap: 8px;
   padding: 12px;
-  border: 1px solid #e8ece9;
-  border-radius: 12px;
-  background: #fbfcfc;
+  border: 1px solid #e6eaf2;
+  border-radius: 14px;
+  background: #f8f9fc;
 }
 .automation-sample-box-head {
   display: flex;
@@ -5335,6 +5455,43 @@ html.vv-keyboard-open .viewport-fit-modal {
   .automation-card-head { align-items: stretch; flex-direction: column; }
   .automation-time-grid { grid-template-columns: 1fr; }
   .automation-custom-toolbar { flex-direction: column; align-items: stretch; }
+  #automationRoute.is-builder-open .automation-builder-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(90px, auto);
+    gap: 8px;
+    align-items: end;
+  }
+  #automationRoute.is-builder-open .automation-builder-topbar > .integration-back {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  #automationRoute.is-builder-open .automation-builder-title-wrap {
+    grid-column: 1;
+    min-width: 0;
+  }
+  #automationRoute.is-builder-open .automation-builder-topbar > .switch-control {
+    grid-column: 2;
+    width: auto;
+    min-height: 40px;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 6px 9px;
+    border: 1px solid #e5e9f2;
+    border-radius: 11px;
+    background: #fff;
+  }
+  #automationRoute.is-builder-open .automation-builder-topbar > .secondary-button {
+    grid-column: 1;
+    width: auto;
+    min-width: 90px;
+    justify-self: start;
+  }
+  #automationRoute.is-builder-open .automation-builder-topbar > .primary-button {
+    grid-column: 2;
+    width: auto;
+    min-width: 90px;
+    justify-self: end;
+  }
   .automation-builder-layout,
   .automation-builder-layout:has(#automationBuilderInspector[hidden]) {
     grid-template-columns: 1fr;
@@ -5351,12 +5508,28 @@ html.vv-keyboard-open .viewport-fit-modal {
   #automationRoute.is-builder-open .automation-builder-layout,
   #automationRoute.is-builder-open .automation-builder-layout:has(#automationBuilderInspector[hidden]) {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(360px, 52vh) auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  #automationRoute.is-builder-open .automation-builder-layout:has(#automationBuilderInspector[hidden]) {
+    grid-template-rows: auto minmax(360px, 52vh);
   }
   #automationRoute.is-builder-open .automation-builder-tools {
     flex-direction: row;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  #automationRoute.is-builder-open .automation-builder-canvas-wrap {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 360px;
+    height: auto;
   }
   #automationRoute.is-builder-open .automation-builder-inspector {
+    grid-column: 1;
+    grid-row: 3;
     max-height: min(40vh, 320px);
     overflow: auto;
   }
