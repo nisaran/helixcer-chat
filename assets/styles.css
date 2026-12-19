@@ -3961,11 +3961,18 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 .automation-flow-node[data-node-type="router"] .automation-flow-node-icon { background: #3b82f6; }
 .automation-flow-node[data-node-type="action"] .automation-flow-node-icon { background: #e11d48; }
 .automation-flow-node-copy {
+  width: 100%;
+  min-width: 0;
   text-align: center;
   max-width: 160px;
 }
 .automation-flow-node-copy strong {
   display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 780;
   letter-spacing: -.1px;
@@ -3973,6 +3980,11 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 .automation-flow-node-copy span {
   display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin-top: 2px;
   font-size: 11px;
   color: var(--muted);

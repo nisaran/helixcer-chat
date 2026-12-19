@@ -5940,8 +5940,13 @@
       const icon = element("span", "automation-flow-node-icon", automationNodeIcon(node.type));
       icon.setAttribute("aria-hidden", "true");
       const copy = element("div", "automation-flow-node-copy");
-      copy.append(element("strong", "", node.label || "Step"));
-      copy.append(element("span", "", automationNodeConfigSummary(node) || node.subtitle || node.type));
+      const titleText = String(node.label || "Step");
+      const subtitleText = String(automationNodeConfigSummary(node) || node.subtitle || node.type);
+      const titleLabel = element("strong", "", titleText);
+      const subtitleLabel = element("span", "", subtitleText);
+      titleLabel.title = titleText;
+      subtitleLabel.title = subtitleText;
+      copy.append(titleLabel, subtitleLabel);
       button.append(icon, copy);
       canvas.append(button);
       nodeButtons.set(node.id, button);
