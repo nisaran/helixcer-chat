@@ -3876,6 +3876,12 @@
     return Math.min(1440, Math.max(1, Math.round(value)));
   }
 
+  function automationFlagEnabled(value) {
+    if (value === true || value === 1) return true;
+    const normalized = String(value || "").trim().toLowerCase();
+    return normalized === "true" || normalized === "1" || normalized === "on" || normalized === "yes";
+  }
+
   function defaultCustomAutomationDraft(name = "New custom automation") {
     return {
       id: newCustomAutomationId(),
@@ -3886,6 +3892,8 @@
       sessionMinutes: 30,
       sessionExpiredMessage: "",
       invalidReplyMessage: "",
+      disableNotifications: false,
+      unassignExistingMember: false,
       updatedAt: new Date().toISOString(),
       nodes: [],
       edges: [],
@@ -3910,6 +3918,12 @@
       invalidReplyMessage: String(
         item.invalidReplyMessage ?? item.invalid_reply_message ?? ""
       ).trim().slice(0, 4096),
+      disableNotifications: automationFlagEnabled(
+        item.disableNotifications ?? item.disable_notifications
+      ),
+      unassignExistingMember: automationFlagEnabled(
+        item.unassignExistingMember ?? item.unassign_existing_member
+      ),
       updatedAt: String(item.updatedAt || item.updated_at || new Date().toISOString()),
       nodes: Array.isArray(item.nodes) ? item.nodes.map((node) => normalizeCustomAutomationNode(node)) : [],
       edges: Array.isArray(item.edges)
@@ -5258,6 +5272,8 @@
     draft.invalidReplyMessage = String($("automationInvalidReplyMessage")?.value || "")
       .trim()
       .slice(0, 4096);
+    draft.disableNotifications = Boolean($("automationDisableNotifications")?.checked);
+    draft.unassignExistingMember = Boolean($("automationUnassignExistingMember")?.checked);
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
       if (node) {
@@ -5382,6 +5398,12 @@
     }
     if ($("automationInvalidReplyMessage")) {
       $("automationInvalidReplyMessage").value = draft.invalidReplyMessage || "";
+    }
+    if ($("automationDisableNotifications")) {
+      $("automationDisableNotifications").checked = Boolean(draft.disableNotifications);
+    }
+    if ($("automationUnassignExistingMember")) {
+      $("automationUnassignExistingMember").checked = Boolean(draft.unassignExistingMember);
     }
     renderAutomationChannelOptions("custom", draft.channelIds || []);
     const channelIds = normalizeAllowedChannelIds(draft.channelIds);
@@ -27077,7 +27099,7 @@
       updateAutomationSelectAllLabel("custom");
       renderCustomAutomationBuilder();
     });
-    ["automationSessionMinutes", "automationSessionExpiredMessage", "automationInvalidReplyMessage"]
+    ["automationSessionMinutes", "automationSessionExpiredMessage", "automationInvalidReplyMessage", "automationDisableNotifications", "automationUnassignExistingMember"]
       .forEach((id) => {
         $(id)?.addEventListener("change", () => {
           syncCustomAutomationDraftFromDom();

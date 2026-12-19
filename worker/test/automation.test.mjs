@@ -12,6 +12,8 @@ import {
 import {
   automationAppliesToChannel,
   buildWhatsAppInteractiveList,
+  customAutomationAssigneeLabel,
+  customAutomationShouldMuteInboundNotification,
   customAutomationTriggerMatches,
   enabledCustomAutomationsForChannel,
   interactiveListReplyMatches,
@@ -266,6 +268,8 @@ test('parseCustomAutomations preserves enabled status and session fields', () =>
       session_minutes: 90,
       session_expired_message: ' Session ended ',
       invalid_reply_message: ' Try again ',
+      disable_notifications: 'true',
+      unassign_existing_member: 1,
       nodes: [{ id: 'n1' }],
       edges: []
     },
@@ -287,9 +291,69 @@ test('parseCustomAutomations preserves enabled status and session fields', () =>
   assert.equal(parsed[0].sessionMinutes, 90);
   assert.equal(parsed[0].sessionExpiredMessage, 'Session ended');
   assert.equal(parsed[0].invalidReplyMessage, 'Try again');
+  assert.equal(parsed[0].disableNotifications, true);
+  assert.equal(parsed[0].unassignExistingMember, true);
   assert.equal(parsed[1].sessionMinutes, 30);
+  assert.equal(parsed[1].disableNotifications, false);
+  assert.equal(parsed[1].unassignExistingMember, false);
   assert.equal(normalizeAutomationSessionMinutes(0, 30), 1);
   assert.equal(normalizeAutomationSessionMinutes(5000, 30), 1440);
+});
+
+test('customAutomationShouldMuteInboundNotification follows session and trigger', () => {
+  const muted = {
+    id: 'auto_mute',
+    disableNotifications: true,
+    nodes: [{
+      id: 't1',
+      type: 'trigger',
+      stepKey: 'incoming_message',
+      config: { matchMode: 'exact', matchText: 'help' }
+    }]
+  };
+  const open = {
+    id: 'auto_open',
+    disableNotifications: false,
+    nodes: [{
+      id: 't2',
+      type: 'trigger',
+      stepKey: 'incoming_message',
+      config: { matchMode: 'any', matchText: '' }
+    }]
+  };
+  assert.equal(customAutomationAssigneeLabel({ name: ' Support bot ' }), 'Support bot');
+  assert.equal(customAutomationShouldMuteInboundNotification({
+    automations: [muted, open],
+    inboundText: 'help'
+  }), true);
+  assert.equal(customAutomationShouldMuteInboundNotification({
+    automations: [muted, open],
+    inboundText: 'hello'
+  }), false);
+  assert.equal(customAutomationShouldMuteInboundNotification({
+    automations: [muted, open],
+    inboundText: 'anything',
+    session: {
+      automation_id: 'auto_mute',
+      expires_at: new Date(Date.now() + 60_000).toISOString()
+    }
+  }), true);
+  assert.equal(customAutomationShouldMuteInboundNotification({
+    automations: [muted, open],
+    inboundText: 'help',
+    session: {
+      automation_id: 'auto_open',
+      expires_at: new Date(Date.now() + 60_000).toISOString()
+    }
+  }), false);
+  assert.equal(customAutomationShouldMuteInboundNotification({
+    automations: [muted],
+    inboundText: 'help',
+    session: {
+      automation_id: 'auto_mute',
+      expires_at: new Date(Date.now() - 1000).toISOString()
+    }
+  }), true);
 });
 
 test('interactiveListReplyMatches validates list option replies', () => {
@@ -364,6 +428,8 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
     sessionMinutes: 45,
     sessionExpiredMessage: 'Session timed out',
     invalidReplyMessage: 'Please pick a valid option',
+    disableNotifications: true,
+    unassignExistingMember: true,
     nodes: [{ id: 'n1', type: 'trigger', stepKey: 'message_received' }],
     edges: []
   };
@@ -387,6 +453,8 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
   assert.equal(body.item.customAutomations[0].sessionMinutes, 45);
   assert.equal(body.item.customAutomations[0].sessionExpiredMessage, 'Session timed out');
   assert.equal(body.item.customAutomations[0].invalidReplyMessage, 'Please pick a valid option');
+  assert.equal(body.item.customAutomations[0].disableNotifications, true);
+  assert.equal(body.item.customAutomations[0].unassignExistingMember, true);
 
   const greetingResponse = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation', {
     method: 'PATCH',
@@ -1126,5 +1194,226 @@ test('runCustomAutomation assign_chat role mode assigns available member', async
     `SELECT assigned_to FROM conversations WHERE conversation_id='cv-role-assign' AND workspace_id=?1`
   ).get(workspaceId);
   assert.equal(row.assigned_to, 'role.agent@example.com');
+  database.close();
+});
+
+test('runCustomAutomation unassignExistingMember assigns the chat to the automation', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-unassign','sub-unassign','agent@example.com','Agent Ada','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-unassign',?1,'user-unassign','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-unassign','Unassign WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-unassign','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-unassign','ct-unassign','wa-unassign','open','agent@example.com','Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const automation = {
+    id: 'auto_unassign_1',
+    name: 'Support bot',
+    enabled: true,
+    unassignExistingMember: true,
+    channelIds: ['wa-unassign'],
+    sessionMinutes: 30,
+    nodes: [
+      {
+        id: 'n_trigger',
+        type: 'trigger',
+        stepKey: 'incoming_message',
+        config: { matchMode: 'any', matchText: '' }
+      }
+    ],
+    edges: []
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-unassign',
+    channel: { channelId: 'wa-unassign', connectorType: 'whatsapp_cloud', name: 'Unassign WhatsApp' },
+    inbound: { conversationId: 'cv-unassign', text: 'hello' },
+    inboundText: 'hello',
+    context: { contactName: 'Customer', company: '', channelName: 'Unassign WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: null
+  });
+
+  const row = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-unassign' AND workspace_id=?1`
+  ).get(workspaceId);
+  assert.equal(row.assigned_to, 'Support bot');
+  const event = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-unassign' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.match(String(event?.text || ''), /Support bot/);
+  database.close();
+});
+
+test('runCustomAutomation unassignExistingMember then assign_chat notifies the member', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-reassign','sub-reassign','agent@example.com','Agent Ada','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-reassign',?1,'user-reassign','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-reassign','Reassign WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-reassign','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-reassign','ct-reassign','wa-reassign','open','agent@example.com','Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const automation = {
+    id: 'auto_reassign_1',
+    name: 'Support bot',
+    enabled: true,
+    unassignExistingMember: true,
+    channelIds: ['wa-reassign'],
+    sessionMinutes: 30,
+    nodes: [
+      {
+        id: 'n_trigger',
+        type: 'trigger',
+        stepKey: 'incoming_message',
+        config: { matchMode: 'any', matchText: '' }
+      },
+      {
+        id: 'n_assign',
+        type: 'action',
+        stepKey: 'assign_chat',
+        config: { assignee: 'agent@example.com' }
+      }
+    ],
+    edges: [{ id: 'e1', from: 'n_trigger', to: 'n_assign' }]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-reassign',
+    channel: { channelId: 'wa-reassign', connectorType: 'whatsapp_cloud', name: 'Reassign WhatsApp' },
+    inbound: { conversationId: 'cv-reassign', text: 'hello' },
+    inboundText: 'hello',
+    context: { contactName: 'Customer', company: '', channelName: 'Reassign WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: null
+  });
+
+  const row = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-reassign' AND workspace_id=?1`
+  ).get(workspaceId);
+  assert.equal(row.assigned_to, 'agent@example.com');
+  const events = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-reassign' AND direction='internal' ORDER BY timestamp ASC`
+  ).all();
+  assert.equal(events.length >= 2, true);
+  assert.match(String(events[0]?.text || ''), /Support bot/);
+  assert.match(String(events.at(-1)?.text || ''), /Agent Ada/);
+  database.close();
+});
+
+test('runCustomAutomation continuing session does not unassign a later member', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-continue','Continue WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-continue','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-continue','ct-continue','wa-continue','open','agent@example.com','Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const automation = {
+    id: 'auto_continue_1',
+    name: 'Support bot',
+    enabled: true,
+    unassignExistingMember: true,
+    invalidReplyMessage: 'Please choose again',
+    channelIds: ['wa-continue'],
+    sessionMinutes: 30,
+    nodes: [
+      {
+        id: 'n_trigger',
+        type: 'trigger',
+        stepKey: 'incoming_message',
+        config: { matchMode: 'any', matchText: '' }
+      },
+      {
+        id: 'n_reply',
+        type: 'action',
+        stepKey: 'send_reply',
+        config: { message: 'Pick an option' }
+      }
+    ],
+    edges: [{ id: 'e1', from: 'n_trigger', to: 'n_reply' }]
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-continue',
+    channel: { channelId: 'wa-continue', connectorType: 'whatsapp_cloud', name: 'Continue WhatsApp' },
+    inbound: { conversationId: 'cv-continue', text: 'still here' },
+    inboundText: 'still here',
+    context: { contactName: 'Customer', company: '', channelName: 'Continue WhatsApp' },
+    principal: {
+      authType: 'automation',
+      user: { userId: 'automation', email: '', displayName: 'Automation' },
+      workspace: { workspaceId }
+    },
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: {
+      automation_id: 'auto_continue_1',
+      waiting_node_id: 'n_reply',
+      expires_at: new Date(Date.now() + 60_000).toISOString()
+    }
+  });
+
+  const row = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-continue' AND workspace_id=?1`
+  ).get(workspaceId);
+  assert.equal(row.assigned_to, 'agent@example.com');
   database.close();
 });

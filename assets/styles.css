@@ -3994,7 +3994,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 #automationRoute.is-builder-open .automation-builder-session {
   margin: 0;
   overflow: auto;
-  max-height: min(18vh, 132px);
+  max-height: min(28vh, 210px);
+  min-height: min-content;
   padding: 8px 12px;
   gap: 6px;
 }
@@ -4033,16 +4034,26 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   min-height: 34px;
   padding: 6px 8px;
 }
+.automation-builder-session-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+}
+.automation-builder-session-toggles .switch-control em {
+  font-size: 12px;
+}
 @media (max-width: 960px) {
   .automation-builder-session-grid {
     grid-template-columns: 1fr;
   }
   #automationRoute.is-builder-open .automation-builder-session {
-    max-height: min(26vh, 180px);
+    max-height: none;
+    min-height: min-content;
   }
   #automationRoute.is-builder-open .automation-builder-layout,
   #automationRoute.is-builder-open .automation-builder-canvas-wrap {
-    min-height: min(42vh, 360px);
+    min-height: min(32vh, 280px);
   }
 }
 .automation-builder-inspector {

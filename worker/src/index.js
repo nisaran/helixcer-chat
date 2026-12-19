@@ -284,6 +284,8 @@ import {
   AUTOMATION_TIMEZONES,
   automationAppliesToChannel,
   buildWhatsAppInteractiveList,
+  customAutomationAssigneeLabel,
+  customAutomationShouldMuteInboundNotification,
   customAutomationTriggerMatches,
   customAutomationTriggerNode,
   defaultAutomationSettings,
@@ -296,6 +298,7 @@ import {
   nextCustomAutomationNodes,
   normalizeAutomationSessionMinutes,
   parseAutomationChannelIds,
+  parseAutomationFlag,
   parseCustomAutomations,
   parseTimeToMinutes,
   renderAutomationMessage,
@@ -3688,6 +3691,7 @@ async function deliverFacebookMessengerAppWebhookPayload(env, ctx, appId, raw, p
 
 function scheduleInboundPush(ctx, env, channel, inbound) {
   const delivery = (async () => {
+    if (await inboundMutedByCustomAutomation(env, channel, inbound)) return { muted: true };
     // Badge enrichment must never suppress the customer-message alert if the
     // aggregate query is temporarily unavailable.
     const unreadCount = await workspaceUnreadCount(env, channel.workspaceId).catch(() => 0);
@@ -3699,6 +3703,37 @@ function scheduleInboundPush(ctx, env, channel, inbound) {
     message: cleanError(error)
   }));
   if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(delivery);
+}
+
+async function inboundMutedByCustomAutomation(env, channel, inbound) {
+  const workspaceId = channel?.workspaceId;
+  const conversationId = inbound?.conversationId;
+  if (!workspaceId || !conversationId) return false;
+  try {
+    const settings = await getAutomationSettings(env, workspaceId);
+    const customForChannel = enabledCustomAutomationsForChannel(settings, channel?.channelId);
+    if (!customForChannel.length) return false;
+    let session = await getAutomationConversationSession(env, workspaceId, conversationId);
+    if (!session) {
+      session = await recoverAutomationSessionFromLastOutbound(env, {
+        workspaceId,
+        conversationId,
+        customForChannel
+      });
+    }
+    return customAutomationShouldMuteInboundNotification({
+      automations: customForChannel,
+      inboundText: inboundMessageText(inbound),
+      session
+    });
+  } catch (error) {
+    console.warn('automation_notification_mute_check_failed', {
+      workspaceId,
+      conversationId,
+      message: cleanError(error)
+    });
+    return false;
+  }
 }
 
 function afterInboundStored(ctx, env, channel, inbound) {
@@ -4762,6 +4797,58 @@ async function expireAutomationSessions(env) {
   return { expired };
 }
 
+async function assignConversationToCustomAutomation(env, {
+  workspaceId,
+  conversationId,
+  automation,
+  principal
+}) {
+  const assignedTo = customAutomationAssigneeLabel(automation);
+  const existing = await env.DB.prepare(`SELECT conversation_id,contact_id,channel_id,identity_id,assigned_to,subject
+    FROM conversations WHERE conversation_id=?1 AND workspace_id=?2`)
+    .bind(conversationId, workspaceId).first();
+  if (!existing) return null;
+  const previousAssignee = String(existing.assigned_to || '').trim();
+  if (previousAssignee.toLowerCase() === assignedTo.toLowerCase()) return null;
+  const now = new Date().toISOString();
+  await env.DB.prepare(`UPDATE conversations SET assigned_to=?3, updated_at=?4
+    WHERE conversation_id=?1 AND workspace_id=?2`)
+    .bind(conversationId, workspaceId, assignedTo, now).run();
+  const actor = outboundSenderAttribution(principal);
+  const eventMessage = await insertAssignmentEventMessage(env, workspaceId, existing, {
+    assignedTo,
+    assignedToName: assignedTo,
+    assignedBy: actor.login,
+    assignedByName: actor.name,
+    timestamp: now
+  });
+  const item = await getConversationItem(env, workspaceId, conversationId);
+  if (item) {
+    await broadcast(env, workspaceId, {
+      type: 'conversation.updated',
+      conversationId,
+      conversation: item
+    });
+    await broadcast(env, workspaceId, {
+      type: 'conversation.assigned',
+      conversationId,
+      conversation: item,
+      assignedTo: item.assignedTo || assignedTo,
+      assignmentSilent: true
+    });
+  }
+  if (eventMessage) {
+    await broadcast(env, workspaceId, {
+      type: 'message.created',
+      conversationId,
+      messageId: eventMessage.messageId,
+      message: eventMessage,
+      assignmentSilent: true
+    });
+  }
+  return { item, eventMessage, previousAssignee };
+}
+
 async function runCustomAutomation(env, {
   workspaceId,
   conversationId,
@@ -4850,6 +4937,23 @@ async function runCustomAutomation(env, {
       .bind(workspaceId, conversationId, ruleType, new Date(Date.now() - (30 * 1000)).toISOString())
       .first();
     if (recent) return;
+    if (parseAutomationFlag(automation.unassignExistingMember ?? automation.unassign_existing_member)) {
+      try {
+        await assignConversationToCustomAutomation(env, {
+          workspaceId,
+          conversationId,
+          automation,
+          principal
+        });
+      } catch (error) {
+        console.warn('custom_automation_unassign_failed', {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          message: cleanError(error)
+        });
+      }
+    }
     queue = nextCustomAutomationNodes(automation, trigger.id);
   }
 
