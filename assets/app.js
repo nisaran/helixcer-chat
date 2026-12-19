@@ -3954,6 +3954,54 @@
     return "any";
   }
 
+  function automationFilterOperatorOptions() {
+    return [
+      { value: "any", label: "Always match" },
+      { value: "equals", label: "Equals" },
+      { value: "not_equals", label: "Does not equal" },
+      { value: "contains", label: "Contains" },
+      { value: "does_not_contain", label: "Does not contain" },
+      { value: "starts_with", label: "Starts with" },
+      { value: "ends_with", label: "Ends with" },
+      { value: "greater_than", label: "Greater than" },
+      { value: "greater_than_or_equal", label: "Greater than or equal to" },
+      { value: "less_than", label: "Less than" },
+      { value: "less_than_or_equal", label: "Less than or equal to" },
+      { value: "exists", label: "Exists" },
+      { value: "does_not_exist", label: "Does not exist" },
+      { value: "is_empty", label: "Is empty" },
+      { value: "is_not_empty", label: "Is not empty" },
+    ];
+  }
+
+  function normalizeAutomationFilterConditions(config = {}) {
+    const configured = Array.isArray(config.conditions) ? config.conditions : [];
+    const conditions = configured.length
+      ? configured
+      : [{
+        field: config.field || "message",
+        path: "",
+        operator: config.matchMode === "any"
+          ? "any"
+          : config.matchMode === "exact" || config.matchMode === "equals"
+            ? "equals"
+            : config.matchMode || config.match_mode || "contains",
+        value: config.matchText || "",
+        valueSource: config.matchTextSource || "",
+      }];
+    return conditions.slice(0, 20).map((condition) => {
+      const operator = String(condition?.operator || "equals").trim().toLowerCase();
+      const supported = new Set(automationFilterOperatorOptions().map((option) => option.value));
+      return {
+        field: String(condition?.field || "message").trim() || "message",
+        path: String(condition?.path || "").trim(),
+        operator: operator === "any" ? "any" : (supported.has(operator) ? operator : "equals"),
+        value: String(condition?.value ?? condition?.matchText ?? ""),
+        valueSource: String(condition?.valueSource || condition?.matchTextSource || "").trim(),
+      };
+    });
+  }
+
   function automationStepCatalog(mode = "append") {
     if (mode === "trigger") {
       return [
@@ -3981,7 +4029,10 @@
         };
       case "filter_values":
       case "if_condition":
-        return { field: "message", matchMode: "contains", matchText: "", matchTextSource: "" };
+        return {
+          conditionLogic: "all",
+          conditions: [{ field: "message", path: "", operator: "contains", value: "", valueSource: "" }],
+        };
       case "router":
         return { note: "" };
       case "send_reply":
@@ -4053,6 +4104,18 @@
     if ("matchText" in defaults) next.matchText = String(next.matchText || "").trim();
     if ("matchTextSource" in defaults || next.matchTextSource) next.matchTextSource = String(next.matchTextSource || "").trim();
     if ("field" in defaults) next.field = String(next.field || defaults.field || "message").trim() || defaults.field;
+    if (stepKey === "filter_values" || stepKey === "if_condition") {
+      next.conditionLogic = String(next.conditionLogic || "all").toLowerCase() === "any" ? "any" : "all";
+      next.conditions = normalizeAutomationFilterConditions({
+        ...next,
+        conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
+      });
+      delete next.field;
+      delete next.matchMode;
+      delete next.match_mode;
+      delete next.matchText;
+      delete next.matchTextSource;
+    }
     if ("message" in defaults) next.message = String(next.message || "");
     if ("method" in defaults) {
       const method = String(next.method || "POST").trim().toUpperCase();
@@ -4127,10 +4190,12 @@
       return config.matchText ? `Contains “${config.matchText}”` : "Contains…";
     }
     if (stepKey === "filter_values" || stepKey === "if_condition") {
-      const field = config.field || "message";
-      if (config.matchMode === "any") return `Any ${field}`;
-      if (config.matchMode === "exact") return config.matchText ? `${field} equal to “${config.matchText}”` : `${field} equal to…`;
-      return config.matchText ? `${field} contains “${config.matchText}”` : `${field} contains…`;
+      const conditions = normalizeAutomationFilterConditions(config);
+      const logic = config.conditionLogic === "any" ? "Any" : "All";
+      const first = conditions[0];
+      const source = String(first?.field || "message").replace(/\{\{|\}\}/g, "");
+      const path = String(first?.path || "").trim();
+      return `${logic} of ${conditions.length}: ${path ? `${source}.${path}` : source}`;
     }
     if (stepKey === "send_reply") {
       const message = String(config.message || "").trim();
@@ -4328,6 +4393,31 @@
     label.append(document.createTextNode(text));
     label.append(control);
     return label;
+  }
+
+  function automationFilterSourceOptions(nodeId, currentField = "", draft = state.automationCustomDraft) {
+    const options = [
+      { value: "message", label: "Incoming message · Message text" },
+      { value: "list_reply", label: "Incoming message · Interactive list reply" },
+      { value: "button_reply", label: "Incoming message · Button reply" },
+    ];
+    const seen = new Set(options.map((option) => option.value));
+    const byId = Object.fromEntries((draft?.nodes || []).map((node) => [node.id, node]));
+    automationAncestorNodeIds(nodeId, draft).forEach((id) => {
+      const node = byId[id];
+      if (!node) return;
+      const stepLabel = String(node.label || node.title || automationStepDefaults(node.stepKey).title);
+      automationStepOutputFields(node.stepKey).forEach((field) => {
+        const token = automationResponseToken(id, field.key);
+        if (seen.has(token)) return;
+        seen.add(token);
+        options.push({ value: token, label: `${stepLabel} · ${field.label}` });
+      });
+    });
+    if (currentField && !seen.has(currentField)) {
+      options.push({ value: currentField, label: `Previous step · ${currentField}` });
+    }
+    return options;
   }
 
   function createAutomationSelect(options, value, dataset = {}) {
@@ -4573,13 +4663,14 @@
         samples.selected_row_description = resolveAutomationMappedSampleText(row.description || "", sampleNodeId);
       }
     } else if (stepKey === "filter_values" || stepKey === "if_condition") {
-      if (config.matchText || config.matchTextSource) {
+      const condition = normalizeAutomationFilterConditions(config)[0];
+      if (condition?.value || condition?.valueSource) {
         samples.matched = resolveAutomationMappedSampleText(
-          automationMappedFieldValue(config.matchText, config.matchTextSource),
+          automationMappedFieldValue(condition.value, condition.valueSource),
           sampleNodeId,
         );
       }
-      if (config.field) samples.field = config.field;
+      if (condition?.field) samples.field = condition.field;
     } else if (stepKey === "update_contact") {
       if (config.value || config.valueSource) {
         const resolved = resolveAutomationMappedSampleText(
@@ -4811,6 +4902,84 @@
       ));
     };
 
+    const appendFilterConditions = () => {
+      const conditions = normalizeAutomationFilterConditions(config);
+      host.append(createAutomationMappedFieldLabel(
+          "Match",
+          createAutomationSelect(
+            [
+              { value: "all", label: "All conditions (AND)" },
+              { value: "any", label: "Any condition (OR)" },
+            ],
+            config.conditionLogic || "all",
+            { configKey: "conditionLogic" },
+          ),
+      ));
+
+      const rows = element("div", "automation-filter-conditions");
+      conditions.forEach((condition, index) => {
+          const row = element("div", "automation-filter-condition");
+          const field = createAutomationSelect(
+            automationFilterSourceOptions(node.id, condition.field),
+            condition.field,
+            { filterConditionField: "field", filterConditionIndex: String(index) },
+          );
+          row.append(createAutomationMappedFieldLabel("Data to check", field));
+          row.append(createAutomationMappedFieldLabel(
+            "Property path (optional)",
+            createAutomationTextInput({
+              value: condition.path,
+              placeholder: "e.g. data.customer.status or items[0].sku",
+              maxlength: 250,
+              dataset: { filterConditionField: "path", filterConditionIndex: String(index) },
+            }),
+          ));
+
+          const operator = createAutomationSelect(
+            automationFilterOperatorOptions(),
+            condition.operator,
+            { filterConditionField: "operator", filterConditionIndex: String(index) },
+          );
+          row.append(createAutomationMappedFieldLabel("Operator", operator));
+          const valueControl = createAutomationEditableSampleControl({
+            value: condition.value,
+            source: condition.valueSource,
+            placeholder: "Map a previous variable, or type a value…",
+            maxlength: 500,
+            dataset: { filterConditionField: "value", filterConditionIndex: String(index) },
+            sampleValues,
+          });
+          const valueLabel = createAutomationMappedFieldLabel("Compare to", valueControl);
+          const valueOperators = new Set(["any", "exists", "does_not_exist", "is_empty", "is_not_empty"]);
+          valueLabel.hidden = valueOperators.has(operator.value);
+          operator.addEventListener("change", () => {
+            valueLabel.hidden = valueOperators.has(operator.value);
+          });
+          row.append(valueLabel);
+
+          if (conditions.length > 1) {
+            const remove = element("button", "secondary-button");
+            remove.type = "button";
+            remove.dataset.action = "automation-builder-remove-filter-condition";
+            remove.dataset.conditionIndex = String(index);
+            remove.textContent = "Remove condition";
+            row.append(remove);
+          }
+          rows.append(row);
+      });
+      const add = element("button", "secondary-button");
+      add.type = "button";
+      add.dataset.action = "automation-builder-add-filter-condition";
+      add.textContent = "Add condition";
+      rows.append(add);
+      host.append(rows);
+      host.append(element(
+          "p",
+          "field-hint",
+          "Choose a value from any earlier step. For JSON responses, add a property path to check nested fields.",
+      ));
+    };
+
     if (stepKey === "incoming_message") {
       appendMatchFields({ modeLabel: "Match", textLabel: "Value" });
       host.append(element(
@@ -4867,7 +5036,7 @@
     if (stepKey === "incoming_message") return;
 
     if (stepKey === "filter_values" || stepKey === "if_condition") {
-      appendMatchFields({ includeField: true, modeLabel: "Condition", textLabel: "Value" });
+      appendFilterConditions();
       return;
     }
 
@@ -5150,10 +5319,27 @@
       return next;
     }
     if (stepKey === "filter_values" || stepKey === "if_condition") {
-      setIfPresent("field", (value) => String(value || "message").trim() || "message");
-      setIfPresent("matchMode", normalizeAutomationMatchMode);
-      setMapped("matchText");
-      next.matchText = String(next.matchText || "").trim();
+      next.conditionLogic = String(readKey("conditionLogic")?.value || "all") === "any" ? "any" : "all";
+      next.conditions = [...host.querySelectorAll(".automation-filter-condition")].map((row) => {
+        const getField = (key) => row.querySelector(`[data-filter-condition-field="${key}"]`);
+        const valueField = getField("value");
+        const condition = {
+          field: String(getField("field")?.value || "message").trim() || "message",
+          path: String(getField("path")?.value || "").trim(),
+          operator: String(getField("operator")?.value || "equals"),
+          value: String(valueField?.value ?? ""),
+          valueSource: String(valueField?.dataset?.configSource || "").trim(),
+        };
+        return condition;
+      });
+      if (!next.conditions.length) {
+        next.conditions = [{ field: "message", path: "", operator: "contains", value: "", valueSource: "" }];
+      }
+      delete next.field;
+      delete next.matchMode;
+      delete next.match_mode;
+      delete next.matchText;
+      delete next.matchTextSource;
       return next;
     }
     if (stepKey === "router") {
@@ -5402,6 +5588,38 @@
     node.config = config;
     node.subtitle = automationNodeConfigSummary(node);
     renderAutomationBuilderInspector();
+  }
+
+  function addCustomAutomationFilterCondition() {
+    const draft = state.automationCustomDraft;
+    const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+    if (!node || !["filter_values", "if_condition"].includes(node.stepKey)) return;
+    syncCustomAutomationDraftFromDom();
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    if (config.conditions.length >= 20) {
+      showToast("Condition limit reached", "A filter can have up to 20 conditions.", true);
+      return;
+    }
+    config.conditions.push({ field: "message", path: "", operator: "equals", value: "", valueSource: "" });
+    node.config = config;
+    node.subtitle = automationNodeConfigSummary(node);
+    renderAutomationBuilderInspector();
+    renderCustomAutomationBuilder();
+  }
+
+  function removeCustomAutomationFilterCondition(conditionIndex) {
+    const draft = state.automationCustomDraft;
+    const node = draft?.nodes?.find((item) => item.id === state.automationBuilderSelectedNodeId);
+    if (!node || !["filter_values", "if_condition"].includes(node.stepKey)) return;
+    syncCustomAutomationDraftFromDom();
+    const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
+    const index = Number(conditionIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= config.conditions.length || config.conditions.length <= 1) return;
+    config.conditions.splice(index, 1);
+    node.config = config;
+    node.subtitle = automationNodeConfigSummary(node);
+    renderAutomationBuilderInspector();
+    renderCustomAutomationBuilder();
   }
 
   function closeAutomationStepPicker() {
@@ -26858,6 +27076,8 @@
           "automation-builder-delete-node": () => deleteSelectedCustomAutomationNode(),
           "automation-builder-add-list-row": () => addCustomAutomationListRow(),
           "automation-builder-remove-list-row": () => removeCustomAutomationListRow(actionButton.dataset.rowIndex),
+          "automation-builder-add-filter-condition": () => addCustomAutomationFilterCondition(),
+          "automation-builder-remove-filter-condition": () => removeCustomAutomationFilterCondition(actionButton.dataset.conditionIndex),
           "automation-builder-capture-sample": () => {
             captureCustomAutomationStepSample().catch((error) => {
               showToast("Capture failed", error?.message || "Could not capture a sample response.", true);

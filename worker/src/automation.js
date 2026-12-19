@@ -312,6 +312,77 @@ export function matchAutomationText(mode, haystack, needle) {
   return text.toLowerCase().includes(value.toLowerCase());
 }
 
+export function automationFilterValueAtPath(value, path = '') {
+  const segments = String(path || '')
+    .replace(/\[(?:"([^"]+)"|'([^']+)'|(\d+))\]/g, '.$1$2$3')
+    .split('.')
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  let current = value;
+
+  for (const segment of segments) {
+    if (typeof current === 'string') {
+      try {
+        current = JSON.parse(current);
+      } catch {
+        return undefined;
+      }
+    }
+    if (!current || typeof current !== 'object'
+      || ['__proto__', 'prototype', 'constructor'].includes(segment)
+      || !Object.prototype.hasOwnProperty.call(current, segment)) {
+      return undefined;
+    }
+    current = current[segment];
+  }
+  return current;
+}
+
+export function matchAutomationFilterCondition(operator, actual, expected = '') {
+  const mode = String(operator || '').trim().toLowerCase();
+  const normalizedText = (value) => String(value ?? '').trim().toLowerCase();
+  const isEmpty = (value) => value === undefined || value === null || value === ''
+    || (Array.isArray(value) && value.length === 0);
+  const asNumber = (value) => {
+    if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
+
+  if (mode === 'any') return true;
+  if (mode === 'exists') return actual !== undefined && actual !== null;
+  if (mode === 'does_not_exist') return actual === undefined || actual === null;
+  if (mode === 'is_empty') return isEmpty(actual);
+  if (mode === 'is_not_empty') return !isEmpty(actual);
+  if (mode === 'contains' || mode === 'does_not_contain' || mode === 'starts_with' || mode === 'ends_with') {
+    if (!String(expected ?? '').trim()) return false;
+    const contains = Array.isArray(actual)
+      ? actual.some((item) => normalizedText(item) === normalizedText(expected))
+      : normalizedText(actual).includes(normalizedText(expected));
+    if (mode === 'contains') return contains;
+    if (mode === 'does_not_contain') return !contains;
+    if (mode === 'starts_with') return normalizedText(actual).startsWith(normalizedText(expected));
+    return normalizedText(actual).endsWith(normalizedText(expected));
+  }
+  if (['greater_than', 'greater_than_or_equal', 'less_than', 'less_than_or_equal'].includes(mode)) {
+    const left = asNumber(actual);
+    const right = asNumber(expected);
+    if (left === null || right === null) return false;
+    if (mode === 'greater_than') return left > right;
+    if (mode === 'greater_than_or_equal') return left >= right;
+    if (mode === 'less_than') return left < right;
+    return left <= right;
+  }
+  if ((mode === 'equals' || mode === 'exact') && String(expected ?? '').trim() === '') return false;
+  const equal = typeof actual === 'boolean' && typeof expected === 'boolean'
+    ? actual === expected
+    : asNumber(actual) !== null && asNumber(expected) !== null
+      ? asNumber(actual) === asNumber(expected)
+      : normalizedText(actual) === normalizedText(expected);
+  if (mode === 'not_equals' || mode === 'does_not_equal') return !equal;
+  return mode === 'equals' || mode === 'exact' ? equal : false;
+}
+
 export function inboundMessageText(inbound) {
   return String(
     inbound?.message?.text

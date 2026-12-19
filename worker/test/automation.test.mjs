@@ -21,8 +21,10 @@ import {
   customAutomationShouldMuteInboundNotification,
   customAutomationTriggerMatches,
   enabledCustomAutomationsForChannel,
+  automationFilterValueAtPath,
   interactiveListReplyMatches,
   isWithinDailyWindow,
+  matchAutomationFilterCondition,
   matchAutomationText,
   normalizeAutomationSessionMinutes,
   parseAutomationChannelIds,
@@ -407,6 +409,18 @@ test('interactiveListReplyMatches validates list option replies', () => {
   assert.equal(interactiveListReplyMatches(node, 'Billing', ''), false);
   assert.equal(interactiveListReplyMatches(node, 'Okay', ''), false);
   assert.equal(interactiveListReplyMatches({ stepKey: 'send_reply', config: {} }, 'anything', ''), true);
+});
+
+test('automation filters read nested JSON paths and compare typed values', () => {
+  const response = '{"data":{"customer":{"status":"paid"},"items":[{"quantity":3}]}}';
+  assert.equal(automationFilterValueAtPath(response, 'data.customer.status'), 'paid');
+  assert.equal(automationFilterValueAtPath(response, 'data.items[0].quantity'), 3);
+  assert.equal(automationFilterValueAtPath(response, 'data.__proto__.status'), undefined);
+  assert.equal(matchAutomationFilterCondition('equals', 200, '200'), true);
+  assert.equal(matchAutomationFilterCondition('greater_than', '522', 500), true);
+  assert.equal(matchAutomationFilterCondition('contains', ['paid', 'ready'], 'ready'), true);
+  assert.equal(matchAutomationFilterCondition('exists', undefined), false);
+  assert.equal(matchAutomationFilterCondition('is_empty', ''), true);
 });
 
 test('custom automation matching and interactive list payload', () => {
@@ -2255,20 +2269,72 @@ test('runCustomAutomation filter and API use live previous-step values', async (
               headers: '',
               body: '{"text":"{{n_trigger.message}}","name":"{{n_trigger.contact.name}}"}'
             }
+          },
+          {
+            id: 'n_filter_api',
+            type: 'filter',
+            stepKey: 'filter_values',
+            config: {
+              conditionLogic: 'all',
+              conditions: [{
+                field: '{{n_api.response.json}}',
+                path: 'ok',
+                operator: 'equals',
+                value: 'true'
+              }, {
+                field: '{{n_api.response.status}}',
+                path: '',
+                operator: 'greater_than',
+                value: '199'
+              }]
+            }
+          },
+          {
+            id: 'n_filter_or',
+            type: 'filter',
+            stepKey: 'filter_values',
+            config: {
+              conditionLogic: 'any',
+              conditions: [{
+                field: '{{n_api.response.json}}',
+                path: 'missing',
+                operator: 'exists',
+                value: ''
+              }, {
+                field: '{{n_api.response.status}}',
+                operator: 'equals',
+                value: '200'
+              }]
+            }
+          },
+          {
+            id: 'n_confirm',
+            type: 'action',
+            stepKey: 'api_request',
+            config: {
+              method: 'POST',
+              url: 'https://hooks.example.com/confirmed',
+              headers: '',
+              body: ''
+            }
           }
         ],
         edges: [
           { id: 'e1', from: 'n_trigger', to: 'n_filter' },
-          { id: 'e2', from: 'n_filter', to: 'n_api' }
+          { id: 'e2', from: 'n_filter', to: 'n_api' },
+          { id: 'e3', from: 'n_api', to: 'n_filter_api' },
+          { id: 'e4', from: 'n_filter_api', to: 'n_filter_or' },
+          { id: 'e5', from: 'n_filter_or', to: 'n_confirm' }
         ]
       },
       logAutomationSend: async () => {},
       sendAutomation: async () => null,
       activeSession: null
     });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.equal(calls[0].url, 'https://hooks.example.com/mapped');
     assert.equal(calls[0].body, '{"text":"Live Customer","name":"Live Customer"}');
+    assert.equal(calls[1].url, 'https://hooks.example.com/confirmed');
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
