@@ -1840,12 +1840,12 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="automationCustomEnabled"/);
   assert.match(html, /id="automationDisableNotifications"/);
   assert.match(html, /Turn off notification/);
-  assert.match(html, /id="automationUnassignExistingMember"/);
-  assert.match(html, /Unassign existing member/);
+  assert.doesNotMatch(html, /id="automationUnassignExistingMember"/);
+  assert.doesNotMatch(html, /Unassign existing member/);
   assert.match(app, /disableNotifications: false/);
-  assert.match(app, /unassignExistingMember: false/);
+  assert.doesNotMatch(app, /unassignExistingMember/);
   assert.match(app, /automationDisableNotifications/);
-  assert.match(app, /automationUnassignExistingMember/);
+  assert.doesNotMatch(app, /automationUnassignExistingMember/);
   assert.match(styles, /\.automation-builder-session-toggles/);
   assert.match(html, /id="automationCustomEmptyHint"/);
   assert.doesNotMatch(html, /id="automationCustomList"/);

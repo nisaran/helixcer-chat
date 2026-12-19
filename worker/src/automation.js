@@ -104,7 +104,7 @@ export function parseCustomAutomations(raw) {
     .slice(0, 50)
     .map((item) => {
       const enabled = Boolean(item.enabled);
-      return {
+      const parsed = {
         ...item,
         id: String(item.id || '').trim(),
         name: String(item.name || 'Untitled automation').trim() || 'Untitled automation',
@@ -124,13 +124,13 @@ export function parseCustomAutomations(raw) {
         disableNotifications: parseAutomationFlag(
           item.disableNotifications ?? item.disable_notifications
         ),
-        unassignExistingMember: parseAutomationFlag(
-          item.unassignExistingMember ?? item.unassign_existing_member
-        ),
         nodes: Array.isArray(item.nodes) ? item.nodes : [],
         edges: Array.isArray(item.edges) ? item.edges : [],
         updatedAt: String(item.updatedAt || item.updated_at || '')
       };
+      delete parsed.unassignExistingMember;
+      delete parsed.unassign_existing_member;
+      return parsed;
     });
 }
 
