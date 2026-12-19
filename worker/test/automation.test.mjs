@@ -1884,3 +1884,163 @@ test('chat history labels automation messages and assignment with the automation
   assert.equal(memberAssigned?.event?.assignedToName, 'NISAR AHAMMED N');
   database.close();
 });
+
+test('automation close and open timeline events include the automation name', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-life','Life WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-life','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-life','ct-life','wa-life','open','','Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,ooo_enabled,ooo_message,
+       ooo_timezone,ooo_start_time,ooo_end_time,updated_at,updated_by,greeting_channel_ids_json,
+       ooo_channel_ids_json,custom_automations_json)
+    VALUES (?1,0,'',24,0,'','Asia/Kolkata','18:00','09:00',?2,'test','[]','[]',?3)`)
+    .run(workspaceId, now, JSON.stringify([{
+      id: 'auto_life_1',
+      name: 'Test',
+      enabled: true,
+      channelIds: ['wa-life'],
+      nodes: [],
+      edges: []
+    }]));
+  database.prepare(`INSERT INTO automation_send_log
+      (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+    VALUES ('log-life',?1,'cv-life','custom:auto_life_1','msg-life',?2,'2026-01-01')`)
+    .run(workspaceId, now);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
+    VALUES ('msg-life-close','cv-life','ct-life','wa-life','','internal','event','Chat closed by Automation.',
+      '','recorded',?1,?2,'',?3,'automation','Automation')`)
+    .run(now, JSON.stringify({ event: 'closed', actor: 'automation', actorName: 'Automation' }), workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
+    VALUES ('msg-life-open','cv-life','ct-life','wa-life','','internal','event','Chat opened by Automation.',
+      '','recorded',?1,?2,'',?3,'automation','Automation')`)
+    .run('2026-01-01T00:00:01.000Z', JSON.stringify({ event: 'opened', actor: 'automation', actorName: 'Automation' }), workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
+    VALUES ('msg-life-customer','cv-life','ct-life','wa-life','','internal','event','Chat opened by NISAR AHAMMED.',
+      '','recorded',?1,?2,'',?3,'customer','NISAR AHAMMED')`)
+    .run('2026-01-01T00:00:02.000Z', JSON.stringify({ event: 'opened', actor: 'customer', actorName: 'NISAR AHAMMED' }), workspaceId);
+
+  const response = await handleRequest(new Request(
+    'https://api.chat.helixcer.com/api/conversations/cv-life/messages',
+    { headers: { Authorization: 'Bearer recovery-secret', Origin: 'https://chat.helixcer.com' } }
+  ), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const closed = body.items.find((item) => item.messageId === 'msg-life-close');
+  const opened = body.items.find((item) => item.messageId === 'msg-life-open');
+  const customer = body.items.find((item) => item.messageId === 'msg-life-customer');
+  assert.equal(closed?.text, 'Chat closed by Automation - Test.');
+  assert.equal(closed?.event?.actorName, 'Automation - Test');
+  assert.equal(opened?.text, 'Chat opened by Automation - Test.');
+  assert.equal(opened?.event?.actorName, 'Automation - Test');
+  assert.equal(customer?.text, 'Chat opened by NISAR AHAMMED.');
+  database.close();
+});
+
+test('customer message restarts automation after the previous session closed the chat', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-reopen','Reopen WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-reopen','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-reopen',?1,'ct-reopen','whatsapp','919999000888','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-reopen',?1,'id-reopen','wa-reopen','919999000888','{}',1,?2,?2,?2,?2,?2)`)
+    .run(workspaceId, now);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-reopen','ct-reopen','wa-reopen','open','','Customer',?1,0,'[]','{}',?1,?1,?2,'id-reopen')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,ooo_enabled,ooo_message,
+       ooo_timezone,ooo_start_time,ooo_end_time,updated_at,updated_by,greeting_channel_ids_json,
+       ooo_channel_ids_json,custom_automations_json)
+    VALUES (?1,0,'',24,0,'','Asia/Kolkata','18:00','09:00',?2,'test','[]','[]',?3)`)
+    .run(workspaceId, now, JSON.stringify([{
+      id: 'auto_reopen_1',
+      name: 'Test',
+      enabled: true,
+      channelIds: ['wa-reopen'],
+      sessionMinutes: 3,
+      nodes: [
+        { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+        { id: 'n_reply', type: 'action', stepKey: 'send_reply', config: { message: 'Welcome back' } }
+      ],
+      edges: [{ id: 'e1', from: 'n_trigger', to: 'n_reply' }]
+    }]));
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-reopen-1','cv-reopen','ct-reopen','wa-reopen','id-reopen','inbound','text','Hi',
+      'prov-reopen-1','delivered',?1,'{}','',?2)`).run(now, workspaceId);
+
+  const channel = {
+    workspaceId,
+    channelId: 'wa-reopen',
+    connectorType: 'whatsapp_cloud',
+    name: 'Reopen WhatsApp'
+  };
+  await maybeRunAutomationReplies(env, channel, {
+    conversationId: 'cv-reopen',
+    messageId: 'msg-reopen-1',
+    text: 'Hi'
+  });
+
+  const closed = database.prepare(
+    `SELECT status, assigned_to FROM conversations WHERE conversation_id='cv-reopen'`
+  ).get();
+  assert.equal(closed.status, 'closed');
+  assert.equal(closed.assigned_to, '');
+  const closeEvent = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-reopen' AND text LIKE 'Chat closed by%' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.equal(closeEvent?.text, 'Chat closed by Automation - Test.');
+
+  database.prepare(`UPDATE conversations SET status='open', assigned_to='' WHERE conversation_id='cv-reopen'`).run();
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-reopen-2','cv-reopen','ct-reopen','wa-reopen','id-reopen','inbound','text','Hi again',
+      'prov-reopen-2','delivered',?1,'{}','',?2)`).run(new Date().toISOString(), workspaceId);
+
+  await maybeRunAutomationReplies(env, channel, {
+    conversationId: 'cv-reopen',
+    messageId: 'msg-reopen-2',
+    text: 'Hi again'
+  });
+
+  const replies = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-reopen' AND direction='outbound' ORDER BY timestamp ASC`
+  ).all();
+  assert.equal(replies.length, 2);
+  assert.equal(replies[1].text, 'Welcome back');
+  database.close();
+});
