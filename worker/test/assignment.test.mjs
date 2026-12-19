@@ -384,6 +384,22 @@ test('closing a chat unassigns it for every workspace and channel', async () => 
   assert.equal((await opened.json()).item.assignedTo, '');
 });
 
+test('a closed chat cannot keep or receive an assignee', async () => {
+  const { database, env, ownerToken, headersFor } = await fixture();
+  database.prepare(`UPDATE conversations SET status='closed', assigned_to='agent@example.com'
+    WHERE conversation_id='assign-conversation'`).run();
+
+  const assigned = await handleRequest(new Request('https://api.chat.helixcer.com/api/conversations/assign-conversation', {
+    method: 'PATCH',
+    headers: headersFor(ownerToken),
+    body: JSON.stringify({ assignedTo: 'agent@example.com' })
+  }), env, { waitUntil() {} });
+  assert.equal(assigned.status, 200);
+  assert.equal((await assigned.json()).item.assignedTo, '');
+  assert.equal(database.prepare(`SELECT assigned_to, status FROM conversations
+    WHERE conversation_id='assign-conversation'`).get().assigned_to, '');
+});
+
 test('marking a chat pending keeps the assignee', async () => {
   const { database, env, ownerToken, headersFor } = await fixture();
   database.prepare(`UPDATE conversations SET assigned_to='agent@example.com'
