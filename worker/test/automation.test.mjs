@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   handleRequest,
   runCustomAutomation,
+  executeCustomAutomationApiRequest,
   maybeRunAutomationReplies,
   storeLiveInbound,
   expireAutomationSessions,
@@ -2043,4 +2044,119 @@ test('customer message restarts automation after the previous session closed the
   assert.equal(replies.length, 2);
   assert.equal(replies[1].text, 'Welcome back');
   database.close();
+});
+
+test('automation API capture runs on the Worker and rejects private URLs', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method, authorization: init?.headers?.Authorization || '' });
+    return new Response(JSON.stringify({ ok: true, messageId: 'wamid.test' }), {
+      status: 202,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    await assert.rejects(
+      () => executeCustomAutomationApiRequest({ method: 'POST', url: 'http://127.0.0.1/hook' }),
+      /local or private/
+    );
+    const response = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation/api-request', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer recovery-secret',
+        Origin: 'https://chat.helixcer.com',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        method: 'POST',
+        url: 'https://api.chat.helixcer.com/api/v1/whatsapp/template-messages',
+        headers: '{"Authorization":"Bearer test-key"}',
+        body: '{"channelId":"wa-sales","to":"919999000111"}'
+      })
+    }), env);
+    assert.equal(response.status, 200, await response.clone().text());
+    const payload = await response.json();
+    assert.equal(payload.status, 202);
+    assert.match(payload.body, /wamid\.test/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://api.chat.helixcer.com/api/v1/whatsapp/template-messages');
+    assert.equal(calls[0].authorization, 'Bearer test-key');
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('runCustomAutomation api_request calls the configured endpoint', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-api','API WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-api','Api Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-api','ct-api','wa-api','open','','Api Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: String(init?.body || '') });
+    return new Response('{"accepted":true}', { status: 200 });
+  };
+  try {
+    await runCustomAutomation(env, {
+      workspaceId,
+      conversationId: 'cv-api',
+      channel: { channelId: 'wa-api', connectorType: 'whatsapp_cloud', name: 'API WhatsApp' },
+      inbound: { conversationId: 'cv-api', text: 'hello' },
+      inboundText: 'hello',
+      context: { contactName: 'Api Customer', company: '', channelName: 'API WhatsApp' },
+      principal: {
+        authType: 'automation',
+        user: { userId: 'automation', email: '', displayName: 'Automation' },
+        workspace: { workspaceId }
+      },
+      automation: {
+        id: 'auto_api_1',
+        name: 'API bot',
+        enabled: true,
+        channelIds: ['wa-api'],
+        sessionMinutes: 30,
+        nodes: [
+          { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+          {
+            id: 'n_api',
+            type: 'action',
+            stepKey: 'api_request',
+            config: {
+              method: 'POST',
+              url: 'https://hooks.example.com/automation',
+              headers: '{"Authorization":"Bearer hook"}',
+              body: '{"name":"{{name}}"}'
+            }
+          }
+        ],
+        edges: [{ id: 'e1', from: 'n_trigger', to: 'n_api' }]
+      },
+      logAutomationSend: async () => {},
+      sendAutomation: async () => null,
+      activeSession: null
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://hooks.example.com/automation');
+    assert.equal(calls[0].body, '{"name":"Api Customer"}');
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
 });

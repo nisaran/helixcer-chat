@@ -4613,30 +4613,29 @@
           showToast("URL required", "Enter an API URL before capturing a sample response.", true);
           return;
         }
-        const headers = {};
         const rawHeaders = String(config.headers || "").trim();
         if (rawHeaders) {
           const parsed = JSON.parse(rawHeaders);
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
             throw new Error("Headers must be a JSON object.");
           }
-          Object.entries(parsed).forEach(([key, value]) => {
-            headers[key] = String(value);
-          });
         }
-        const init = { method: config.method || "POST", headers };
-        if (!["GET", "HEAD"].includes(init.method) && config.body) init.body = config.body;
-        const response = await fetch(url, init);
-        const body = await response.text();
-        samples["response.status"] = String(response.status);
+        const result = await state.api.request("/api/automation/api-request", {
+          method: "POST",
+          timeoutMs: 20000,
+          body: JSON.stringify({
+            method: config.method || "POST",
+            url,
+            headers: config.headers || "",
+            body: config.body || "",
+          }),
+        });
+        const body = String(result?.body || "");
+        samples["response.status"] = String(result?.status ?? "");
         samples["response.body"] = body.slice(0, 4000);
-        try {
-          samples["response.json"] = JSON.stringify(JSON.parse(body)).slice(0, 4000);
-        } catch {
-          samples["response.json"] = body.slice(0, 4000);
-        }
+        samples["response.json"] = String(result?.json || body).slice(0, 4000);
         samples = normalizeAutomationSampleOutputs(samples, node.stepKey);
-        showToast("Sample captured", `API responded with status ${response.status}.`);
+        showToast("Sample captured", `API responded with status ${result?.status ?? ""}.`);
       } else {
         samples = buildAutomationSampleOutputsFromConfig(node);
         if (!Object.keys(samples).length) {
