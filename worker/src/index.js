@@ -285,6 +285,8 @@ import {
   automationAppliesToChannel,
   buildWhatsAppInteractiveList,
   customAutomationAssigneeLabel,
+  customAutomationAssignmentLabel,
+  customAutomationSenderLabel,
   customAutomationShouldMuteInboundNotification,
   customAutomationTriggerMatches,
   customAutomationTriggerNode,
@@ -313,7 +315,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-mark-read';
+const API_VERSION = '2026-12-19-automation-sender-label';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4391,10 +4393,10 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       .bind(crypto.randomUUID(), workspaceId, conversationId, ruleType, messageId, now, dayKey).run();
   };
 
-  const sendAutomation = async (ruleType, template) => {
+  const sendAutomation = async (ruleType, template, actor = principal) => {
     const text = renderAutomationMessage(template, context);
     if (!text) return null;
-    const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, principal, crypto.randomUUID());
+    const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, actor || principal, crypto.randomUUID());
     await broadcast(env, workspaceId, {
       type: 'message.created',
       conversationId,
@@ -4429,10 +4431,14 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
           inbound,
           inboundText,
           context,
-          principal,
+          principal: customAutomationPrincipal(workspaceId, owner),
           automation: owner,
           logAutomationSend,
-          sendAutomation,
+          sendAutomation: (ruleType, template) => sendAutomation(
+            ruleType,
+            template,
+            customAutomationPrincipal(workspaceId, owner)
+          ),
           activeSession: session
         });
       } catch (error) {
@@ -4448,14 +4454,15 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     if (expired) {
       // Backup path when cron has not swept yet: send once, then clear.
       if (owner) {
+        const ownerPrincipal = customAutomationPrincipal(workspaceId, owner);
         await sendAutomationSessionExpiredMessage(env, {
           workspaceId,
           conversationId,
           automation: owner,
           sessionId: session.session_id || '',
           context,
-          principal,
-          sendAutomation
+          principal: ownerPrincipal,
+          sendAutomation: (ruleType, template) => sendAutomation(ruleType, template, ownerPrincipal)
         });
       }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
@@ -4507,10 +4514,14 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
         inbound,
         inboundText,
         context,
-        principal,
+        principal: customAutomationPrincipal(workspaceId, automation),
         automation,
         logAutomationSend,
-        sendAutomation,
+        sendAutomation: (ruleType, template) => sendAutomation(
+          ruleType,
+          template,
+          customAutomationPrincipal(workspaceId, automation)
+        ),
         activeSession: null
       });
     } catch (error) {
@@ -4522,6 +4533,18 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       });
     }
   }
+}
+
+function customAutomationPrincipal(workspaceId, automation) {
+  return {
+    authType: 'automation',
+    user: {
+      userId: 'automation',
+      email: '',
+      displayName: customAutomationSenderLabel(automation)
+    },
+    workspace: { workspaceId }
+  };
 }
 
 async function conversationHasAssignee(env, workspaceId, conversationId) {
@@ -4901,9 +4924,13 @@ async function sendAutomationSessionExpiredMessage(env, {
 
   const text = renderAutomationMessage(expiredText, context);
   if (!text) return false;
-  const actor = principal || {
+  const actor = {
     authType: 'automation',
-    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    user: {
+      userId: 'automation',
+      email: '',
+      displayName: customAutomationSenderLabel(automation)
+    },
     workspace: { workspaceId }
   };
   const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, actor, crypto.randomUUID());
@@ -5023,11 +5050,12 @@ async function assignConversationToCustomAutomation(env, {
     WHERE conversation_id=?1 AND workspace_id=?2`)
     .bind(conversationId, workspaceId, assignedTo, now).run();
   const actor = outboundSenderAttribution(principal);
+  const assignedToName = customAutomationAssignmentLabel(automation);
   const eventMessage = await insertAssignmentEventMessage(env, workspaceId, existing, {
     assignedTo,
-    assignedToName: assignedTo,
+    assignedToName,
     assignedBy: actor.login,
-    assignedByName: actor.name,
+    assignedByName: 'Automation',
     timestamp: now
   });
   const item = await getConversationItem(env, workspaceId, conversationId);
@@ -5070,6 +5098,11 @@ async function runCustomAutomation(env, {
   sendAutomation,
   activeSession = null
 }) {
+  const assignmentPrincipal = principal;
+  const senderPrincipal = customAutomationPrincipal(workspaceId, automation);
+  const sendNamedAutomation = typeof sendAutomation === 'function'
+    ? (ruleType, template) => sendAutomation(ruleType, template, senderPrincipal)
+    : sendAutomation;
   const ruleType = `custom:${String(automation.id || '').slice(0, 80)}`;
   const sessionMinutes = normalizeAutomationSessionMinutes(automation.sessionMinutes, 30);
   const replyId = inboundInteractiveReplyId(inbound);
@@ -5087,7 +5120,7 @@ async function runCustomAutomation(env, {
       && !interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
       const invalidText = String(automation.invalidReplyMessage || '').trim();
       if (invalidText && sendAutomation) {
-        await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+        await sendNamedAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
         // Invalid outbound still resets the wait window from this message.
         await upsertAutomationConversationSession(env, {
           workspaceId,
@@ -5116,7 +5149,7 @@ async function runCustomAutomation(env, {
       if (waitingStep === 'send_reply') {
         const invalidText = String(automation.invalidReplyMessage || '').trim();
         if (invalidText && sendAutomation) {
-          await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+          await sendNamedAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
           await upsertAutomationConversationSession(env, {
             workspaceId,
             conversationId,
@@ -5151,7 +5184,7 @@ async function runCustomAutomation(env, {
           workspaceId,
           conversationId,
           automation,
-          principal
+          principal: assignmentPrincipal
         });
       } catch (error) {
         console.warn('custom_automation_unassign_failed', {
@@ -5225,7 +5258,7 @@ async function runCustomAutomation(env, {
       if (!template) continue;
       const text = renderAutomationMessage(template, context);
       if (!text) continue;
-      const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, principal, crypto.randomUUID());
+      const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, senderPrincipal, crypto.randomUUID());
       await broadcast(env, workspaceId, {
         type: 'message.created',
         conversationId,
@@ -5286,7 +5319,7 @@ async function runCustomAutomation(env, {
         conversationId,
         renderedConfig,
         inboundText,
-        principal
+        senderPrincipal
       );
       if (created?.message) {
         await broadcast(env, workspaceId, {
@@ -5340,7 +5373,7 @@ async function runCustomAutomation(env, {
         if (assignee) {
           const result = await updateConversation(env, workspaceId, conversationId, {
             assignedTo: assignee
-          }, principal);
+          }, assignmentPrincipal);
           const item = result.item;
           await broadcast(env, workspaceId, {
             type: 'conversation.updated',
@@ -5418,7 +5451,7 @@ async function runCustomAutomation(env, {
   if (continuing && !progressed) {
     const invalidText = String(automation.invalidReplyMessage || '').trim();
     if (invalidText && sendAutomation) {
-      await sendAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
+      await sendNamedAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
       const waitingNodeId = String(activeSession?.waiting_node_id || '');
       if (waitingNodeId) {
         await upsertAutomationConversationSession(env, {
@@ -10452,8 +10485,17 @@ async function listMessages(env, workspaceId, conversationId, url) {
           actorName: String(payload.actorName || payload.assignedByName || payload.assignedToName || '').slice(0, 120)
         }
       : null;
+    const assignmentLabel = event?.type === 'assigned' && event.assignedByName === 'Automation'
+      ? customAutomationAssignmentLabel(event.assignedToName || event.assignedTo)
+      : '';
+    if (assignmentLabel) {
+      event.assignedToName = assignmentLabel;
+    }
     return {
-      messageId: row.message_id, direction: row.direction, text: row.text, messageType: row.message_type,
+      messageId: row.message_id,
+      direction: row.direction,
+      text: assignmentLabel ? `Chat assigned to ${assignmentLabel}.` : row.text,
+      messageType: row.message_type,
       contactIdentityId: row.identity_id || '', identityId: row.identity_id || '',
       status: row.status, timestamp: row.timestamp, channelId: row.channel_id,
       connectorType: logicalConnectorType(row), channelName: row.channel_name || '',
@@ -10474,8 +10516,55 @@ async function listMessages(env, workspaceId, conversationId, url) {
       reply: messageReplyView(payload)
     };
   });
+  await relabelCustomAutomationMessages(env, workspaceId, items);
   // Caller schedules Meta payment lookups with waitUntil so chat open stays fast.
   return { items, paymentLookupRows: rows };
+}
+
+function automationIdFromSendRule(ruleType, automations) {
+  const rule = String(ruleType || '');
+  const ids = (Array.isArray(automations) ? automations : [])
+    .map((item) => String(item?.id || '').trim())
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length);
+  const prefixes = ['custom-invalid:', 'custom-expired:', 'custom:'];
+  const prefix = prefixes.find((item) => rule.startsWith(item));
+  if (!prefix) return '';
+  const rest = rule.slice(prefix.length);
+  return ids.find((id) => rest === id || rest.startsWith(`${id}:`) || id.startsWith(rest) || rest.startsWith(id.slice(0, 48))) || '';
+}
+
+async function relabelCustomAutomationMessages(env, workspaceId, items) {
+  const pending = (Array.isArray(items) ? items : []).filter((item) => (
+    item?.direction === 'outbound' && String(item.senderName || '') === 'Automation' && item.messageId
+  ));
+  if (!pending.length) return;
+  try {
+    const settings = await getAutomationSettings(env, workspaceId);
+    const automations = Array.isArray(settings.customAutomations) ? settings.customAutomations : [];
+    if (!automations.length) return;
+    const placeholders = pending.map((_, index) => `?${index + 2}`).join(',');
+    const logs = await env.DB.prepare(`SELECT message_id, rule_type FROM automation_send_log
+      WHERE workspace_id=?1 AND message_id IN (${placeholders})`)
+      .bind(workspaceId, ...pending.map((item) => item.messageId))
+      .all();
+    const labels = new Map();
+    for (const row of logs?.results || []) {
+      const automationId = automationIdFromSendRule(row.rule_type, automations);
+      const automation = automations.find((item) => String(item?.id || '') === automationId);
+      if (automation) labels.set(String(row.message_id || ''), customAutomationSenderLabel(automation));
+    }
+    for (const item of pending) {
+      const label = labels.get(item.messageId);
+      if (label) item.senderName = label;
+    }
+  } catch (error) {
+    if (/no such table/i.test(String(error?.message || error))) return;
+    console.warn('automation_sender_relabel_failed', {
+      workspaceId,
+      message: String(error?.message || error)
+    });
+  }
 }
 
 function messageSenderNameView(row, payload) {
