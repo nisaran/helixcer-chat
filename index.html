@@ -14,9 +14,9 @@
   <link rel="manifest" href="/manifest.webmanifest?v=20261211-workspace-locale">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261219-automation-builder-scroll">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261219-automation-builder-fit">
   <script src="/assets/vendor/xlsx-0.20.3.full.min.js" defer></script>
-  <script src="/assets/app.js?v=20261219-automation-filter-message-text" defer></script>
+  <script src="/assets/app.js?v=20261219-automation-builder-fit" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to inbox</a>
@@ -1491,21 +1491,32 @@
             <button class="secondary-button" type="button" id="automationCustomDelete" data-action="automation-custom-delete">Delete</button>
             <button class="primary-button" type="button" id="automationCustomSave" data-action="automation-custom-save">Save</button>
           </div>
-          <div class="automation-builder-channels" id="automationBuilderChannels">
-            <div class="invite-channel-access-head">
-              <div>
-                <strong>Applicable channels <em class="field-required">(required)</em></strong>
-                <span class="subtle">Select at least one channel before you can build or capture samples.</span>
+          <details class="automation-builder-disclosure" id="automationBuilderChannelsDisclosure">
+            <summary class="automation-builder-disclosure-summary">
+              <span class="automation-builder-disclosure-title">Applicable channels <em>(required)</em></span>
+              <span class="automation-builder-disclosure-hint">Select channels</span>
+            </summary>
+            <div class="automation-builder-channels" id="automationBuilderChannels">
+              <div class="invite-channel-access-head">
+                <div>
+                  <strong>Select channels</strong>
+                  <span class="subtle">Select at least one channel before you can build or capture samples.</span>
+                </div>
+                <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-custom-select-all-channels" id="automationCustomSelectAllChannels">Select all</button>
               </div>
-              <button class="secondary-button invite-channel-select-all" type="button" data-action="automation-custom-select-all-channels" id="automationCustomSelectAllChannels">Select all</button>
+              <div class="automation-channel-cards" id="automationCustomChannelOptions" role="group" aria-label="Applicable channels"></div>
+              <p class="field-hint" id="automationCustomChannelEmpty" hidden>No messaging channels are configured yet.</p>
+              <p class="field-hint" id="automationCustomChannelRequiredHint">Choose one or more channels to start building this automation.</p>
             </div>
-            <div class="automation-channel-cards" id="automationCustomChannelOptions" role="group" aria-label="Applicable channels"></div>
-            <p class="field-hint" id="automationCustomChannelEmpty" hidden>No messaging channels are configured yet.</p>
-            <p class="field-hint" id="automationCustomChannelRequiredHint">Choose one or more channels to start building this automation.</p>
-          </div>
-          <div class="automation-builder-session" id="automationBuilderSession">
+          </details>
+          <details class="automation-builder-disclosure" id="automationBuilderSessionDisclosure">
+            <summary class="automation-builder-disclosure-summary">
+              <span class="automation-builder-disclosure-title">Conversation session</span>
+              <span class="automation-builder-disclosure-hint">Timing &amp; notifications</span>
+            </summary>
+            <div class="automation-builder-session" id="automationBuilderSession">
             <div class="automation-builder-session-head">
-              <strong>Conversation session</strong>
+              <strong>Session behavior</strong>
               <span class="subtle">After each outbound automation message, only continue this flow while the session is open. A later inbound starts a new run.</span>
             </div>
             <div class="automation-builder-session-grid">
@@ -1530,6 +1541,7 @@
               </label>
             </div>
           </div>
+          </details>
           <div class="automation-builder-layout">
             <aside class="automation-builder-tools" aria-label="Builder tools">
               <button type="button" title="Zoom in" data-action="automation-builder-zoom-in">+</button>

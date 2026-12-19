@@ -5595,7 +5595,7 @@
   function setAutomationBuilderZoom(nextZoom, pointer = null) {
     const wrap = $("automationBuilderCanvasWrap");
     const previous = Number(state.automationBuilderZoom || 1) || 1;
-    const zoom = Math.min(1.6, Math.max(0.6, Math.round((Number(nextZoom) || 1) * 10) / 10));
+    const zoom = Math.min(1.6, Math.max(0.25, Math.round((Number(nextZoom) || 1) * 100) / 100));
     if (wrap && pointer && Number.isFinite(pointer.clientX) && Number.isFinite(pointer.clientY)) {
       const rect = wrap.getBoundingClientRect();
       const offsetX = pointer.clientX - rect.left;
@@ -5610,6 +5610,26 @@
     }
     state.automationBuilderZoom = zoom;
     renderCustomAutomationBuilder();
+  }
+
+  function fitAutomationBuilderCanvas() {
+    const draft = state.automationCustomDraft;
+    if (draft) {
+      layoutCustomAutomationFlow(draft);
+      renderCustomAutomationBuilder();
+    }
+    const wrap = $("automationBuilderCanvasWrap");
+    const canvas = $("automationBuilderCanvas");
+    if (!wrap || !canvas || !wrap.clientWidth || !wrap.clientHeight) return;
+    const contentWidth = Math.max(canvas.offsetWidth, canvas.scrollWidth, 1);
+    const contentHeight = Math.max(canvas.offsetHeight, canvas.scrollHeight, 1);
+    const availableWidth = Math.max(1, wrap.clientWidth - 24);
+    const availableHeight = Math.max(1, wrap.clientHeight - 24);
+    const fitZoom = Math.min(availableWidth / contentWidth, availableHeight / contentHeight);
+    state.automationBuilderZoom = Math.min(1.6, Math.max(0.25, Math.floor(fitZoom * 100) / 100));
+    renderCustomAutomationBuilder();
+    wrap.scrollLeft = 0;
+    wrap.scrollTop = 0;
   }
 
   function layoutCustomAutomationFlow(draft) {
@@ -6051,13 +6071,20 @@
     state.automationCustomId = state.automationCustomDraft.id;
     state.automationBuilderSelectedNodeId = "";
     state.automationBuilderZoom = 1;
+    const channelsDisclosure = $("automationBuilderChannelsDisclosure");
+    if (channelsDisclosure) channelsDisclosure.open = !state.automationCustomDraft.channelIds.length;
+    const sessionDisclosure = $("automationBuilderSessionDisclosure");
+    if (sessionDisclosure) sessionDisclosure.open = false;
     closeAutomationStepPicker();
     if ($("automationPicker")) $("automationPicker").hidden = true;
     if ($("automationBuiltinEditor")) $("automationBuiltinEditor").hidden = true;
     if ($("automationCustomBuilder")) $("automationCustomBuilder").hidden = false;
     setAutomationBuilderExpanded(true);
+    const route = $("automationRoute");
+    if (route) route.scrollTop = 0;
     layoutCustomAutomationFlow(state.automationCustomDraft);
     renderCustomAutomationBuilder();
+    requestAnimationFrame(() => fitAutomationBuilderCanvas());
     const refreshAssignChatInspector = () => {
       const selectedId = state.automationBuilderSelectedNodeId;
       const selected = state.automationCustomDraft?.nodes?.find((node) => node.id === selectedId);
@@ -27214,15 +27241,7 @@
           },
           "automation-builder-zoom-in": () => setAutomationBuilderZoom((state.automationBuilderZoom || 1) + 0.1),
           "automation-builder-zoom-out": () => setAutomationBuilderZoom((state.automationBuilderZoom || 1) - 0.1),
-          "automation-builder-fit": () => {
-            if (state.automationCustomDraft) layoutCustomAutomationFlow(state.automationCustomDraft);
-            setAutomationBuilderZoom(1);
-            const wrap = $("automationBuilderCanvasWrap");
-            if (wrap) {
-              wrap.scrollLeft = 0;
-              wrap.scrollTop = 0;
-            }
-          },
+          "automation-builder-fit": () => fitAutomationBuilderCanvas(),
           "automation-builder-open-step-picker": () => openAutomationStepPicker({
             mode: actionButton.dataset.insertMode || "append",
             afterId: actionButton.dataset.afterId || "",
@@ -27570,6 +27589,13 @@
           syncCustomAutomationDraftFromDom();
         });
       });
+    ["automationBuilderChannelsDisclosure", "automationBuilderSessionDisclosure"].forEach((id) => {
+      $(id)?.addEventListener("toggle", () => {
+        requestAnimationFrame(() => {
+          if (!$("automationCustomBuilder")?.hidden) fitAutomationBuilderCanvas();
+        });
+      });
+    });
     $("automationBuilderCanvasWrap")?.addEventListener("wheel", (event) => {
       if (!state.automationCustomDraft || $("automationCustomBuilder")?.hidden) return;
       if (!$("automationStepPicker")?.hidden) return;

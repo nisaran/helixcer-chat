@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const fallbackHtml = await readFile(new URL("../404.html", import.meta.url), "utf8");
 const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
 const styles = await readFile(new URL("./styles.css", import.meta.url), "utf8");
 const instagramLogo = await readFile(new URL("./provider-instagram.svg", import.meta.url), "utf8");
@@ -1738,6 +1739,10 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(html, /id="automationCreateCustom"/);
   assert.match(html, /Create custom automation/);
   assert.match(html, /id="automationCustomBuilder"[^>]*hidden/);
+  assert.match(html, /<details class="automation-builder-disclosure" id="automationBuilderChannelsDisclosure">/);
+  assert.match(html, /<details class="automation-builder-disclosure" id="automationBuilderSessionDisclosure">/);
+  assert.match(fallbackHtml, /<details class="automation-builder-disclosure" id="automationBuilderChannelsDisclosure">/);
+  assert.match(fallbackHtml, /<details class="automation-builder-disclosure" id="automationBuilderSessionDisclosure">/);
   assert.match(html, /id="automationBuilderCanvas"/);
   assert.match(html, /id="automationBuilderScale"/);
   assert.match(html, /id="automationBuilderEmpty"/);
@@ -1851,6 +1856,11 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /statusLabel: item\.enabled \? "On" : "Off"/);
   assert.match(app, /function appendAutomationTypeCard/);
   assert.match(app, /function setAutomationBuilderExpanded/);
+  assert.match(app, /function fitAutomationBuilderCanvas/);
+  assert.match(app, /Math\.max\(0\.25, Math\.floor\(fitZoom \* 100\) \/ 100\)/);
+  assert.match(app, /requestAnimationFrame\(\(\) => fitAutomationBuilderCanvas\(\)\)/);
+  assert.match(app, /automationBuilderChannelsDisclosure[\s\S]*?addEventListener\("toggle"/);
+  assert.match(app, /channelsDisclosure\.open = !state\.automationCustomDraft\.channelIds\.length/);
   assert.match(app, /setAutomationBuilderExpanded\(true\)/);
   assert.match(app, /draft\.enabled = Boolean\(\$\("automationCustomEnabled"\)\?\.checked\)/);
   assert.match(html, /id="automationCustomEnabled"/);
@@ -1884,10 +1894,11 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-sample-picker/);
   assert.match(styles, /\.automation-sample-box/);
   assert.match(styles, /\.automation-builder-channels\.is-required-empty/);
+  assert.match(styles, /\.automation-builder-disclosure > summary/);
   assert.match(styles, /#automationRoute\.is-builder-open/);
   assert.match(styles, /#automationRoute\.is-builder-open \{[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto/);
-  assert.match(styles, /#automationRoute\.is-builder-open #automationCustomBuilder \{[^}]*flex:\s*0 0 auto[^}]*height:\s*auto/);
-  assert.match(styles, /#automationRoute\.is-builder-open \.automation-builder-layout \{[^}]*height:\s*min\(54vh,\s*620px\)/);
+  assert.match(styles, /#automationRoute\.is-builder-open #automationCustomBuilder \{[^}]*flex:\s*0 0 auto[^}]*height:\s*100%/);
+  assert.match(styles, /#automationRoute\.is-builder-open \.automation-builder-layout \{[^}]*height:\s*100%/);
   assert.match(styles, /overflow-x:\s*scroll/);
   assert.match(styles, /\.automation-builder-scale/);
   assert.doesNotMatch(styles, /\.automation-custom-card em\.is-on/);
