@@ -273,7 +273,6 @@ test('parseCustomAutomations preserves enabled status and session fields', () =>
       session_expired_message: ' Session ended ',
       invalid_reply_message: ' Try again ',
       disable_notifications: 'true',
-      unassign_existing_member: 1,
       nodes: [{ id: 'n1' }],
       edges: []
     },
@@ -296,10 +295,9 @@ test('parseCustomAutomations preserves enabled status and session fields', () =>
   assert.equal(parsed[0].sessionExpiredMessage, 'Session ended');
   assert.equal(parsed[0].invalidReplyMessage, 'Try again');
   assert.equal(parsed[0].disableNotifications, true);
-  assert.equal(parsed[0].unassignExistingMember, true);
+  assert.equal(parsed[0].unassignExistingMember, undefined);
   assert.equal(parsed[1].sessionMinutes, 30);
   assert.equal(parsed[1].disableNotifications, false);
-  assert.equal(parsed[1].unassignExistingMember, false);
   assert.equal(normalizeAutomationSessionMinutes(0, 30), 1);
   assert.equal(normalizeAutomationSessionMinutes(5000, 30), 1440);
 });
@@ -437,7 +435,6 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
     sessionExpiredMessage: 'Session timed out',
     invalidReplyMessage: 'Please pick a valid option',
     disableNotifications: true,
-    unassignExistingMember: true,
     nodes: [{ id: 'n1', type: 'trigger', stepKey: 'message_received' }],
     edges: []
   };
@@ -462,7 +459,7 @@ test('PATCH /api/automation stores custom automations with enabled flag', async 
   assert.equal(body.item.customAutomations[0].sessionExpiredMessage, 'Session timed out');
   assert.equal(body.item.customAutomations[0].invalidReplyMessage, 'Please pick a valid option');
   assert.equal(body.item.customAutomations[0].disableNotifications, true);
-  assert.equal(body.item.customAutomations[0].unassignExistingMember, true);
+  assert.equal(body.item.customAutomations[0].unassignExistingMember, undefined);
 
   const greetingResponse = await handleRequest(new Request('https://api.chat.helixcer.com/api/automation', {
     method: 'PATCH',
@@ -1233,7 +1230,7 @@ test('runCustomAutomation assign_chat role mode assigns available member', async
   database.close();
 });
 
-test('runCustomAutomation unassignExistingMember assigns the chat to the automation', async () => {
+test('runCustomAutomation assigns a new session chat to the automation', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
   const workspaceId = 'ws_default';
@@ -1260,7 +1257,6 @@ test('runCustomAutomation unassignExistingMember assigns the chat to the automat
     id: 'auto_unassign_1',
     name: 'Support bot',
     enabled: true,
-    unassignExistingMember: true,
     channelIds: ['wa-unassign'],
     sessionMinutes: 30,
     nodes: [
@@ -1304,7 +1300,7 @@ test('runCustomAutomation unassignExistingMember assigns the chat to the automat
   database.close();
 });
 
-test('runCustomAutomation unassignExistingMember then assign_chat notifies the member', async () => {
+test('runCustomAutomation assigns the automation then assign_chat notifies the member', async () => {
   const { database, DB } = await testDatabase();
   const env = envFor(DB);
   const workspaceId = 'ws_default';
@@ -1331,7 +1327,6 @@ test('runCustomAutomation unassignExistingMember then assign_chat notifies the m
     id: 'auto_reassign_1',
     name: 'Support bot',
     enabled: true,
-    unassignExistingMember: true,
     channelIds: ['wa-reassign'],
     sessionMinutes: 30,
     nodes: [
@@ -1404,7 +1399,6 @@ test('runCustomAutomation continuing session does not unassign a later member', 
     id: 'auto_continue_1',
     name: 'Support bot',
     enabled: true,
-    unassignExistingMember: true,
     invalidReplyMessage: 'Please choose again',
     channelIds: ['wa-continue'],
     sessionMinutes: 30,
@@ -1500,7 +1494,6 @@ test('list reply sends handoff message and assigns the member in the same turn',
     id: 'auto_handoff_1',
     name: 'Test',
     enabled: true,
-    unassignExistingMember: true,
     channelIds: ['wa-handoff'],
     sessionMinutes: 3,
     nodes: [
@@ -1621,7 +1614,6 @@ test('customer messages stay with the assigned member until the chat is closed',
       id: 'auto_hold_1',
       name: 'Test',
       enabled: true,
-      unassignExistingMember: true,
       channelIds: ['wa-hold'],
       sessionMinutes: 3,
       nodes: [

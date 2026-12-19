@@ -3894,7 +3894,6 @@
       sessionExpiredMessage: "",
       invalidReplyMessage: "",
       disableNotifications: false,
-      unassignExistingMember: false,
       updatedAt: new Date().toISOString(),
       nodes: [],
       edges: [],
@@ -3921,9 +3920,6 @@
       ).trim().slice(0, 4096),
       disableNotifications: automationFlagEnabled(
         item.disableNotifications ?? item.disable_notifications
-      ),
-      unassignExistingMember: automationFlagEnabled(
-        item.unassignExistingMember ?? item.unassign_existing_member
       ),
       updatedAt: String(item.updatedAt || item.updated_at || new Date().toISOString()),
       nodes: Array.isArray(item.nodes) ? item.nodes.map((node) => normalizeCustomAutomationNode(node)) : [],
@@ -5274,7 +5270,6 @@
       .trim()
       .slice(0, 4096);
     draft.disableNotifications = Boolean($("automationDisableNotifications")?.checked);
-    draft.unassignExistingMember = Boolean($("automationUnassignExistingMember")?.checked);
     if (state.automationBuilderSelectedNodeId) {
       const node = draft.nodes.find((item) => item.id === state.automationBuilderSelectedNodeId);
       if (node) {
@@ -5402,9 +5397,6 @@
     }
     if ($("automationDisableNotifications")) {
       $("automationDisableNotifications").checked = Boolean(draft.disableNotifications);
-    }
-    if ($("automationUnassignExistingMember")) {
-      $("automationUnassignExistingMember").checked = Boolean(draft.unassignExistingMember);
     }
     renderAutomationChannelOptions("custom", draft.channelIds || []);
     const channelIds = normalizeAllowedChannelIds(draft.channelIds);
@@ -27103,7 +27095,7 @@
       updateAutomationSelectAllLabel("custom");
       renderCustomAutomationBuilder();
     });
-    ["automationSessionMinutes", "automationSessionExpiredMessage", "automationInvalidReplyMessage", "automationDisableNotifications", "automationUnassignExistingMember"]
+    ["automationSessionMinutes", "automationSessionExpiredMessage", "automationInvalidReplyMessage", "automationDisableNotifications"]
       .forEach((id) => {
         $(id)?.addEventListener("change", () => {
           syncCustomAutomationDraftFromDom();

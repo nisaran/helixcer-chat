@@ -300,7 +300,6 @@ import {
   nextCustomAutomationNodes,
   normalizeAutomationSessionMinutes,
   parseAutomationChannelIds,
-  parseAutomationFlag,
   parseCustomAutomations,
   parseTimeToMinutes,
   renderAutomationMessage,
@@ -315,7 +314,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-assignment-label-case';
+const API_VERSION = '2026-12-19-automation-always-assign';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -5178,22 +5177,21 @@ async function runCustomAutomation(env, {
       .bind(workspaceId, conversationId, ruleType, new Date(Date.now() - (30 * 1000)).toISOString())
       .first();
     if (recent) return;
-    if (parseAutomationFlag(automation.unassignExistingMember ?? automation.unassign_existing_member)) {
-      try {
-        await assignConversationToCustomAutomation(env, {
-          workspaceId,
-          conversationId,
-          automation,
-          principal: assignmentPrincipal
-        });
-      } catch (error) {
-        console.warn('custom_automation_unassign_failed', {
-          workspaceId,
-          conversationId,
-          automationId: automation.id,
-          message: cleanError(error)
-        });
-      }
+    // New sessions start only on unassigned chats. Claim the chat for this automation.
+    try {
+      await assignConversationToCustomAutomation(env, {
+        workspaceId,
+        conversationId,
+        automation,
+        principal: assignmentPrincipal
+      });
+    } catch (error) {
+      console.warn('custom_automation_assign_failed', {
+        workspaceId,
+        conversationId,
+        automationId: automation.id,
+        message: cleanError(error)
+      });
     }
     queue = nextCustomAutomationNodes(automation, trigger.id);
   }
