@@ -6005,27 +6005,35 @@
       const y1 = start.y + dy * 2;
       const x2 = end.x - dx * 2;
       const y2 = end.y - dy * 2;
-      const horizontalCurve = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
-      const direction = Math.sign(horizontalCurve ? x2 - x1 : y2 - y1) || 1;
-      const reach = Math.min(140, Math.abs(horizontalCurve ? x2 - x1 : y2 - y1) * 0.45);
-      const bow = horizontalCurve && Math.abs(y2 - y1) < 28
-        ? -Math.min(30, Math.max(16, reach * 0.2))
-        : 0;
-      const control1 = {
-        x: x1 + (horizontalCurve ? direction * reach : 0),
-        y: y1 + (horizontalCurve ? bow : direction * reach),
-      };
-      const control2 = {
-        x: x2 - (horizontalCurve ? direction * reach : 0),
-        y: y2 + (horizontalCurve ? bow : -direction * reach),
-      };
-      const midX = (x1 + 3 * control1.x + 3 * control2.x + x2) / 8;
-      const midY = (y1 + 3 * control1.y + 3 * control2.y + y2) / 8;
+      const curveDuringDrag = state.automationBuilderDrag
+        && (state.automationBuilderDrag.id === from.id || state.automationBuilderDrag.id === to.id);
+      let midX = (x1 + x2) / 2;
+      let midY = (y1 + y2) / 2;
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute(
-        "d",
-        `M ${x1} ${y1} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${x2} ${y2}`,
-      );
+      if (curveDuringDrag) {
+        const horizontalCurve = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+        const direction = Math.sign(horizontalCurve ? x2 - x1 : y2 - y1) || 1;
+        const reach = Math.min(140, Math.abs(horizontalCurve ? x2 - x1 : y2 - y1) * 0.45);
+        const bow = horizontalCurve && Math.abs(y2 - y1) < 28
+          ? -Math.min(30, Math.max(16, reach * 0.2))
+          : 0;
+        const control1 = {
+          x: x1 + (horizontalCurve ? direction * reach : 0),
+          y: y1 + (horizontalCurve ? bow : direction * reach),
+        };
+        const control2 = {
+          x: x2 - (horizontalCurve ? direction * reach : 0),
+          y: y2 + (horizontalCurve ? bow : -direction * reach),
+        };
+        midX = (x1 + 3 * control1.x + 3 * control2.x + x2) / 8;
+        midY = (y1 + 3 * control1.y + 3 * control2.y + y2) / 8;
+        path.setAttribute(
+          "d",
+          `M ${x1} ${y1} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${x2} ${y2}`,
+        );
+      } else {
+        path.setAttribute("d", `M ${x1} ${y1} L ${x2} ${y2}`);
+      }
       path.setAttribute("fill", "none");
       path.setAttribute("stroke", "#8b93a7");
       path.setAttribute("stroke-width", "2");
@@ -27681,7 +27689,11 @@
       node.y = Math.max(20, Math.round((event.clientY - drag.offsetY) / zoom));
       renderCustomAutomationBuilder();
     });
-    const endAutomationDrag = () => { state.automationBuilderDrag = null; };
+    const endAutomationDrag = () => {
+      if (!state.automationBuilderDrag) return;
+      state.automationBuilderDrag = null;
+      renderCustomAutomationBuilder();
+    };
     $("automationBuilderCanvas")?.addEventListener("pointerup", endAutomationDrag);
     $("automationBuilderCanvas")?.addEventListener("pointercancel", endAutomationDrag);
     $("messageOptInForm")?.addEventListener("submit", (event) => {

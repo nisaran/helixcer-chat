@@ -1836,14 +1836,17 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function layoutCustomAutomationFlow/);
   assert.match(app, /function automationFlowIconCenter/);
   const flowRenderer = app.slice(app.indexOf("function renderCustomAutomationBuilder"), app.indexOf("function renderAutomationBuilderInspector"));
+  assert.match(flowRenderer, /const curveDuringDrag = state\.automationBuilderDrag[\s\S]*?state\.automationBuilderDrag\.id === from\.id \|\| state\.automationBuilderDrag\.id === to\.id/);
   assert.match(flowRenderer, /const horizontalCurve = Math\.abs\(x2 - x1\) >= Math\.abs\(y2 - y1\)/);
   assert.match(flowRenderer, /`M \$\{x1\} \$\{y1\} C \$\{control1\.x\} \$\{control1\.y\}, \$\{control2\.x\} \$\{control2\.y\}, \$\{x2\} \$\{y2\}`/);
+  assert.match(flowRenderer, /path\.setAttribute\("d", `M \$\{x1\} \$\{y1\} L \$\{x2\} \$\{y2\}`\)/);
   const nodeDragHandler = app.slice(
     app.indexOf('$("automationBuilderCanvas")?.addEventListener("pointermove"'),
     app.indexOf("const endAutomationDrag"),
   );
   assert.match(nodeDragHandler, /renderCustomAutomationBuilder\(\)/);
   assert.match(app, /\$\("automationBuilderCanvas"\)\.setPointerCapture\?\.\(event\.pointerId\)/);
+  assert.match(app, /const endAutomationDrag = \(\) => \{\s*if \(!state\.automationBuilderDrag\) return;\s*state\.automationBuilderDrag = null;\s*renderCustomAutomationBuilder\(\);\s*\}/);
   assert.match(app, /function setAutomationBuilderZoom/);
   assert.match(app, /AUTOMATION_FLOW_LAYOUT/);
   assert.match(app, /automationBuilderCanvasWrap"\)\?\.addEventListener\("wheel"/);
