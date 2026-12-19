@@ -327,8 +327,9 @@ test('customAutomationShouldMuteInboundNotification follows session and trigger'
   };
   assert.equal(customAutomationAssigneeLabel({ name: ' Support bot ' }), 'Support bot');
   assert.equal(customAutomationSenderLabel({ name: 'Test' }), 'Automation - Test');
-  assert.equal(customAutomationAssignmentLabel({ name: 'Test' }), 'automation - Test');
-  assert.equal(customAutomationAssignmentLabel('automation - Test'), 'automation - Test');
+  assert.equal(customAutomationAssignmentLabel({ name: 'Test' }), 'Automation - Test');
+  assert.equal(customAutomationAssignmentLabel('automation - Test'), 'Automation - Test');
+  assert.equal(customAutomationAssignmentLabel('Automation - Test'), 'Automation - Test');
   assert.equal(customAutomationShouldMuteInboundNotification({
     automations: [muted, open],
     inboundText: 'help'
@@ -1299,7 +1300,7 @@ test('runCustomAutomation unassignExistingMember assigns the chat to the automat
   const event = database.prepare(
     `SELECT text FROM messages WHERE conversation_id='cv-unassign' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
   ).get();
-  assert.equal(String(event?.text || ''), 'Chat assigned to automation - Support bot.');
+  assert.equal(String(event?.text || ''), 'Chat assigned to Automation - Support bot.');
   database.close();
 });
 
@@ -1847,12 +1848,12 @@ test('chat history labels automation messages and assignment with the automation
   database.prepare(`INSERT INTO messages
       (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
        provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
-    VALUES ('msg-assign','cv-label','ct-label','wa-label','','internal','event','Chat assigned to Test.',
+    VALUES ('msg-assign','cv-label','ct-label','wa-label','','internal','event','Chat assigned to automation - Test.',
       '','recorded',?1,?2,'',?3,'agent','Automation')`)
     .run(now, JSON.stringify({
       event: 'assigned',
       assignedTo: 'Test',
-      assignedToName: 'Test',
+      assignedToName: 'automation - Test',
       assignedBy: 'agent',
       assignedByName: 'Automation'
     }), workspaceId);
@@ -1885,8 +1886,8 @@ test('chat history labels automation messages and assignment with the automation
   const assigned = body.items.find((item) => item.messageId === 'msg-assign');
   const memberAssigned = body.items.find((item) => item.messageId === 'msg-member');
   assert.equal(outbound?.senderName, 'Automation - Test');
-  assert.equal(assigned?.text, 'Chat assigned to automation - Test.');
-  assert.equal(assigned?.event?.assignedToName, 'automation - Test');
+  assert.equal(assigned?.text, 'Chat assigned to Automation - Test.');
+  assert.equal(assigned?.event?.assignedToName, 'Automation - Test');
   assert.equal(memberAssigned?.text, 'Chat assigned to NISAR AHAMMED N.');
   assert.equal(memberAssigned?.event?.assignedToName, 'NISAR AHAMMED N');
   database.close();

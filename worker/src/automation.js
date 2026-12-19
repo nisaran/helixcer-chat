@@ -33,9 +33,12 @@ export function customAutomationAssignmentLabel(automationOrName) {
   const name = typeof automationOrName === 'string'
     ? automationOrName.trim()
     : customAutomationAssigneeLabel(automationOrName);
-  if (!name || name.toLowerCase() === 'automation') return 'automation';
-  if (name.toLowerCase().startsWith('automation - ')) return name.slice(0, 120);
-  return `automation - ${name}`.slice(0, 120);
+  if (!name || name.toLowerCase() === 'automation') return 'Automation';
+  const bareName = name.toLowerCase().startsWith('automation - ')
+    ? name.slice('automation - '.length).trim()
+    : name;
+  if (!bareName || bareName.toLowerCase() === 'automation') return 'Automation';
+  return `Automation - ${bareName}`.slice(0, 120);
 }
 
 export function customAutomationShouldMuteInboundNotification({
