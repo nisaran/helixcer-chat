@@ -4437,6 +4437,125 @@
     return select;
   }
 
+  function createAutomationSearchableSelect(options, value, dataset = {}) {
+    const items = Array.isArray(options) ? options : [];
+    const selected = items.find((item) => item.value === value);
+    const wrap = element("div", "company-picker automation-sample-picker");
+    const listId = `automationFilterFields_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const input = createAutomationTextInput({
+      value: selected?.label || value,
+      placeholder: "Search previous step fields…",
+      dataset: { ...dataset, filterSourceValue: selected?.value || value },
+    });
+    input.autocomplete = "off";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", listId);
+
+    const menu = element("div", "company-picker-options automation-sample-picker-options");
+    menu.id = listId;
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "Previous step fields");
+    menu.hidden = true;
+    let activeIndex = -1;
+
+    const close = () => {
+      menu.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      activeIndex = -1;
+    };
+    const matchingItems = () => {
+      const query = String(input.value || "").trim().toLowerCase();
+      const currentSelection = items.find((item) => item.value === input.dataset.filterSourceValue);
+      if (!query || query === String(currentSelection?.label || "").toLowerCase()) return items;
+      return items.filter((item) => (
+        String(item.label || "").toLowerCase().includes(query)
+        || String(item.value || "").toLowerCase().includes(query)
+      ));
+    };
+    const choose = (item) => {
+      input.value = item.label;
+      input.dataset.filterSourceValue = item.value;
+      close();
+      input.focus();
+    };
+    const render = ({ forceOpen = false } = {}) => {
+      menu.replaceChildren();
+      activeIndex = -1;
+      input.removeAttribute("aria-activedescendant");
+      if (!forceOpen && document.activeElement !== input) {
+        close();
+        return;
+      }
+      const matches = matchingItems();
+      if (!matches.length) {
+        menu.append(element("p", "", "No matching fields."));
+        menu.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+        return;
+      }
+      matches.forEach((item, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.role = "option";
+        button.id = `${listId}_opt_${index}`;
+        button.tabIndex = -1;
+        button.setAttribute("aria-selected", "false");
+        button.title = item.value;
+        button.append(document.createTextNode(item.label));
+        const meta = document.createElement("small");
+        meta.textContent = item.value;
+        button.append(meta);
+        button.addEventListener("mousedown", (event) => event.preventDefault());
+        button.addEventListener("click", () => choose(item));
+        menu.append(button);
+      });
+      menu.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    };
+
+    input.addEventListener("focus", () => render({ forceOpen: true }));
+    input.addEventListener("input", () => render({ forceOpen: true }));
+    input.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        if (menu.contains(document.activeElement)) return;
+        const chosen = items.find((item) => item.value === input.dataset.filterSourceValue);
+        input.value = chosen?.label || "";
+        close();
+      }, 120);
+    });
+    input.addEventListener("keydown", (event) => {
+      const buttons = [...menu.querySelectorAll("button")];
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+        const chosen = items.find((item) => item.value === input.dataset.filterSourceValue);
+        input.value = chosen?.label || "";
+        return;
+      }
+      if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !menu.hidden && buttons.length) {
+        event.preventDefault();
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        activeIndex = activeIndex < 0
+          ? (direction === 1 ? 0 : buttons.length - 1)
+          : (activeIndex + direction + buttons.length) % buttons.length;
+        buttons.forEach((button, index) => button.setAttribute("aria-selected", String(index === activeIndex)));
+        input.setAttribute("aria-activedescendant", buttons[activeIndex].id);
+        buttons[activeIndex].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (event.key === "Enter" && !menu.hidden && buttons.length) {
+        event.preventDefault();
+        buttons[activeIndex < 0 ? 0 : activeIndex].click();
+      }
+    });
+
+    wrap.append(input, menu);
+    return wrap;
+  }
+
   function createAutomationTextInput({ value = "", placeholder = "", maxlength, dataset = {}, multiline = false, rows = 3 } = {}) {
     const input = multiline ? document.createElement("textarea") : document.createElement("input");
     if (!multiline) input.type = "text";
@@ -4919,21 +5038,12 @@
       const rows = element("div", "automation-filter-conditions");
       conditions.forEach((condition, index) => {
           const row = element("div", "automation-filter-condition");
-          const field = createAutomationSelect(
+          const field = createAutomationSearchableSelect(
             automationFilterSourceOptions(node.id, condition.field),
             condition.field,
             { filterConditionField: "field", filterConditionIndex: String(index) },
           );
           row.append(createAutomationMappedFieldLabel("Data to check", field));
-          row.append(createAutomationMappedFieldLabel(
-            "Property path (optional)",
-            createAutomationTextInput({
-              value: condition.path,
-              placeholder: "e.g. data.customer.status or items[0].sku",
-              maxlength: 250,
-              dataset: { filterConditionField: "path", filterConditionIndex: String(index) },
-            }),
-          ));
 
           const operator = createAutomationSelect(
             automationFilterOperatorOptions(),
@@ -4976,7 +5086,7 @@
       host.append(element(
           "p",
           "field-hint",
-          "Choose a value from any earlier step. For JSON responses, add a property path to check nested fields.",
+          "Search and choose a value from any earlier step, including API response data.",
       ));
     };
 
@@ -5320,12 +5430,12 @@
     }
     if (stepKey === "filter_values" || stepKey === "if_condition") {
       next.conditionLogic = String(readKey("conditionLogic")?.value || "all") === "any" ? "any" : "all";
-      next.conditions = [...host.querySelectorAll(".automation-filter-condition")].map((row) => {
+      next.conditions = [...host.querySelectorAll(".automation-filter-condition")].map((row, rowIndex) => {
         const getField = (key) => row.querySelector(`[data-filter-condition-field="${key}"]`);
         const valueField = getField("value");
         const condition = {
-          field: String(getField("field")?.value || "message").trim() || "message",
-          path: String(getField("path")?.value || "").trim(),
+          field: String(getField("field")?.dataset?.filterSourceValue || "message").trim() || "message",
+          path: String(getField("path")?.value ?? next.conditions[rowIndex]?.path ?? "").trim(),
           operator: String(getField("operator")?.value || "equals"),
           value: String(valueField?.value ?? ""),
           valueSource: String(valueField?.dataset?.configSource || "").trim(),
