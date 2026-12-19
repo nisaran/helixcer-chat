@@ -313,7 +313,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-unassigned-close';
+const API_VERSION = '2026-12-19-automation-mark-read';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -3153,7 +3153,7 @@ async function handleWhatsAppWebhook(request, env, channelId, ctx) {
     contactsSynced = await ingestWhatsAppCoexistenceContacts(env, channel, normalized.contactSyncs);
   }
   for (const event of normalized.messages) {
-    const stored = await storeInbound(env, channel, event, payload);
+    const stored = await storeLiveInbound(env, channel, event, payload);
     if (stored) {
       received++;
       latestInbound = stored;
@@ -3204,7 +3204,7 @@ async function handleGenericWebhook(request, env, channelId, ctx) {
   let received = 0;
   let latestInbound = null;
   for (const event of events) {
-    const stored = await storeInbound(env, channel, event, payload);
+    const stored = await storeLiveInbound(env, channel, event, payload);
     if (stored) {
       received++;
       latestInbound = stored;
@@ -3239,7 +3239,7 @@ async function handleTelegramWebhook(request, env, channelId, ctx) {
   const payload = safeJsonParse(await readBoundedText(request, MAX_RAW_PAYLOAD), null);
   if (!payload) return json({ ok: false, error: 'Invalid JSON.' }, 400);
   const event = normalizeTelegram(payload);
-  const storedInbound = event ? await storeInbound(env, channel, event, payload) : null;
+  const storedInbound = event ? await storeLiveInbound(env, channel, event, payload) : null;
   const received = storedInbound ? 1 : 0;
   await updateChannelRuntimeConfig(env, channel, { lastWebhookAt: new Date().toISOString() });
   if (storedInbound) await broadcastStoredInbound(env, channel, storedInbound);
@@ -3284,7 +3284,7 @@ async function handleInstagramWebhook(request, env, channelId, ctx) {
   let received = 0;
   let latestInbound = null;
   for (const event of normalized.messages) {
-    const stored = await storeInbound(env, channel, event, payload);
+    const stored = await storeLiveInbound(env, channel, event, payload);
     if (stored) {
       received++;
       latestInbound = stored;
@@ -3431,7 +3431,7 @@ async function deliverInstagramAppWebhookPayload(env, ctx, appId, raw, payload, 
     let channelReceived = 0;
     let latestInbound = null;
     for (const event of normalized.messages) {
-      const stored = await storeInbound(env, route.channel, event, route.payload);
+      const stored = await storeLiveInbound(env, route.channel, event, route.payload);
       if (stored) {
         received++;
         channelReceived++;
@@ -3503,7 +3503,7 @@ async function handleFacebookMessengerWebhook(request, env, channelId, ctx) {
   let received = 0;
   let latestInbound = null;
   for (const event of normalized.messages) {
-    const stored = await storeInbound(env, channel, event, payload);
+    const stored = await storeLiveInbound(env, channel, event, payload);
     if (stored) {
       received++;
       latestInbound = stored;
@@ -3654,7 +3654,7 @@ async function deliverFacebookMessengerAppWebhookPayload(env, ctx, appId, raw, p
     let channelReceived = 0;
     let latestInbound = null;
     for (const event of normalized.messages) {
-      const stored = await storeInbound(env, route.channel, event, route.payload);
+      const stored = await storeLiveInbound(env, route.channel, event, route.payload);
       if (stored) {
         received++;
         channelReceived++;
@@ -3744,6 +3744,84 @@ function afterInboundStored(ctx, env, channel, inbound) {
   scheduleInboundPush(ctx, env, channel, inbound);
   scheduleAutomationReplies(ctx, env, channel, inbound);
   scheduleWhatsAppOptInPhrase(ctx, env, channel, inbound);
+}
+
+async function storeLiveInbound(env, channel, event, rawPayload) {
+  const stored = await storeInbound(env, channel, event, rawPayload);
+  if (stored) await markInboundReadForCustomAutomation(env, channel, stored);
+  return stored;
+}
+
+/**
+ * A chat currently handled by custom automation should not stay unread.
+ * Assigned member chats are left unread so the teammate still sees them.
+ */
+async function customAutomationOwnsInbound(env, channel, inbound) {
+  const workspaceId = channel?.workspaceId;
+  const conversationId = inbound?.conversationId;
+  if (!workspaceId || !conversationId) return false;
+  const settings = await getAutomationSettings(env, workspaceId);
+  const customForChannel = enabledCustomAutomationsForChannel(settings, channel?.channelId);
+  if (!customForChannel.length) return false;
+  if (await conversationAssignedToActiveMember(env, workspaceId, conversationId)) return false;
+
+  let session = await getAutomationConversationSession(env, workspaceId, conversationId);
+  if (!session) {
+    session = await recoverAutomationSessionFromLastOutbound(env, {
+      workspaceId,
+      conversationId,
+      customForChannel
+    });
+  }
+  if (session) {
+    const owner = customForChannel.find((item) => String(item?.id || '') === String(session.automation_id || ''));
+    return Boolean(owner);
+  }
+
+  // A new session starts only on an unassigned chat whose trigger matches.
+  if (await conversationHasAssignee(env, workspaceId, conversationId)) return false;
+  const inboundText = inboundMessageText(inbound);
+  return customForChannel.some((item) => customAutomationTriggerMatches(item, inboundText));
+}
+
+async function markInboundReadForCustomAutomation(env, channel, inbound) {
+  const workspaceId = channel?.workspaceId;
+  const conversationId = inbound?.conversationId;
+  if (!workspaceId || !conversationId) return null;
+  try {
+    if (!await customAutomationOwnsInbound(env, channel, inbound)) return null;
+    const current = await env.DB.prepare(`SELECT unread_count FROM conversations
+      WHERE conversation_id=?1 AND workspace_id=?2`)
+      .bind(conversationId, workspaceId).first();
+    if (!current) return null;
+    const cleared = Number(current.unread_count || 0) > 0;
+    const now = new Date().toISOString();
+    if (cleared) {
+      await env.DB.prepare(`UPDATE conversations SET unread_count=0, updated_at=?3
+        WHERE conversation_id=?1 AND workspace_id=?2`)
+        .bind(conversationId, workspaceId, now).run();
+      const unreadCount = await workspaceUnreadCount(env, workspaceId).catch(() => 0);
+      await sendWorkspaceMobileConversationRead(env, workspaceId, {
+        conversationId,
+        unreadCount,
+        readAt: now
+      }).catch((error) => console.warn('automation_mark_read_push_failed', {
+        workspaceId,
+        conversationId,
+        message: cleanError(error)
+      }));
+    }
+    const conversation = await getConversationItem(env, workspaceId, conversationId);
+    if (conversation && inbound && typeof inbound === 'object') inbound.conversation = conversation;
+    return { conversation, cleared };
+  } catch (error) {
+    console.warn('automation_mark_read_failed', {
+      workspaceId,
+      conversationId,
+      message: cleanError(error)
+    });
+    return null;
+  }
 }
 
 function scheduleWhatsAppOptInPhrase(ctx, env, channel, inbound) {
@@ -4271,6 +4349,16 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
   const settings = await getAutomationSettings(env, workspaceId);
   const customForChannel = enabledCustomAutomationsForChannel(settings, channel?.channelId);
   if (!settings.greetingEnabled && !settings.oooEnabled && !customForChannel.length) return;
+  if (customForChannel.length) {
+    const marked = await markInboundReadForCustomAutomation(env, channel, inbound);
+    if (marked?.cleared && marked.conversation) {
+      await broadcast(env, workspaceId, {
+        type: 'conversation.updated',
+        conversationId,
+        conversation: marked.conversation
+      });
+    }
+  }
 
   const previous = await env.DB.prepare(`SELECT MAX(timestamp) AS previous_at FROM messages
     WHERE workspace_id=?1 AND conversation_id=?2 AND direction='inbound'
@@ -6521,7 +6609,7 @@ async function ingestGoogleReview(env, channel, review, { rawPayload = review, q
     WHERE workspace_id=?1 AND channel_id=?2 AND provider_message_id=?3
     LIMIT 1`).bind(channel.workspaceId, channel.channelId, event.providerMessageId).first();
   if (!existing) {
-    const stored = await storeInbound(env, channel, event, {
+    const stored = await storeLiveInbound(env, channel, event, {
       ...(rawPayload && typeof rawPayload === 'object' ? rawPayload : { review }),
       googleReview: event.review
     });
@@ -14860,7 +14948,7 @@ async function handleAmazonInSellerInboundHttp(request, env, ctx) {
     orderId: normalized.orderId,
     asin: normalized.asin
   });
-  const stored = await storeInbound(env, channel, event, {
+  const stored = await storeLiveInbound(env, channel, event, {
     source: 'amazon_in_seller_email_http',
     provider: normalized.provider,
     from: normalized.from,
@@ -14948,7 +15036,7 @@ async function handleAmazonInSellerInboundEmail(message, env, ctx) {
     asin: metadata.asin
   });
   // Buyer relay addresses are stored on the amazon_in_seller identity platform.
-  const stored = await storeInbound(env, channel, event, {
+  const stored = await storeLiveInbound(env, channel, event, {
     source: 'amazon_in_seller_email',
     from: event.channelProfileId,
     headerFrom,
@@ -17348,6 +17436,7 @@ export {
   outboundSenderLabel,
   runCustomAutomation,
   maybeRunAutomationReplies,
+  storeLiveInbound,
   expireAutomationSessions,
   automationOutboundKeepsSession,
   pickAvailableMemberForRole
