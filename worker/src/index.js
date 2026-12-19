@@ -314,7 +314,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-reply-faster';
+const API_VERSION = '2026-12-19-automation-api-request';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -1038,6 +1038,11 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }) {
     if (url.pathname === '/api/automation' && request.method === 'GET') {
       requireAnyPermission(principal, ['automation.manage', 'automation.custom']);
       return withCors(json({ item: await getAutomationSettings(env, workspaceId) }), cors);
+    }
+    if (url.pathname === '/api/automation/api-request' && request.method === 'POST') {
+      requirePermission(principal, 'automation.custom');
+      const result = await executeCustomAutomationApiRequest(await readJson(request));
+      return withCors(json({ ok: true, ...result }), cors);
     }
     if (url.pathname === '/api/automation' && request.method === 'PATCH') {
       const automationPatch = await readJson(request);
@@ -5128,6 +5133,89 @@ async function assignConversationToCustomAutomation(env, {
   return { item, eventMessage, previousAssignee, notifyInbox };
 }
 
+const AUTOMATION_API_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const AUTOMATION_API_RESPONSE_LIMIT = 64000;
+const AUTOMATION_API_TIMEOUT_MS = 15000;
+const AUTOMATION_API_BLOCKED_HEADERS = new Set([
+  'host', 'content-length', 'connection', 'cookie', 'transfer-encoding'
+]);
+
+function automationApiUrl(raw) {
+  let parsed;
+  try { parsed = new URL(String(raw || '').trim()); } catch {
+    throw httpError(400, 'Enter a valid API URL.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw httpError(400, 'API URL must use HTTP or HTTPS.');
+  }
+  if (parsed.username || parsed.password) throw httpError(400, 'API URL must not include credentials.');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (isPrivateHostname(host)) throw httpError(400, 'API URL must not use a local or private host.');
+  return parsed;
+}
+
+function automationApiText(raw, context) {
+  const text = String(raw || '');
+  return context ? renderAutomationMessage(text, context) : text.trim();
+}
+
+function automationApiHeaders(raw, context) {
+  const text = automationApiText(raw, context);
+  if (!text) return {};
+  let parsed;
+  try { parsed = JSON.parse(text); } catch {
+    throw httpError(400, 'Headers must be a JSON object.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw httpError(400, 'Headers must be a JSON object.');
+  }
+  const entries = Object.entries(parsed);
+  if (entries.length > 30) throw httpError(400, 'Too many API headers.');
+  const headers = {};
+  for (const [key, value] of entries) {
+    const name = String(key || '').trim();
+    if (!name || name.length > 100) continue;
+    const lower = name.toLowerCase();
+    if (AUTOMATION_API_BLOCKED_HEADERS.has(lower) || lower.startsWith('cf-')) continue;
+    headers[name] = String(value ?? '').slice(0, 2000);
+  }
+  return headers;
+}
+
+export async function executeCustomAutomationApiRequest(config, context = null) {
+  const method = String(config?.method || 'POST').trim().toUpperCase();
+  if (!AUTOMATION_API_METHODS.has(method)) throw httpError(400, 'API method is not supported.');
+  const target = automationApiUrl(automationApiText(config?.url || '', context));
+  const headers = automationApiHeaders(config?.headers || '', context);
+  const init = { method, headers, redirect: 'manual' };
+  if (method !== 'GET' && method !== 'HEAD') {
+    const body = automationApiText(config?.body || '', context);
+    if (body) {
+      init.body = body;
+      if (!Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
+        headers['Content-Type'] = 'application/json';
+      }
+    }
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTOMATION_API_TIMEOUT_MS);
+  init.signal = controller.signal;
+  let response;
+  try {
+    response = await fetch(target.toString(), init);
+  } catch (error) {
+    if (error?.name === 'AbortError') throw httpError(504, 'The API request timed out.');
+    throw httpError(502, 'The API request could not be completed.');
+  } finally {
+    clearTimeout(timer);
+  }
+  const raw = await response.text();
+  const body = raw.slice(0, AUTOMATION_API_RESPONSE_LIMIT);
+  let jsonText = body;
+  try { jsonText = JSON.stringify(JSON.parse(raw)).slice(0, AUTOMATION_API_RESPONSE_LIMIT); } catch { /* keep the raw body */ }
+  return { status: response.status, body, json: jsonText };
+}
+
 async function runCustomAutomation(env, {
   workspaceId,
   conversationId,
@@ -5402,6 +5490,35 @@ async function runCustomAutomation(env, {
         pausedForSession = true;
         break;
       }
+      continue;
+    }
+
+    if (stepKey === 'api_request') {
+      const apiUrl = String(config.url || '').trim();
+      if (apiUrl) {
+        try {
+          await executeCustomAutomationApiRequest(config, context);
+        } catch (error) {
+          console.warn('custom_automation_api_request_failed', {
+            workspaceId,
+            conversationId,
+            automationId: automation.id,
+            message: cleanError(error)
+          });
+        }
+      }
+      progressed = true;
+      const nextNodes = nextCustomAutomationNodes(automation, nodeId);
+      if (!nextNodes.length) {
+        await finishAutomationConversationSession(env, {
+          workspaceId,
+          conversationId,
+          automationId: automation.id,
+          logAutomationSend
+        });
+        break;
+      }
+      queue.push(...nextNodes);
       continue;
     }
 

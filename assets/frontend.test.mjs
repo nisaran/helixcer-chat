@@ -1785,6 +1785,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /Search previous samples, or type a new value/);
   assert.doesNotMatch(app, /Select an existing sample from the list, or type a new value/);
   assert.match(app, /function captureCustomAutomationStepSample/);
+  assert.match(app, /\/api\/automation\/api-request/);
+  assert.doesNotMatch(app, /const response = await fetch\(url, init\)/);
   assert.match(app, /function fetchIncomingMessageSampleFromChannels/);
   assert.match(app, /function ensureCustomAutomationChannelsSelected/);
   assert.match(app, /Waiting for sample/);
