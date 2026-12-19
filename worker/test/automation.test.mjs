@@ -1856,6 +1856,24 @@ test('chat history labels automation messages and assignment with the automation
       assignedBy: 'agent',
       assignedByName: 'Automation'
     }), workspaceId);
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-label','sub-label','agent@example.com','NISAR AHAMMED N','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-label',?1,'user-label','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
+    VALUES ('msg-member','cv-label','ct-label','wa-label','','internal','event','Chat assigned to NISAR AHAMMED N.',
+      '','recorded',?1,?2,'',?3,'agent','Automation')`)
+    .run(now, JSON.stringify({
+      event: 'assigned',
+      assignedTo: 'agent@example.com',
+      assignedToName: 'NISAR AHAMMED N',
+      assignedBy: 'agent',
+      assignedByName: 'Automation'
+    }), workspaceId);
 
   const response = await handleRequest(new Request(
     'https://api.chat.helixcer.com/api/conversations/cv-label/messages',
@@ -1865,8 +1883,11 @@ test('chat history labels automation messages and assignment with the automation
   const body = await response.json();
   const outbound = body.items.find((item) => item.messageId === 'msg-auto');
   const assigned = body.items.find((item) => item.messageId === 'msg-assign');
+  const memberAssigned = body.items.find((item) => item.messageId === 'msg-member');
   assert.equal(outbound?.senderName, 'Automation - Test');
   assert.equal(assigned?.text, 'Chat assigned to automation - Test.');
   assert.equal(assigned?.event?.assignedToName, 'automation - Test');
+  assert.equal(memberAssigned?.text, 'Chat assigned to NISAR AHAMMED N.');
+  assert.equal(memberAssigned?.event?.assignedToName, 'NISAR AHAMMED N');
   database.close();
 });

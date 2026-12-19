@@ -315,7 +315,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-sender-label';
+const API_VERSION = '2026-12-19-automation-member-assign-label';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -10485,16 +10485,10 @@ async function listMessages(env, workspaceId, conversationId, url) {
           actorName: String(payload.actorName || payload.assignedByName || payload.assignedToName || '').slice(0, 120)
         }
       : null;
-    const assignmentLabel = event?.type === 'assigned' && event.assignedByName === 'Automation'
-      ? customAutomationAssignmentLabel(event.assignedToName || event.assignedTo)
-      : '';
-    if (assignmentLabel) {
-      event.assignedToName = assignmentLabel;
-    }
     return {
       messageId: row.message_id,
       direction: row.direction,
-      text: assignmentLabel ? `Chat assigned to ${assignmentLabel}.` : row.text,
+      text: row.text,
       messageType: row.message_type,
       contactIdentityId: row.identity_id || '', identityId: row.identity_id || '',
       status: row.status, timestamp: row.timestamp, channelId: row.channel_id,
@@ -10534,15 +10528,55 @@ function automationIdFromSendRule(ruleType, automations) {
   return ids.find((id) => rest === id || rest.startsWith(`${id}:`) || id.startsWith(rest) || rest.startsWith(id.slice(0, 48))) || '';
 }
 
+function assignmentTargetsCustomAutomation(event, automationNames, memberKeys) {
+  if (event?.type !== 'assigned') return false;
+  const assignedTo = String(event.assignedTo || '').trim();
+  const assignedToName = String(event.assignedToName || '').trim();
+  if (!assignedTo && !assignedToName) return false;
+  // Member assignments store the member email or user id. Automation may be the assigner.
+  if (assignedTo && (memberKeys.has(assignedTo.toLowerCase()) || assignedTo.includes('@'))) return false;
+  const bareName = assignedToName.toLowerCase().startsWith('automation - ')
+    ? assignedToName.slice('automation - '.length).trim()
+    : assignedToName;
+  return automationNames.has(assignedTo.toLowerCase()) || automationNames.has(bareName.toLowerCase());
+}
+
 async function relabelCustomAutomationMessages(env, workspaceId, items) {
-  const pending = (Array.isArray(items) ? items : []).filter((item) => (
+  const list = Array.isArray(items) ? items : [];
+  const pending = list.filter((item) => (
     item?.direction === 'outbound' && String(item.senderName || '') === 'Automation' && item.messageId
   ));
-  if (!pending.length) return;
+  const assignments = list.filter((item) => item?.event?.type === 'assigned');
+  if (!pending.length && !assignments.length) return;
   try {
     const settings = await getAutomationSettings(env, workspaceId);
     const automations = Array.isArray(settings.customAutomations) ? settings.customAutomations : [];
     if (!automations.length) return;
+    if (assignments.length) {
+      const automationNames = new Set(automations.map((item) => customAutomationAssigneeLabel(item).toLowerCase()));
+      const members = await env.DB.prepare(`SELECT u.email,u.user_id
+        FROM memberships m JOIN users u ON u.user_id=m.user_id
+        WHERE m.workspace_id=?1 AND m.status='active'`)
+        .bind(workspaceId)
+        .all();
+      const memberKeys = new Set();
+      for (const member of members?.results || []) {
+        if (member.email) memberKeys.add(String(member.email).trim().toLowerCase());
+        if (member.user_id) memberKeys.add(String(member.user_id).trim().toLowerCase());
+      }
+      for (const item of assignments) {
+        if (!assignmentTargetsCustomAutomation(item.event, automationNames, memberKeys)) continue;
+        const sourceName = String(item.event.assignedTo || item.event.assignedToName || '').trim();
+        const label = customAutomationAssignmentLabel(
+          sourceName.toLowerCase().startsWith('automation - ')
+            ? sourceName.slice('automation - '.length)
+            : sourceName
+        );
+        item.event.assignedToName = label;
+        item.text = `Chat assigned to ${label}.`;
+      }
+    }
+    if (!pending.length) return;
     const placeholders = pending.map((_, index) => `?${index + 2}`).join(',');
     const logs = await env.DB.prepare(`SELECT message_id, rule_type FROM automation_send_log
       WHERE workspace_id=?1 AND message_id IN (${placeholders})`)
