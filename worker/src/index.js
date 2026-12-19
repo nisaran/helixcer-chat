@@ -314,7 +314,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-always-assign';
+const API_VERSION = '2026-12-19-closed-chats-unassigned';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -8463,7 +8463,7 @@ export async function searchMessages(env, workspaceId, url, options = {}) {
     direction: row.direction || '',
     timestamp: row.timestamp || '',
     conversationStatus: row.conversation_status || '',
-    assignedTo: row.assigned_to || '',
+    assignedTo: row.conversation_status === 'closed' ? '' : (row.assigned_to || ''),
     unreadCount: Number(row.unread_count || 0)
   }));
 }
@@ -8473,7 +8473,7 @@ function conversationListItem(row) {
   return {
     conversationId: row.conversation_id, contactId: row.contact_id, channelId: row.channel_id,
     contactIdentityId: row.identity_id || '', identityId: row.identity_id || '',
-    channelName: row.channel_name, connectorType, status: row.status, assignedTo: row.assigned_to,
+    channelName: row.channel_name, connectorType, status: row.status, assignedTo: row.status === 'closed' ? '' : row.assigned_to,
     subject: row.subject, company: String(row.company || '').slice(0, 160),
     lastMessageAt: row.last_message_at, unreadCount: Number(row.unread_count || 0),
     tags: safeJsonParse(row.tags_json, []), lastMessage: row.last_message || '',
@@ -8494,7 +8494,7 @@ async function getConversation(env, workspaceId, conversationId) {
     channelId: row.channel_id,
     identityId: row.identity_id || '',
     status: row.status,
-    assignedTo: row.assigned_to || '',
+    assignedTo: row.status === 'closed' ? '' : (row.assigned_to || ''),
     subject: row.subject || ''
   };
 }
@@ -10785,8 +10785,8 @@ async function updateConversation(env, workspaceId, id, payload, principal) {
   const hasStatusPatch = payload.status !== undefined && payload.status !== null;
   const status = payload.status ?? existing.status;
   if (!['open', 'pending', 'closed'].includes(status)) throw httpError(400, 'Invalid conversation status.');
-  const closingChat = hasStatusPatch && status === 'closed';
-  // Closing finishes the chat for every workspace and channel, so the assignee is cleared.
+  // A closed chat stays unassigned, including chats closed before this rule.
+  const closingChat = status === 'closed';
   const hasAssigneePatch = payload.assignedTo !== undefined || closingChat;
   const previousAssignee = String(existing.assigned_to || '').trim();
   const previousStatus = String(existing.status || '');
