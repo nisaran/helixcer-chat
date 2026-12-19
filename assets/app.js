@@ -3993,8 +3993,9 @@
     return conditions.slice(0, 20).map((condition) => {
       const operator = String(condition?.operator || "equals").trim().toLowerCase();
       const supported = new Set(automationFilterOperatorOptions().map((option) => option.value));
+      const field = String(condition?.field || "message").trim() || "message";
       return {
-        field: String(condition?.field || "message").trim() || "message",
+        field: field === "list_reply" ? "message" : field,
         path: String(condition?.path || "").trim(),
         operator: operator === "any" ? "any" : (supported.has(operator) ? operator : "equals"),
         value: String(condition?.value ?? condition?.matchText ?? ""),
@@ -4411,7 +4412,6 @@
   function automationFilterSourceOptions(nodeId, currentField = "", draft = state.automationCustomDraft) {
     const options = [
       { value: "message", label: "Incoming message · Message text" },
-      { value: "list_reply", label: "Incoming message · Interactive list reply" },
       { value: "button_reply", label: "Incoming message · Button reply" },
     ];
     const seen = new Set(options.map((option) => option.value));
@@ -4421,6 +4421,7 @@
       if (!node) return;
       const stepLabel = String(node.label || node.title || automationStepDefaults(node.stepKey).title);
       automationStepOutputFields(node.stepKey).forEach((field) => {
+        if (node.stepKey === "incoming_message" && field.key === "list_reply") return;
         const token = automationResponseToken(id, field.key);
         if (seen.has(token)) return;
         seen.add(token);

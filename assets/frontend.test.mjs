@@ -1780,6 +1780,12 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /key: "api_request"/);
   assert.doesNotMatch(app, /key: "if_condition", type: "filter"/);
   assert.match(app, /stepKey === "if_condition" \? "filter_values" : stepKey/);
+  assert.match(app, /field === "list_reply" \? "message" : field/);
+  assert.match(app, /node\.stepKey === "incoming_message" && field\.key === "list_reply"\) return;/);
+  const filterSourceOptions = app.match(/function automationFilterSourceOptions\([\s\S]*?\n  function createAutomationSelect/);
+  assert.ok(filterSourceOptions);
+  assert.doesNotMatch(filterSourceOptions[0], /\{ value: "list_reply"/);
+  assert.match(filterSourceOptions[0], /\{ value: "message", label: "Incoming message · Message text" \}/);
   assert.match(app, /function previousAutomationSampleValues/);
   assert.match(app, /function createAutomationEditableSampleControl/);
   assert.match(app, /automation-sample-picker/);
