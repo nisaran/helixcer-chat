@@ -314,7 +314,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-closed-chats-unassigned';
+const API_VERSION = '2026-12-19-automation-reopen-after-close';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4465,7 +4465,7 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
         });
       }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
-      await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
+      await closeConversationAfterAutomationSession(env, workspaceId, conversationId, owner);
       // The expired reply ends this wait. The next customer message can start again.
       return;
     }
@@ -4703,9 +4703,10 @@ async function finishAutomationConversationSession(env, {
   workspaceId,
   conversationId,
   automationId = '',
+  automation = null,
   logAutomationSend = null
 }) {
-  const autoId = String(automationId || '').trim();
+  const autoId = String(automationId || automation?.id || '').trim();
   if (autoId && typeof logAutomationSend === 'function') {
     try {
       // Placeholder message id — finish markers are not outbound messages.
@@ -4720,18 +4721,39 @@ async function finishAutomationConversationSession(env, {
     }
   }
   await clearAutomationConversationSession(env, workspaceId, conversationId);
-  await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
+  const owner = automation || (autoId ? await customAutomationById(env, workspaceId, autoId) : null);
+  await closeConversationAfterAutomationSession(env, workspaceId, conversationId, owner);
+}
+
+async function customAutomationById(env, workspaceId, automationId) {
+  const id = String(automationId || '').trim();
+  if (!id) return null;
+  try {
+    const settings = await getAutomationSettings(env, workspaceId);
+    return (settings.customAutomations || []).find((item) => String(item?.id || '') === id) || null;
+  } catch (error) {
+    console.warn('custom_automation_lookup_failed', {
+      workspaceId,
+      automationId: id,
+      message: String(error?.message || error)
+    });
+    return null;
+  }
 }
 
 /**
  * End an automation wait by closing and unassigning the chat, unless Assign chat
  * already handed it to an active member. That handoff stays open with the member.
  */
-async function closeConversationAfterAutomationSession(env, workspaceId, conversationId) {
+async function closeConversationAfterAutomationSession(env, workspaceId, conversationId, automation = null) {
   if (await conversationAssignedToActiveMember(env, workspaceId, conversationId)) return null;
   const principal = {
     authType: 'automation',
-    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    user: {
+      userId: 'automation',
+      email: '',
+      displayName: automation ? customAutomationSenderLabel(automation) : 'Automation'
+    },
     workspace: { workspaceId }
   };
   try {
@@ -5012,7 +5034,7 @@ async function expireAutomationSessions(env) {
         });
       }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
-      await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
+      await closeConversationAfterAutomationSession(env, workspaceId, conversationId, automation);
       expired += 1;
     } catch (error) {
       console.error('automation_session_expire_failed', {
@@ -5024,7 +5046,7 @@ async function expireAutomationSessions(env) {
       // Still clear so a stuck session does not retry forever.
       try {
         await clearAutomationConversationSession(env, workspaceId, conversationId);
-        await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
+        await closeConversationAfterAutomationSession(env, workspaceId, conversationId, automation);
       } catch { /* ignore */ }
     }
   }
@@ -5171,12 +5193,27 @@ async function runCustomAutomation(env, {
     if (!customAutomationTriggerMatches(automation, inboundText)) return;
     const trigger = customAutomationTriggerNode(automation);
     if (!trigger) return;
-    const recent = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+    const recent = await env.DB.prepare(`SELECT log_id, sent_at FROM automation_send_log
       WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type=?3
         AND sent_at>=?4 LIMIT 1`)
       .bind(workspaceId, conversationId, ruleType, new Date(Date.now() - (30 * 1000)).toISOString())
       .first();
-    if (recent) return;
+    if (recent) {
+      // A finished path can close within this window. The next customer message
+      // should start again; only an unfinished duplicate start stays blocked.
+      const finished = await env.DB.prepare(`SELECT log_id FROM automation_send_log
+        WHERE workspace_id=?1 AND conversation_id=?2
+          AND rule_type LIKE ?3 AND sent_at>=?4
+        LIMIT 1`)
+        .bind(
+          workspaceId,
+          conversationId,
+          `custom-finished:${String(automation.id || '').slice(0, 64)}%`,
+          String(recent.sent_at || '')
+        )
+        .first();
+      if (!finished) return;
+    }
     // New sessions start only on unassigned chats. Claim the chat for this automation.
     try {
       await assignConversationToCustomAutomation(env, {
@@ -10545,11 +10582,57 @@ async function relabelCustomAutomationMessages(env, workspaceId, items) {
     item?.direction === 'outbound' && String(item.senderName || '') === 'Automation' && item.messageId
   ));
   const assignments = list.filter((item) => item?.event?.type === 'assigned');
-  if (!pending.length && !assignments.length) return;
+  const lifecycle = list.filter((item) => {
+    const type = String(item?.event?.type || '').trim().toLowerCase();
+    if (type !== 'closed' && type !== 'opened') return false;
+    const actorName = String(item?.event?.actorName || item?.senderName || '').trim();
+    const text = String(item?.text || '').trim();
+    return /^automation$/i.test(actorName)
+      || /^Chat (closed|opened) by Automation\.?$/i.test(text);
+  });
+  if (!pending.length && !assignments.length && !lifecycle.length) return;
   try {
     const settings = await getAutomationSettings(env, workspaceId);
     const automations = Array.isArray(settings.customAutomations) ? settings.customAutomations : [];
     if (!automations.length) return;
+    if (lifecycle.length) {
+      const ids = lifecycle.map((item) => String(item.messageId || '')).filter(Boolean);
+      const placeholders = ids.map((_, index) => `?${index + 2}`).join(',');
+      const rows = ids.length
+        ? await env.DB.prepare(`SELECT message_id, conversation_id FROM messages
+            WHERE workspace_id=?1 AND message_id IN (${placeholders})`)
+          .bind(workspaceId, ...ids)
+          .all()
+        : { results: [] };
+      const conversationByMessage = new Map(
+        (rows?.results || []).map((row) => [String(row.message_id || ''), String(row.conversation_id || '')])
+      );
+      const labelByConversation = new Map();
+      for (const item of lifecycle) {
+        const conversationId = conversationByMessage.get(String(item.messageId || '')) || '';
+        if (!conversationId) continue;
+        if (!labelByConversation.has(conversationId)) {
+          const log = await env.DB.prepare(`SELECT rule_type FROM automation_send_log
+            WHERE workspace_id=?1 AND conversation_id=?2 AND rule_type LIKE 'custom:%'
+            ORDER BY sent_at DESC LIMIT 1`)
+            .bind(workspaceId, conversationId)
+            .first();
+          const automationId = automationIdFromSendRule(log?.rule_type, automations);
+          const automation = automations.find((entry) => String(entry?.id || '') === automationId)
+            || (automations.length === 1 ? automations[0] : null);
+          labelByConversation.set(
+            conversationId,
+            automation ? customAutomationSenderLabel(automation) : ''
+          );
+        }
+        const label = labelByConversation.get(conversationId) || '';
+        if (!label || label === 'Automation') continue;
+        const action = String(item.event?.type || '').trim().toLowerCase() === 'opened' ? 'opened' : 'closed';
+        item.text = `Chat ${action} by ${label}.`;
+        item.senderName = label;
+        if (item.event) item.event.actorName = label;
+      }
+    }
     if (assignments.length) {
       const automationNames = new Set(automations.map((item) => customAutomationAssigneeLabel(item).toLowerCase()));
       const members = await env.DB.prepare(`SELECT u.email,u.user_id
