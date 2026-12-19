@@ -4010,7 +4010,6 @@
     }
     return [
       { key: "filter_values", type: "filter", label: "Filter", subtitle: "Only continue when conditions match", group: "Logic" },
-      { key: "if_condition", type: "filter", label: "If condition", subtitle: "Branch when a condition is true", group: "Logic" },
       { key: "router", type: "router", label: "Router", subtitle: "Split into conditional paths", group: "Logic" },
       { key: "send_reply", type: "action", label: "Send reply", subtitle: "Send a message to the customer", group: "Action" },
       { key: "send_interactive_list", type: "action", label: "Interactive list", subtitle: "Send a list with optional if conditions", group: "Action" },
@@ -4171,7 +4170,8 @@
 
   function automationStepDefaults(stepKey) {
     const catalog = [...automationStepCatalog("trigger"), ...automationStepCatalog("append")];
-    const match = catalog.find((item) => item.key === stepKey) || catalog[0];
+    const catalogKey = stepKey === "if_condition" ? "filter_values" : stepKey;
+    const match = catalog.find((item) => item.key === catalogKey) || catalog[0];
     return {
       type: match.type,
       title: match.label,

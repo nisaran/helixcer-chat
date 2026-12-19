@@ -1778,7 +1778,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /Mid grey reads on white \+ green bubbles/);
   assert.doesNotMatch(app, /message-interactive-list-action-icon", "☰"/);
   assert.match(app, /key: "api_request"/);
-  assert.match(app, /key: "if_condition"/);
+  assert.doesNotMatch(app, /key: "if_condition", type: "filter"/);
+  assert.match(app, /stepKey === "if_condition" \? "filter_values" : stepKey/);
   assert.match(app, /function previousAutomationSampleValues/);
   assert.match(app, /function createAutomationEditableSampleControl/);
   assert.match(app, /automation-sample-picker/);
