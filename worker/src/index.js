@@ -5218,6 +5218,7 @@ async function assignConversationToCustomAutomation(env, {
 
 const AUTOMATION_API_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const AUTOMATION_API_RESPONSE_LIMIT = 64000;
+const AUTOMATION_API_RESPONSE_FIELD_LIMIT = 100;
 const AUTOMATION_API_TIMEOUT_MS = 15000;
 const AUTOMATION_API_BLOCKED_HEADERS = new Set([
   'host', 'content-length', 'connection', 'cookie', 'transfer-encoding'
@@ -5265,6 +5266,39 @@ function automationApiHeaders(raw, context) {
   return headers;
 }
 
+function flattenAutomationApiJson(value, fields, path = 'response.json', depth = 0) {
+  if (Object.keys(fields).length >= AUTOMATION_API_RESPONSE_FIELD_LIMIT || path.length > 512) return;
+  if (value && typeof value === 'object') {
+    if (depth >= 20) {
+      fields[path] = JSON.stringify(value).slice(0, AUTOMATION_API_RESPONSE_LIMIT);
+      return;
+    }
+    if (Array.isArray(value)) {
+      if (!value.length) {
+        fields[path] = '[]';
+        return;
+      }
+      for (let index = 0; index < value.length; index += 1) {
+        if (Object.keys(fields).length >= AUTOMATION_API_RESPONSE_FIELD_LIMIT) break;
+        flattenAutomationApiJson(value[index], fields, `${path}.${index}`, depth + 1);
+      }
+      return;
+    }
+    const entries = Object.entries(value);
+    if (!entries.length) {
+      fields[path] = '{}';
+      return;
+    }
+    for (const [key, item] of entries) {
+      if (Object.keys(fields).length >= AUTOMATION_API_RESPONSE_FIELD_LIMIT) break;
+      flattenAutomationApiJson(item, fields, `${path}.${key}`, depth + 1);
+    }
+    return;
+  }
+  const fieldPath = path === 'response.json' ? `${path}.value` : path;
+  fields[fieldPath] = value == null ? 'null' : String(value).slice(0, AUTOMATION_API_RESPONSE_LIMIT);
+}
+
 export async function executeCustomAutomationApiRequest(config, context = null) {
   const method = String(config?.method || 'POST').trim().toUpperCase();
   if (!AUTOMATION_API_METHODS.has(method)) throw httpError(400, 'API method is not supported.');
@@ -5295,8 +5329,13 @@ export async function executeCustomAutomationApiRequest(config, context = null) 
   const raw = await response.text();
   const body = raw.slice(0, AUTOMATION_API_RESPONSE_LIMIT);
   let jsonText = body;
-  try { jsonText = JSON.stringify(JSON.parse(raw)).slice(0, AUTOMATION_API_RESPONSE_LIMIT); } catch { /* keep the raw body */ }
-  return { status: response.status, body, json: jsonText };
+  const jsonFields = {};
+  try {
+    const parsed = JSON.parse(raw);
+    jsonText = JSON.stringify(parsed).slice(0, AUTOMATION_API_RESPONSE_LIMIT);
+    flattenAutomationApiJson(parsed, jsonFields);
+  } catch { /* keep the raw body */ }
+  return { status: response.status, body, json: jsonText, jsonFields };
 }
 
 async function loadAutomationMappingContact(env, workspaceId, conversationId, inbound, context, channel) {
@@ -5778,7 +5817,8 @@ async function runCustomAutomation(env, {
           stepOutputs[nodeId] = {
             'response.status': String(apiResult?.status ?? ''),
             'response.body': String(apiResult?.body || ''),
-            'response.json': String(apiResult?.json || apiResult?.body || '')
+            'response.json': String(apiResult?.json || apiResult?.body || ''),
+            ...(apiResult?.jsonFields && typeof apiResult.jsonFields === 'object' ? apiResult.jsonFields : {})
           };
         } catch (error) {
           console.warn('custom_automation_api_request_failed', {

@@ -2096,7 +2096,11 @@ test('automation API capture runs on the Worker and rejects private URLs', async
   const calls = [];
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), method: init?.method, authorization: init?.headers?.Authorization || '' });
-    return new Response(JSON.stringify({ ok: true, messageId: 'wamid.test' }), {
+    return new Response(JSON.stringify({
+      messaging_product: 'whatsapp',
+      contacts: [{ input: '919999000111', wa_id: '919999000111' }],
+      messages: [{ id: 'wamid.test' }]
+    }), {
       status: 202,
       headers: { 'Content-Type': 'application/json' }
     });
@@ -2124,6 +2128,10 @@ test('automation API capture runs on the Worker and rejects private URLs', async
     const payload = await response.json();
     assert.equal(payload.status, 202);
     assert.match(payload.body, /wamid\.test/);
+    assert.equal(payload.jsonFields['response.json.messaging_product'], 'whatsapp');
+    assert.equal(payload.jsonFields['response.json.contacts.0.input'], '919999000111');
+    assert.equal(payload.jsonFields['response.json.contacts.0.wa_id'], '919999000111');
+    assert.equal(payload.jsonFields['response.json.messages.0.id'], 'wamid.test');
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://api.chat.helixcer.com/api/v1/whatsapp/template-messages');
     assert.equal(calls[0].authorization, 'Bearer test-key');
@@ -2154,7 +2162,9 @@ test('runCustomAutomation api_request calls the configured endpoint', async () =
   const calls = [];
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), body: String(init?.body || '') });
-    return new Response('{"accepted":true}', { status: 200 });
+    return new Response(JSON.stringify({
+      contacts: [{ input: '919999000555' }]
+    }), { status: 200 });
   };
   try {
     await runCustomAutomation(env, {
@@ -2187,17 +2197,32 @@ test('runCustomAutomation api_request calls the configured endpoint', async () =
               headers: '{"Authorization":"Bearer hook"}',
               body: '{"name":"{{name}}"}'
             }
+          },
+          {
+            id: 'n_follow_up',
+            type: 'action',
+            stepKey: 'api_request',
+            config: {
+              method: 'POST',
+              url: 'https://hooks.example.com/follow-up',
+              body: '{"to":"{{n_api.response.json.contacts.0.input}}"}'
+            }
           }
         ],
-        edges: [{ id: 'e1', from: 'n_trigger', to: 'n_api' }]
+        edges: [
+          { id: 'e1', from: 'n_trigger', to: 'n_api' },
+          { id: 'e2', from: 'n_api', to: 'n_follow_up' }
+        ]
       },
       logAutomationSend: async () => {},
       sendAutomation: async () => null,
       activeSession: null
     });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.equal(calls[0].url, 'https://hooks.example.com/automation');
     assert.equal(calls[0].body, '{"name":"Api Customer"}');
+    assert.equal(calls[1].url, 'https://hooks.example.com/follow-up');
+    assert.equal(calls[1].body, '{"to":"919999000555"}');
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
