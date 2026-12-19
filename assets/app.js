@@ -5557,6 +5557,7 @@
 
   const AUTOMATION_FLOW_LAYOUT = Object.freeze({
     nodeWidth: 168,
+    nodeHeight: 100,
     iconSize: 54,
     colGap: 240,
     rowGap: 150,
@@ -5566,17 +5567,17 @@
     edgePlusSize: 24,
   });
 
-  function automationFlowIconCenter(node) {
+  function automationFlowCardCenter(node, button) {
     const layout = AUTOMATION_FLOW_LAYOUT;
     return {
-      x: Number(node?.x) + layout.nodeWidth / 2,
-      y: Number(node?.y) + layout.iconSize / 2,
+      x: Number(node?.x) + (button?.offsetWidth || layout.nodeWidth) / 2,
+      y: Number(node?.y) + (button?.offsetHeight || layout.nodeHeight) / 2,
     };
   }
 
   function automationFlowNodeEdgePoint(node, button, toward) {
     const layout = AUTOMATION_FLOW_LAYOUT;
-    const origin = automationFlowIconCenter(node);
+    const origin = automationFlowCardCenter(node, button);
     const left = Number(node?.x) || 0;
     const top = Number(node?.y) || 0;
     const right = left + (button?.offsetWidth || layout.nodeWidth);
@@ -5961,7 +5962,7 @@
       plus.dataset.insertMode = "append";
       plus.dataset.afterId = node.id;
       plus.textContent = "+";
-      const center = automationFlowIconCenter(node);
+      const center = automationFlowCardCenter(node, nodeButtons.get(node.id));
       if (node.type === "router") {
         // Keep "Add path" under the router icon/label, not out on the branch lane.
         plus.style.left = `${center.x - layout.plusSize / 2}px`;
@@ -5994,8 +5995,8 @@
       const from = byId[edge.from];
       const to = byId[edge.to];
       if (!from || !to) return;
-      const startCenter = automationFlowIconCenter(from);
-      const endCenter = automationFlowIconCenter(to);
+      const startCenter = automationFlowCardCenter(from, nodeButtons.get(from.id));
+      const endCenter = automationFlowCardCenter(to, nodeButtons.get(to.id));
       const start = automationFlowNodeEdgePoint(from, nodeButtons.get(from.id), endCenter);
       const end = automationFlowNodeEdgePoint(to, nodeButtons.get(to.id), startCenter);
       const distance = Math.hypot(endCenter.x - startCenter.x, endCenter.y - startCenter.y) || 1;
@@ -6005,7 +6006,7 @@
       const y1 = start.y + dy * 2;
       const x2 = end.x - dx * 2;
       const y2 = end.y - dy * 2;
-      const curveDuringDrag = state.automationBuilderDrag
+      const curveDuringDrag = state.automationBuilderDrag?.moved
         && (state.automationBuilderDrag.id === from.id || state.automationBuilderDrag.id === to.id);
       let midX = (x1 + x2) / 2;
       let midY = (y1 + y2) / 2;
@@ -27674,6 +27675,7 @@
         id: draftNode.id,
         offsetX: event.clientX - Number(draftNode.x || 0) * (state.automationBuilderZoom || 1),
         offsetY: event.clientY - Number(draftNode.y || 0) * (state.automationBuilderZoom || 1),
+        moved: false,
       };
       $("automationBuilderCanvas").setPointerCapture?.(event.pointerId);
       renderCustomAutomationBuilder();
@@ -27685,14 +27687,19 @@
       const node = draft.nodes.find((item) => item.id === drag.id);
       if (!node) return;
       const zoom = state.automationBuilderZoom || 1;
-      node.x = Math.max(20, Math.round((event.clientX - drag.offsetX) / zoom));
-      node.y = Math.max(20, Math.round((event.clientY - drag.offsetY) / zoom));
+      const nextX = Math.max(20, Math.round((event.clientX - drag.offsetX) / zoom));
+      const nextY = Math.max(20, Math.round((event.clientY - drag.offsetY) / zoom));
+      if (nextX === node.x && nextY === node.y) return;
+      node.x = nextX;
+      node.y = nextY;
+      drag.moved = true;
       renderCustomAutomationBuilder();
     });
     const endAutomationDrag = () => {
       if (!state.automationBuilderDrag) return;
+      const moved = state.automationBuilderDrag.moved;
       state.automationBuilderDrag = null;
-      renderCustomAutomationBuilder();
+      if (moved) renderCustomAutomationBuilder();
     };
     $("automationBuilderCanvas")?.addEventListener("pointerup", endAutomationDrag);
     $("automationBuilderCanvas")?.addEventListener("pointercancel", endAutomationDrag);
