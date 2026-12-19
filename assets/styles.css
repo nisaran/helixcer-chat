@@ -3653,6 +3653,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   position: relative;
   overflow: auto;
   overflow-x: scroll;
+  cursor: grab;
+  touch-action: none;
   border: 1px solid #e2e7f0;
   border-radius: 18px;
   background:
@@ -3663,6 +3665,11 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   min-height: 520px;
   scrollbar-gutter: stable both-edges;
   box-shadow: inset 0 1px 3px rgba(23, 32, 51, .03);
+}
+.automation-builder-canvas-wrap.is-panning,
+.automation-builder-canvas-wrap.is-panning * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 #automationRoute.is-builder-open .automation-builder-canvas-wrap {
   min-height: min(48vh, 520px);
@@ -4123,7 +4130,9 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
     overflow: visible;
   }
   #automationRoute.is-builder-open .automation-builder-inspector {
-    max-height: min(55vh, 460px);
+    height: auto;
+    max-height: none;
+    overflow: visible;
   }
 }
 @media (min-width: 641px) and (max-width: 960px) {
@@ -4174,8 +4183,11 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   border-radius: 16px;
   background: #fff;
   padding: 14px;
-  max-height: min(72vh, 760px);
+  min-height: 0;
+  height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   box-shadow: 0 8px 22px rgba(23, 32, 51, .06);
 }
 .automation-builder-inspector[hidden] { display: none !important; }
@@ -5530,8 +5542,9 @@ html.vv-keyboard-open .viewport-fit-modal {
   #automationRoute.is-builder-open .automation-builder-inspector {
     grid-column: 1;
     grid-row: 3;
-    max-height: min(40vh, 320px);
-    overflow: auto;
+    height: auto;
+    max-height: none;
+    overflow: visible;
   }
   .form-grid { grid-template-columns: 1fr; }
   .form-span { grid-column: auto; }

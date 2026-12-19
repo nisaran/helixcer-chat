@@ -195,6 +195,7 @@
     automationBuilderZoom: 1,
     automationBuilderSelectedNodeId: "",
     automationBuilderDrag: null,
+    automationBuilderPan: null,
     automationBuilderInsert: null,
     messageOptInSettings: null,
     messageOptInPlatform: "",
@@ -27578,6 +27579,34 @@
         clientY: event.clientY,
       });
     }, { passive: false });
+    const automationCanvasWrap = $("automationBuilderCanvasWrap");
+    automationCanvasWrap?.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !state.automationCustomDraft || $("automationCustomBuilder")?.hidden) return;
+      if (event.target.closest(".automation-flow-node, .automation-flow-add")) return;
+      state.automationBuilderPan = {
+        pointerId: event.pointerId,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        scrollLeft: automationCanvasWrap.scrollLeft,
+        scrollTop: automationCanvasWrap.scrollTop,
+      };
+      automationCanvasWrap.classList.add("is-panning");
+      automationCanvasWrap.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    });
+    automationCanvasWrap?.addEventListener("pointermove", (event) => {
+      const pan = state.automationBuilderPan;
+      if (!pan || pan.pointerId !== event.pointerId) return;
+      automationCanvasWrap.scrollLeft = pan.scrollLeft - (event.clientX - pan.clientX);
+      automationCanvasWrap.scrollTop = pan.scrollTop - (event.clientY - pan.clientY);
+    });
+    const endAutomationCanvasPan = (event) => {
+      if (state.automationBuilderPan?.pointerId !== event.pointerId) return;
+      state.automationBuilderPan = null;
+      automationCanvasWrap?.classList.remove("is-panning");
+    };
+    automationCanvasWrap?.addEventListener("pointerup", endAutomationCanvasPan);
+    automationCanvasWrap?.addEventListener("pointercancel", endAutomationCanvasPan);
     $("automationStepPicker")?.addEventListener("click", (event) => {
       if (event.target === $("automationStepPicker")) closeAutomationStepPicker();
     });
