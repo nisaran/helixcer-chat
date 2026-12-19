@@ -1833,6 +1833,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(app, /function openAutomationBuiltinEditor/);
   assert.match(app, /function createCustomAutomation/);
   assert.match(app, /function renderCustomAutomationBuilder/);
+  assert.match(app, /titleLabel\.title = titleText/);
+  assert.match(app, /subtitleLabel\.title = subtitleText/);
   assert.match(app, /function layoutCustomAutomationFlow/);
   assert.match(app, /function automationFlowCardCenter/);
   const flowRenderer = app.slice(app.indexOf("function renderCustomAutomationBuilder"), app.indexOf("function renderAutomationBuilderInspector"));
@@ -1903,6 +1905,8 @@ test("Automation menu configures greeting and out of office replies", () => {
   assert.match(styles, /\.automation-builder-channels/);
   assert.match(styles, /\.automation-builder-canvas/);
   assert.match(styles, /\.automation-flow-node/);
+  assert.match(styles, /\.automation-flow-node-copy strong \{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/);
+  assert.match(styles, /\.automation-flow-node-copy span \{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/);
   assert.match(styles, /\.automation-interactive-row/);
   assert.match(styles, /\.automation-mappable-field/);
   assert.match(styles, /\.automation-sample-picker/);
