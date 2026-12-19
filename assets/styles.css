@@ -3463,25 +3463,75 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   gap: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 6px 10px;
   height: 100%;
 }
 #automationRoute.is-builder-open > .route-heading { display: none; }
 #automationRoute.is-builder-open #automationCustomBuilder {
   flex: 0 0 auto;
   min-height: 100%;
-  height: auto;
+  height: 100%;
   width: 100%;
   max-width: none;
   margin: 0;
   display: grid;
-  /* topbar, channels, session settings, canvas layout, note */
-  grid-template-rows: auto auto auto minmax(280px, 1fr) auto;
-  gap: 10px;
-  padding: 14px 16px 12px;
+  grid-template-rows: auto auto auto minmax(320px, 1fr) auto;
+  gap: 6px;
+  padding: 8px 10px;
   border: 1px solid #e5e9f2;
-  border-radius: 18px;
-  box-shadow: 0 12px 32px rgba(23, 32, 51, .06);
+  border-radius: 14px;
+  box-shadow: 0 8px 22px rgba(23, 32, 51, .05);
+}
+.automation-builder-disclosure {
+  min-width: 0;
+  border: 1px solid #e5e9f2;
+  border-radius: 11px;
+  background: #fff;
+}
+.automation-builder-disclosure > summary {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.automation-builder-disclosure > summary::-webkit-details-marker { display: none; }
+.automation-builder-disclosure > summary::after {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-right: 1.5px solid #788397;
+  border-bottom: 1.5px solid #788397;
+  content: "";
+  transform: rotate(45deg) translateY(-2px);
+}
+.automation-builder-disclosure[open] > summary {
+  border-bottom: 1px solid #edf0f5;
+}
+.automation-builder-disclosure[open] > summary::after {
+  transform: rotate(225deg) translateY(-2px);
+}
+.automation-builder-disclosure-title {
+  color: #27344a;
+  font-size: 12px;
+  font-weight: 750;
+}
+.automation-builder-disclosure-title em {
+  color: #b42318;
+  font-style: normal;
+  font-weight: 700;
+}
+.automation-builder-disclosure-hint {
+  margin-left: auto;
+  color: #788397;
+  font-size: 11px;
+}
+.automation-builder-disclosure > summary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand) 45%, transparent);
+  outline-offset: -2px;
 }
 .message-bubble.is-interactive-list {
   padding-bottom: 0;
@@ -3581,7 +3631,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   padding-bottom: 12px;
   border-bottom: 1px solid #edf0f5;
 }
+#automationRoute.is-builder-open .automation-builder-topbar {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-bottom: 6px;
+}
 .automation-builder-title-wrap { flex: 1 1 240px; min-width: 180px; }
+#automationRoute.is-builder-open .automation-builder-title-wrap {
+  flex: 1 1 200px;
+  min-width: 140px;
+}
 .automation-builder-title-wrap .field-label {
   display: grid;
   gap: 5px;
@@ -3590,6 +3649,12 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   font-size: 11px;
   font-weight: 700;
 }
+#automationRoute.is-builder-open .automation-builder-title-wrap .field-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
 .automation-builder-title-wrap .text-field {
   min-height: 40px;
   border-radius: 10px;
@@ -3597,6 +3662,12 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   color: var(--ink);
   font-size: 15px;
   font-weight: 700;
+}
+#automationRoute.is-builder-open .automation-builder-title-wrap .text-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 14px;
 }
 .automation-builder-topbar > .primary-button,
 .automation-builder-topbar > .secondary-button {
@@ -3613,8 +3684,8 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   grid-template-columns: 44px minmax(0, 1fr);
 }
 #automationRoute.is-builder-open .automation-builder-layout {
-  min-height: min(54vh, 620px);
-  height: min(54vh, 620px);
+  min-height: 320px;
+  height: 100%;
   min-width: 0;
   overflow: hidden;
   position: relative;
@@ -3673,16 +3744,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   user-select: none;
 }
 #automationRoute.is-builder-open .automation-builder-canvas-wrap {
-  min-height: min(48vh, 520px);
+  min-height: 0;
   height: 100%;
 }
 #automationRoute.is-builder-open .automation-builder-channels {
-  padding: 12px 14px;
+  padding: 8px 10px 10px;
   margin: 0;
-  border-color: #e5e9f2;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 4px 14px rgba(23, 32, 51, .04);
+  border: 0;
+  border-radius: 0 0 11px 11px;
+  background: transparent;
+  box-shadow: none;
 }
 #automationRoute.is-builder-open .automation-builder-channels .invite-channel-options,
 #automationRoute.is-builder-open .automation-builder-channels .automation-channel-cards {
@@ -3690,8 +3761,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   margin-top: 8px;
 }
 #automationRoute.is-builder-open .automation-builder-note {
-  margin: 0;
-  font-size: 11px;
+  display: none;
 }
 .automation-builder-empty {
   position: absolute;
@@ -4053,8 +4123,12 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   overflow: auto;
   max-height: min(30vh, 220px);
   min-height: min-content;
-  padding: 12px 14px;
-  gap: 10px;
+  padding: 8px 10px 10px;
+  gap: 8px;
+  border: 0;
+  border-radius: 0 0 11px 11px;
+  background: transparent;
+  box-shadow: none;
 }
 .automation-builder-session-head {
   display: flex;
