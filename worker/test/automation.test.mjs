@@ -6,6 +6,7 @@ import {
   handleRequest,
   runCustomAutomation,
   maybeRunAutomationReplies,
+  storeLiveInbound,
   expireAutomationSessions,
   automationOutboundKeepsSession,
   pickAvailableMemberForRole
@@ -1677,5 +1678,117 @@ test('customer messages stay with the assigned member until the chat is closed',
     `SELECT text FROM messages WHERE conversation_id='cv-hold' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
   ).get();
   assert.equal(restarted?.text, 'Welcome back');
+  database.close();
+});
+
+test('live inbound messages are marked read while custom automation owns the chat', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const channel = {
+    workspaceId,
+    channelId: 'wa-read',
+    connectorType: 'whatsapp_cloud',
+    name: 'Read WhatsApp'
+  };
+
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-read','sub-read','agent@example.com','Agent Ada','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-read',?1,'user-read','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-read','Read WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-read','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-read',?1,'ct-read','whatsapp','919999000777','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-read',?1,'id-read','wa-read','919999000777','{}',1,?2,?2,?2,?2,?2)`)
+    .run(workspaceId, now);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-read','ct-read','wa-read','open','','Customer',?1,0,'[]','{}',?1,?1,?2,'id-read')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,ooo_enabled,ooo_message,
+       ooo_timezone,ooo_start_time,ooo_end_time,updated_at,updated_by,greeting_channel_ids_json,
+       ooo_channel_ids_json,custom_automations_json)
+    VALUES (?1,0,'',24,0,'','Asia/Kolkata','18:00','09:00',?2,'test','[]','[]',?3)`)
+    .run(workspaceId, now, JSON.stringify([{
+      id: 'auto_read_1',
+      name: 'Read bot',
+      enabled: true,
+      channelIds: ['wa-read'],
+      sessionMinutes: 3,
+      nodes: [
+        { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'exact', matchText: 'Hi' } },
+        { id: 'n_reply', type: 'action', stepKey: 'send_reply', config: { message: 'Hello from automation' } }
+      ],
+      edges: [{ id: 'e1', from: 'n_trigger', to: 'n_reply' }]
+    }]));
+
+  const started = await storeLiveInbound(env, channel, {
+    channelProfileId: '919999000777',
+    text: 'Hi',
+    providerMessageId: 'prov-read-1',
+    timestamp: now,
+    messageType: 'text',
+    displayName: 'Customer'
+  }, {});
+  assert.equal(started.conversation.unreadCount, 0);
+  assert.equal(database.prepare(`SELECT unread_count FROM conversations WHERE conversation_id='cv-read'`).get().unread_count, 0);
+
+  database.prepare(`UPDATE conversations SET assigned_to='agent@example.com', unread_count=0
+    WHERE conversation_id='cv-read'`).run();
+  database.prepare(`DELETE FROM automation_sessions WHERE conversation_id='cv-read'`).run();
+  const memberHeld = await storeLiveInbound(env, channel, {
+    channelProfileId: '919999000777',
+    text: 'Hi',
+    providerMessageId: 'prov-read-2',
+    timestamp: new Date().toISOString(),
+    messageType: 'text',
+    displayName: 'Customer'
+  }, {});
+  assert.equal(memberHeld.conversation.unreadCount, 1);
+  assert.equal(database.prepare(`SELECT unread_count FROM conversations WHERE conversation_id='cv-read'`).get().unread_count, 1);
+
+  database.prepare(`UPDATE conversations SET assigned_to='', unread_count=0
+    WHERE conversation_id='cv-read'`).run();
+  const unmatched = await storeLiveInbound(env, channel, {
+    channelProfileId: '919999000777',
+    text: 'Need pricing',
+    providerMessageId: 'prov-read-3',
+    timestamp: new Date().toISOString(),
+    messageType: 'text',
+    displayName: 'Customer'
+  }, {});
+  assert.equal(unmatched.conversation.unreadCount, 1);
+
+  database.prepare(`UPDATE conversations SET assigned_to='Read bot', unread_count=2
+    WHERE conversation_id='cv-read'`).run();
+  const sessionNow = new Date().toISOString();
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-read',?1,'cv-read','auto_read_1','n_reply',?2,?3,?3)`)
+    .run(workspaceId, new Date(Date.now() + 60_000).toISOString(), sessionNow);
+  const continued = await storeLiveInbound(env, channel, {
+    channelProfileId: '919999000777',
+    text: 'Still here',
+    providerMessageId: 'prov-read-4',
+    timestamp: new Date().toISOString(),
+    messageType: 'text',
+    displayName: 'Customer'
+  }, {});
+  assert.equal(continued.conversation.unreadCount, 0);
+  assert.equal(database.prepare(`SELECT unread_count FROM conversations WHERE conversation_id='cv-read'`).get().unread_count, 0);
   database.close();
 });
