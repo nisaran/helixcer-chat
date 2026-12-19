@@ -15,6 +15,8 @@ import {
   automationAppliesToChannel,
   buildWhatsAppInteractiveList,
   customAutomationAssigneeLabel,
+  customAutomationAssignmentLabel,
+  customAutomationSenderLabel,
   customAutomationShouldMuteInboundNotification,
   customAutomationTriggerMatches,
   enabledCustomAutomationsForChannel,
@@ -324,6 +326,9 @@ test('customAutomationShouldMuteInboundNotification follows session and trigger'
     }]
   };
   assert.equal(customAutomationAssigneeLabel({ name: ' Support bot ' }), 'Support bot');
+  assert.equal(customAutomationSenderLabel({ name: 'Test' }), 'Automation - Test');
+  assert.equal(customAutomationAssignmentLabel({ name: 'Test' }), 'automation - Test');
+  assert.equal(customAutomationAssignmentLabel('automation - Test'), 'automation - Test');
   assert.equal(customAutomationShouldMuteInboundNotification({
     automations: [muted, open],
     inboundText: 'help'
@@ -615,6 +620,7 @@ test('expireAutomationSessions sends expired reply without waiting for inbound',
 
   const automation = {
     id: 'auto_expire_1',
+    name: 'Test',
     enabled: true,
     channelIds: ['wa-expire'],
     sessionMinutes: 1,
@@ -649,9 +655,10 @@ test('expireAutomationSessions sends expired reply without waiting for inbound',
   assert.equal(session, undefined);
 
   const outbound = database.prepare(
-    `SELECT text FROM messages WHERE conversation_id='cv-expire' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+    `SELECT text, sender_name FROM messages WHERE conversation_id='cv-expire' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
   ).get();
   assert.equal(outbound?.text, 'Session timed out. Please start again.');
+  assert.equal(outbound?.sender_name, 'Automation - Test');
   const expiredChat = database.prepare(
     `SELECT status, assigned_to FROM conversations WHERE conversation_id='cv-expire'`
   ).get();
@@ -826,6 +833,7 @@ test('runCustomAutomation terminal send_reply finalizes without session', async 
 
   const automation = {
     id: 'auto_final_1',
+    name: 'Test',
     enabled: true,
     channelIds: ['wa-final'],
     sessionMinutes: 30,
@@ -865,6 +873,10 @@ test('runCustomAutomation terminal send_reply finalizes without session', async 
   ).get();
   assert.equal(finished.status, 'closed');
   assert.equal(finished.assigned_to, '');
+  const outbound = database.prepare(
+    `SELECT sender_name FROM messages WHERE conversation_id='cv-final' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.equal(outbound?.sender_name, 'Automation - Test');
   database.close();
 });
 
@@ -1287,7 +1299,7 @@ test('runCustomAutomation unassignExistingMember assigns the chat to the automat
   const event = database.prepare(
     `SELECT text FROM messages WHERE conversation_id='cv-unassign' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
   ).get();
-  assert.match(String(event?.text || ''), /Support bot/);
+  assert.equal(String(event?.text || ''), 'Chat assigned to automation - Support bot.');
   database.close();
 });
 
@@ -1790,5 +1802,71 @@ test('live inbound messages are marked read while custom automation owns the cha
   }, {});
   assert.equal(continued.conversation.unreadCount, 0);
   assert.equal(database.prepare(`SELECT unread_count FROM conversations WHERE conversation_id='cv-read'`).get().unread_count, 0);
+  database.close();
+});
+
+test('chat history labels automation messages and assignment with the automation name', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = '2026-01-01T00:00:00.000Z';
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-label','Label WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-label','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-label','ct-label','wa-label','closed','','Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO workspace_automation_settings
+      (workspace_id,greeting_enabled,greeting_message,greeting_interval_hours,ooo_enabled,ooo_message,
+       ooo_timezone,ooo_start_time,ooo_end_time,updated_at,updated_by,greeting_channel_ids_json,
+       ooo_channel_ids_json,custom_automations_json)
+    VALUES (?1,0,'',24,0,'','Asia/Kolkata','18:00','09:00',?2,'test','[]','[]',?3)`)
+    .run(workspaceId, now, JSON.stringify([{
+      id: 'auto_label_1',
+      name: 'Test',
+      enabled: true,
+      channelIds: ['wa-label'],
+      nodes: [],
+      edges: []
+    }]));
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
+    VALUES ('msg-auto','cv-label','ct-label','wa-label','','outbound','text','Welcome',
+      'prov-auto','read',?1,'{"senderName":"Automation"}','',?2,'agent','Automation')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO automation_send_log
+      (log_id,workspace_id,conversation_id,rule_type,message_id,sent_at,day_key)
+    VALUES ('log-auto',?1,'cv-label','custom:auto_label_1','msg-auto',?2,'2026-01-01')`)
+    .run(workspaceId, now);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id,sender_login,sender_name)
+    VALUES ('msg-assign','cv-label','ct-label','wa-label','','internal','event','Chat assigned to Test.',
+      '','recorded',?1,?2,'',?3,'agent','Automation')`)
+    .run(now, JSON.stringify({
+      event: 'assigned',
+      assignedTo: 'Test',
+      assignedToName: 'Test',
+      assignedBy: 'agent',
+      assignedByName: 'Automation'
+    }), workspaceId);
+
+  const response = await handleRequest(new Request(
+    'https://api.chat.helixcer.com/api/conversations/cv-label/messages',
+    { headers: { Authorization: 'Bearer recovery-secret', Origin: 'https://chat.helixcer.com' } }
+  ), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const outbound = body.items.find((item) => item.messageId === 'msg-auto');
+  const assigned = body.items.find((item) => item.messageId === 'msg-assign');
+  assert.equal(outbound?.senderName, 'Automation - Test');
+  assert.equal(assigned?.text, 'Chat assigned to automation - Test.');
+  assert.equal(assigned?.event?.assignedToName, 'automation - Test');
   database.close();
 });

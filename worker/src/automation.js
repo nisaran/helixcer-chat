@@ -23,6 +23,21 @@ export function customAutomationAssigneeLabel(automation) {
   return String(automation?.name || 'Automation').trim().slice(0, 160) || 'Automation';
 }
 
+export function customAutomationSenderLabel(automation) {
+  const name = customAutomationAssigneeLabel(automation);
+  if (!name || name.toLowerCase() === 'automation') return 'Automation';
+  return `Automation - ${name}`.slice(0, 120);
+}
+
+export function customAutomationAssignmentLabel(automationOrName) {
+  const name = typeof automationOrName === 'string'
+    ? automationOrName.trim()
+    : customAutomationAssigneeLabel(automationOrName);
+  if (!name || name.toLowerCase() === 'automation') return 'automation';
+  if (name.toLowerCase().startsWith('automation - ')) return name.slice(0, 120);
+  return `automation - ${name}`.slice(0, 120);
+}
+
 export function customAutomationShouldMuteInboundNotification({
   automations,
   inboundText,
