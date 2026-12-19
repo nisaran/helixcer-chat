@@ -6005,15 +6005,26 @@
       const y1 = start.y + dy * 2;
       const x2 = end.x - dx * 2;
       const y2 = end.y - dy * 2;
-      const midX = (x1 + x2) / 2;
-      const midY = (y1 + y2) / 2;
+      const horizontalCurve = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+      const direction = Math.sign(horizontalCurve ? x2 - x1 : y2 - y1) || 1;
+      const reach = Math.min(140, Math.abs(horizontalCurve ? x2 - x1 : y2 - y1) * 0.45);
+      const bow = horizontalCurve && Math.abs(y2 - y1) < 28
+        ? -Math.min(30, Math.max(16, reach * 0.2))
+        : 0;
+      const control1 = {
+        x: x1 + (horizontalCurve ? direction * reach : 0),
+        y: y1 + (horizontalCurve ? bow : direction * reach),
+      };
+      const control2 = {
+        x: x2 - (horizontalCurve ? direction * reach : 0),
+        y: y2 + (horizontalCurve ? bow : -direction * reach),
+      };
+      const midX = (x1 + 3 * control1.x + 3 * control2.x + x2) / 8;
+      const midY = (y1 + 3 * control1.y + 3 * control2.y + y2) / 8;
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      const aligned = Math.abs(dy) < 1;
       path.setAttribute(
         "d",
-        aligned
-          ? `M ${x1} ${y1} L ${x2} ${y2}`
-          : `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`,
+        `M ${x1} ${y1} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${x2} ${y2}`,
       );
       path.setAttribute("fill", "none");
       path.setAttribute("stroke", "#8b93a7");
@@ -27656,7 +27667,7 @@
         offsetX: event.clientX - Number(draftNode.x || 0) * (state.automationBuilderZoom || 1),
         offsetY: event.clientY - Number(draftNode.y || 0) * (state.automationBuilderZoom || 1),
       };
-      node.setPointerCapture?.(event.pointerId);
+      $("automationBuilderCanvas").setPointerCapture?.(event.pointerId);
       renderCustomAutomationBuilder();
     });
     $("automationBuilderCanvas")?.addEventListener("pointermove", (event) => {
