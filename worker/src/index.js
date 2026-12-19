@@ -313,7 +313,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-custom-automation-plan';
+const API_VERSION = '2026-12-19-automation-assign-after-reply';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4444,10 +4444,6 @@ async function getAutomationConversationSession(env, workspaceId, conversationId
 }
 
 /** True when a node has no outgoing edges — end of that router/path branch. */
-function automationNodeIsFinalStep(automation, nodeId) {
-  return nextCustomAutomationNodes(automation, nodeId).length === 0;
-}
-
 /**
  * If the sessions table row is missing (e.g. upsert failed or older deploy),
  * rebuild a waiting session from the latest custom automation outbound that is
@@ -4526,8 +4522,9 @@ async function recoverAutomationSessionFromLastOutbound(env, {
     }
     if (!waitingNode?.id) return null;
     const waitingStep = String(waitingNode.stepKey || waitingNode.step_key || '').trim();
-    // Final-path send_reply (no further steps) finished the chat — do not reopen.
-    if (waitingStep === 'send_reply' && automationNodeIsFinalStep(automation, waitingNode.id)) {
+    // A send_reply that only continues into immediate actions (assign chat) already
+    // finished the handoff — do not reopen a wait session from that outbound.
+    if (waitingStep === 'send_reply' && !automationOutboundKeepsSession(automation, waitingNode.id, waitingStep)) {
       return null;
     }
 
@@ -4651,11 +4648,52 @@ function automationSessionExpiredRuleType(automationId, sessionId = '') {
   return rule.slice(0, 120);
 }
 
+function automationStepNeedsCustomerReply(node) {
+  const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+  const type = String(node?.type || '').trim();
+  return type === 'filter'
+    || stepKey === 'filter_values'
+    || stepKey === 'if_condition'
+    || stepKey === 'send_reply'
+    || stepKey === 'send_interactive_list';
+}
+
+function automationRouterLeadsToCustomerPrompt(automation, nodeId, seen = new Set()) {
+  const id = String(nodeId || '');
+  if (!id || seen.has(id)) return false;
+  seen.add(id);
+  for (const node of nextCustomAutomationNodes(automation, id)) {
+    if (automationStepNeedsCustomerReply(node)) return true;
+    const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+    const type = String(node?.type || '').trim();
+    if ((type === 'router' || stepKey === 'router')
+      && automationRouterLeadsToCustomerPrompt(automation, node.id, seen)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** True when the steps after a reply still need another customer message before they can run. */
+function automationContinuationNeedsCustomerReply(automation, nodeId) {
+  return nextCustomAutomationNodes(automation, nodeId).some((node) => {
+    if (automationStepNeedsCustomerReply(node)) return true;
+    const stepKey = String(node?.stepKey || node?.step_key || '').trim();
+    const type = String(node?.type || '').trim();
+    // A router after a reply still waits when a branch sends another prompt.
+    // Assign chat and other immediate actions run in the same turn.
+    if (type === 'router' || stepKey === 'router') {
+      return automationRouterLeadsToCustomerPrompt(automation, node.id);
+    }
+    return false;
+  });
+}
+
 /** True when an outbound step still expects a customer reply to continue the graph. */
 function automationOutboundKeepsSession(automation, nodeId, stepKey) {
   const key = String(stepKey || '').trim();
   if (key === 'send_interactive_list') return true;
-  if (key === 'send_reply') return nextCustomAutomationNodes(automation, nodeId).length > 0;
+  if (key === 'send_reply') return automationContinuationNeedsCustomerReply(automation, nodeId);
   return false;
 }
 
@@ -5036,7 +5074,11 @@ async function runCustomAutomation(env, {
           sessionMinutes
         });
         pausedForSession = true;
-      } else {
+        // Stop sibling router branches once this path is waiting on a customer reply.
+        break;
+      }
+      const nextAfterReply = nextCustomAutomationNodes(automation, nodeId);
+      if (!nextAfterReply.length) {
         // Final step of this path (any router depth) — chat session finished.
         await finishAutomationConversationSession(env, {
           workspaceId,
@@ -5044,9 +5086,11 @@ async function runCustomAutomation(env, {
           automationId: automation.id,
           logAutomationSend
         });
+        break;
       }
-      // Stop sibling router branches once this path sent a reply.
-      break;
+      // Assign chat and other immediate actions after this reply run now.
+      queue.unshift(...nextAfterReply);
+      continue;
     }
 
     if (stepKey === 'send_interactive_list') {

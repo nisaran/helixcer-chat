@@ -555,16 +555,27 @@ test('automationOutboundKeepsSession only while waiting for continuations', () =
       { id: 't1', type: 'trigger', stepKey: 'incoming_message' },
       { id: 'r1', type: 'action', stepKey: 'send_reply' },
       { id: 'r2', type: 'action', stepKey: 'send_reply' },
-      { id: 'l1', type: 'action', stepKey: 'send_interactive_list' }
+      { id: 'l1', type: 'action', stepKey: 'send_interactive_list' },
+      { id: 'a1', type: 'action', stepKey: 'assign_chat' },
+      { id: 'rt1', type: 'router', stepKey: 'router' },
+      { id: 'r3', type: 'action', stepKey: 'send_reply' },
+      { id: 'rt2', type: 'router', stepKey: 'router' },
+      { id: 'a2', type: 'action', stepKey: 'assign_chat' }
     ],
     edges: [
       { id: 'e1', from: 't1', to: 'r1' },
-      { id: 'e2', from: 'r1', to: 'r2' }
+      { id: 'e2', from: 'r1', to: 'r2' },
+      { id: 'e3', from: 'r2', to: 'a1' },
+      { id: 'e4', from: 'l1', to: 'rt1' },
+      { id: 'e5', from: 'rt1', to: 'r3' },
+      { id: 'e6', from: 'r3', to: 'rt2' },
+      { id: 'e7', from: 'rt2', to: 'a2' }
     ]
   };
   assert.equal(automationOutboundKeepsSession(automation, 'r1', 'send_reply'), true);
   assert.equal(automationOutboundKeepsSession(automation, 'r2', 'send_reply'), false);
   assert.equal(automationOutboundKeepsSession(automation, 'l1', 'send_interactive_list'), true);
+  assert.equal(automationOutboundKeepsSession(automation, 'r3', 'send_reply'), false);
 });
 
 test('expireAutomationSessions sends expired reply without waiting for inbound', async () => {
@@ -1415,5 +1426,131 @@ test('runCustomAutomation continuing session does not unassign a later member', 
     `SELECT assigned_to FROM conversations WHERE conversation_id='cv-continue' AND workspace_id=?1`
   ).get(workspaceId);
   assert.equal(row.assigned_to, 'agent@example.com');
+  database.close();
+});
+
+test('list reply sends handoff message and assigns the member in the same turn', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+
+  database.prepare(`INSERT INTO users
+      (user_id,google_sub,email,display_name,avatar_url,email_verified,last_login_at,created_at,updated_at)
+    VALUES ('user-handoff','sub-handoff','agent@example.com','Agent Ada','',1,?1,?1,?1)`).run(now);
+  database.prepare(`INSERT INTO memberships
+      (membership_id,workspace_id,user_id,role,status,created_at,updated_at,allowed_channel_ids_json)
+    VALUES ('mem-handoff',?1,'user-handoff','agent','active',?2,?2,'[]')`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-handoff','Handoff WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-handoff','Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-handoff',?1,'ct-handoff','whatsapp','919999000555','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-handoff',?1,'id-handoff','wa-handoff','919999000555','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-handoff','ct-handoff','wa-handoff','open','Test','Customer',?1,0,'[]','{}',?1,?1,?2,'id-handoff')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-handoff','cv-handoff','ct-handoff','wa-handoff','id-handoff','inbound','interactive','Option2',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+  database.prepare(`INSERT INTO automation_sessions
+      (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+    VALUES ('sess-handoff',?1,'cv-handoff','auto_handoff_1','n_list',?2,?3,?3)`)
+    .run(workspaceId, new Date(Date.now() + 180_000).toISOString(), inboundAt);
+
+  const automation = {
+    id: 'auto_handoff_1',
+    name: 'Test',
+    enabled: true,
+    unassignExistingMember: true,
+    channelIds: ['wa-handoff'],
+    sessionMinutes: 3,
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      {
+        id: 'n_list',
+        type: 'action',
+        stepKey: 'send_interactive_list',
+        config: {
+          body: 'Welcome',
+          buttonLabel: 'Choose from the list',
+          rows: [{ id: 'row_1', title: 'Option1' }, { id: 'row_2', title: 'Option2' }]
+        }
+      },
+      { id: 'n_reply', type: 'action', stepKey: 'send_reply', config: { message: 'Connecting to an agent' } },
+      {
+        id: 'n_assign',
+        type: 'action',
+        stepKey: 'assign_chat',
+        config: { assignMode: 'member', assignee: 'agent@example.com' }
+      }
+    ],
+    edges: [
+      { id: 'e1', from: 'n_trigger', to: 'n_list' },
+      { id: 'e2', from: 'n_list', to: 'n_reply' },
+      { id: 'e3', from: 'n_reply', to: 'n_assign' }
+    ]
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-handoff',
+    channel: { channelId: 'wa-handoff', connectorType: 'whatsapp_cloud', name: 'Handoff WhatsApp' },
+    inbound: {
+      conversationId: 'cv-handoff',
+      text: 'Option2',
+      listReplyId: 'row_2',
+      listReplyTitle: 'Option2'
+    },
+    inboundText: 'Option2',
+    context: { contactName: 'Customer', company: '', channelName: 'Handoff WhatsApp' },
+    principal: {
+      authType: 'automation',
+      user: { userId: 'automation', email: '', displayName: 'Automation' },
+      workspace: { workspaceId }
+    },
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: {
+      session_id: 'sess-handoff',
+      automation_id: 'auto_handoff_1',
+      waiting_node_id: 'n_list',
+      expires_at: new Date(Date.now() + 180_000).toISOString()
+    }
+  });
+
+  const outbound = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-handoff' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.equal(outbound?.text, 'Connecting to an agent');
+
+  const row = database.prepare(
+    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-handoff' AND workspace_id=?1`
+  ).get(workspaceId);
+  assert.equal(row.assigned_to, 'agent@example.com');
+
+  const event = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-handoff' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.match(String(event?.text || ''), /Agent Ada/);
+
+  const session = database.prepare(
+    `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-handoff'`
+  ).get();
+  assert.equal(session, undefined);
   database.close();
 });
