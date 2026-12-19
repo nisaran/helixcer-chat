@@ -283,6 +283,7 @@ import {
 import {
   AUTOMATION_TIMEZONES,
   automationAppliesToChannel,
+  automationMappedConfigValue,
   buildWhatsAppInteractiveList,
   customAutomationAssigneeLabel,
   customAutomationAssignmentLabel,
@@ -314,7 +315,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-automation-api-request';
+const API_VERSION = '2026-12-19-automation-dynamic-mapping';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -4586,14 +4587,59 @@ async function conversationAssignedToActiveMember(env, workspaceId, conversation
   return Boolean(member?.membership_id);
 }
 
+function parseAutomationStepOutputs(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function serializeAutomationStepOutputs(outputs) {
+  const compact = {};
+  Object.entries(outputs && typeof outputs === 'object' ? outputs : {}).forEach(([nodeId, fields]) => {
+    if (!nodeId || !fields || typeof fields !== 'object' || Array.isArray(fields)) return;
+    const next = {};
+    Object.entries(fields).forEach(([key, value]) => {
+      if (!key) return;
+      next[key] = String(value ?? '').slice(0, 4000);
+    });
+    compact[nodeId] = next;
+  });
+  try {
+    return JSON.stringify(compact).slice(0, 100000);
+  } catch {
+    return '';
+  }
+}
+
 async function getAutomationConversationSession(env, workspaceId, conversationId) {
   try {
-    return await env.DB.prepare(`SELECT session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at
+    return await env.DB.prepare(`SELECT session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at,step_outputs
       FROM automation_sessions
       WHERE workspace_id=?1 AND conversation_id=?2`)
       .bind(workspaceId, conversationId)
       .first();
   } catch (error) {
+    if (/no such column/i.test(String(error?.message || error))) {
+      try {
+        return await env.DB.prepare(`SELECT session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at
+          FROM automation_sessions
+          WHERE workspace_id=?1 AND conversation_id=?2`)
+          .bind(workspaceId, conversationId)
+          .first();
+      } catch (fallbackError) {
+        console.warn('automation_session_read_failed', {
+          workspaceId,
+          conversationId,
+          message: String(fallbackError?.message || fallbackError)
+        });
+        return null;
+      }
+    }
     console.warn('automation_session_read_failed', {
       workspaceId,
       conversationId,
@@ -4820,22 +4866,46 @@ async function upsertAutomationConversationSession(env, {
   conversationId,
   automationId,
   waitingNodeId,
-  sessionMinutes
+  sessionMinutes,
+  stepOutputs = null
 }) {
   const now = new Date();
   const minutes = normalizeAutomationSessionMinutes(sessionMinutes, 30);
   const expiresAt = new Date(now.getTime() + (minutes * 60 * 1000)).toISOString();
   const nowIso = now.toISOString();
   const sessionId = crypto.randomUUID();
+  const outputsJson = stepOutputs == null ? null : serializeAutomationStepOutputs(stepOutputs);
   try {
+    if (outputsJson == null) {
+      await env.DB.prepare(`INSERT INTO automation_sessions
+          (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?7)
+        ON CONFLICT(workspace_id, conversation_id) DO UPDATE SET
+          automation_id=excluded.automation_id,
+          waiting_node_id=excluded.waiting_node_id,
+          expires_at=excluded.expires_at,
+          updated_at=excluded.updated_at`)
+        .bind(
+          sessionId,
+          workspaceId,
+          conversationId,
+          String(automationId || ''),
+          String(waitingNodeId || ''),
+          expiresAt,
+          nowIso
+        )
+        .run();
+      return;
+    }
     await env.DB.prepare(`INSERT INTO automation_sessions
-        (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?7)
+        (session_id,workspace_id,conversation_id,automation_id,waiting_node_id,expires_at,created_at,updated_at,step_outputs)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?7,?8)
       ON CONFLICT(workspace_id, conversation_id) DO UPDATE SET
         automation_id=excluded.automation_id,
         waiting_node_id=excluded.waiting_node_id,
         expires_at=excluded.expires_at,
-        updated_at=excluded.updated_at`)
+        updated_at=excluded.updated_at,
+        step_outputs=excluded.step_outputs`)
       .bind(
         sessionId,
         workspaceId,
@@ -4843,10 +4913,21 @@ async function upsertAutomationConversationSession(env, {
         String(automationId || ''),
         String(waitingNodeId || ''),
         expiresAt,
-        nowIso
+        nowIso,
+        outputsJson
       )
       .run();
   } catch (error) {
+    if (outputsJson != null && /no such column/i.test(String(error?.message || error))) {
+      await upsertAutomationConversationSession(env, {
+        workspaceId,
+        conversationId,
+        automationId,
+        waitingNodeId,
+        sessionMinutes
+      });
+      return;
+    }
     console.warn('automation_session_upsert_failed', {
       workspaceId,
       conversationId,
@@ -5216,6 +5297,126 @@ export async function executeCustomAutomationApiRequest(config, context = null) 
   return { status: response.status, body, json: jsonText };
 }
 
+async function loadAutomationMappingContact(env, workspaceId, conversationId, inbound, context, channel) {
+  const fallback = {
+    contactId: '',
+    contactName: String(context?.contactName || inbound?.senderName || '').trim(),
+    company: String(context?.company || '').trim(),
+    phone: String(inbound?.channelProfileId || inbound?.message?.channelProfileId || '').trim()
+  };
+  try {
+    const row = await env.DB.prepare(`SELECT c.contact_id,c.display_name,c.company
+      FROM conversations conv
+      JOIN contacts c ON c.contact_id=conv.contact_id AND c.workspace_id=conv.workspace_id
+      WHERE conv.workspace_id=?1 AND conv.conversation_id=?2`)
+      .bind(workspaceId, conversationId)
+      .first();
+    const contactId = String(row?.contact_id || '').trim();
+    let phone = fallback.phone;
+    if (!phone && contactId) {
+      const identity = await env.DB.prepare(`SELECT profile_id FROM contact_identities
+        WHERE workspace_id=?1 AND contact_id=?2
+        ORDER BY updated_at DESC LIMIT 1`)
+        .bind(workspaceId, contactId)
+        .first();
+      phone = String(identity?.profile_id || '').trim();
+    }
+    return {
+      contactId,
+      contactName: String(row?.display_name || fallback.contactName).trim(),
+      company: String(row?.company || fallback.company).trim(),
+      phone
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function incomingAutomationStepOutputs({ inbound, inboundText, replyId, contact, channel }) {
+  const listReply = String(
+    inbound?.listReplyId
+    || inbound?.message?.interactive?.list_reply?.id
+    || inbound?.interactive?.list_reply?.id
+    || ''
+  ).trim();
+  const buttonReply = String(
+    inbound?.buttonReplyId
+    || inbound?.message?.interactive?.button_reply?.id
+    || inbound?.interactive?.button_reply?.id
+    || ''
+  ).trim();
+  return {
+    message: String(inboundText || '').trim(),
+    'contact.name': String(contact?.contactName || '').trim(),
+    'contact.phone': String(contact?.phone || '').trim(),
+    'contact.id': String(contact?.contactId || '').trim(),
+    'channel.id': String(channel?.channelId || '').trim(),
+    list_reply: listReply || (replyId && !buttonReply ? String(replyId).trim() : ''),
+    button_reply: buttonReply
+  };
+}
+
+function renderAutomationMappedField(config, key, context) {
+  return renderAutomationMessage(automationMappedConfigValue(config, key), context);
+}
+
+function resolvedInteractiveListNode(node, context) {
+  const config = node?.config && typeof node.config === 'object' ? node.config : {};
+  const rows = Array.isArray(config.rows) ? config.rows : [];
+  return {
+    ...node,
+    config: {
+      ...config,
+      rows: rows.map((row) => ({
+        ...row,
+        rawTitle: String(row?.title || ''),
+        title: renderAutomationMessage(String(row?.title || ''), context) || String(row?.title || ''),
+        description: renderAutomationMessage(String(row?.description || ''), context),
+        ifValue: renderAutomationMappedField(row, 'ifValue', context)
+      }))
+    }
+  };
+}
+
+function selectedInteractiveListRow(node, inboundText, replyId) {
+  const rows = Array.isArray(node?.config?.rows) ? node.config.rows : [];
+  const needle = String(inboundText || '').trim().toLowerCase();
+  const id = String(replyId || '').trim().toLowerCase();
+  return rows.find((row) => {
+    const rowId = String(row?.id || '').trim().toLowerCase();
+    const title = String(row?.title || '').trim().toLowerCase();
+    const rawTitle = String(row?.rawTitle || '').trim().toLowerCase();
+    return (id && rowId && id === rowId)
+      || (needle && title && needle === title)
+      || (needle && rawTitle && needle === rawTitle);
+  }) || null;
+}
+
+function automationFilterHaystack(field, { inbound, inboundText, replyId, waitingNode }) {
+  const key = String(field || 'message').trim().toLowerCase();
+  if (key === 'list_reply') {
+    const selected = selectedInteractiveListRow(waitingNode, inboundText, replyId);
+    return String(
+      inbound?.listReplyId
+      || inbound?.message?.interactive?.list_reply?.id
+      || selected?.id
+      || replyId
+      || inboundText
+      || ''
+    ).trim();
+  }
+  if (key === 'button_reply') {
+    return String(
+      inbound?.buttonReplyId
+      || inbound?.message?.interactive?.button_reply?.id
+      || replyId
+      || inboundText
+      || ''
+    ).trim();
+  }
+  return String(inboundText || '').trim();
+}
+
 async function runCustomAutomation(env, {
   workspaceId,
   conversationId,
@@ -5240,6 +5441,23 @@ async function runCustomAutomation(env, {
   let queue = [];
   let continuing = false;
   let assignmentInbox = null;
+  const mappingContact = await loadAutomationMappingContact(env, workspaceId, conversationId, inbound, context, channel);
+  const stepOutputs = parseAutomationStepOutputs(activeSession?.step_outputs ?? activeSession?.stepOutputs);
+  const runtimeContext = {
+    contactName: mappingContact.contactName || context?.contactName || '',
+    company: mappingContact.company || context?.company || '',
+    channelName: context?.channelName || channel?.name || '',
+    stepOutputs
+  };
+  const triggerNode = customAutomationTriggerNode(automation);
+  const rememberSession = (waitingNodeId) => upsertAutomationConversationSession(env, {
+    workspaceId,
+    conversationId,
+    automationId: automation.id,
+    waitingNodeId,
+    sessionMinutes,
+    stepOutputs
+  });
   try {
 
   if (activeSession && String(activeSession.automation_id || '') === String(automation.id || '')) {
@@ -5248,22 +5466,38 @@ async function runCustomAutomation(env, {
     const waitingNode = (Array.isArray(automation.nodes) ? automation.nodes : [])
       .find((node) => String(node?.id || '') === waitingNodeId) || null;
     const waitingStep = String(waitingNode?.stepKey || waitingNode?.step_key || '').trim();
+    if (triggerNode?.id && !stepOutputs[triggerNode.id]) {
+      stepOutputs[triggerNode.id] = incomingAutomationStepOutputs({
+        inbound,
+        inboundText,
+        replyId,
+        contact: mappingContact,
+        channel
+      });
+    }
+    const resolvedWaitingNode = waitingStep === 'send_interactive_list'
+      ? resolvedInteractiveListNode(waitingNode, runtimeContext)
+      : waitingNode;
     // Free-text while waiting on an interactive list is always an invalid reply.
     if (waitingStep === 'send_interactive_list'
-      && !interactiveListReplyMatches(waitingNode, inboundText, replyId)) {
+      && !interactiveListReplyMatches(resolvedWaitingNode, inboundText, replyId)) {
       const invalidText = String(automation.invalidReplyMessage || '').trim();
       if (invalidText && sendAutomation) {
         await sendNamedAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
         // Invalid outbound still resets the wait window from this message.
-        await upsertAutomationConversationSession(env, {
-          workspaceId,
-          conversationId,
-          automationId: automation.id,
-          waitingNodeId,
-          sessionMinutes
-        });
+        await rememberSession(waitingNodeId);
       }
       return;
+    }
+    if (waitingStep === 'send_interactive_list') {
+      const selected = selectedInteractiveListRow(resolvedWaitingNode, inboundText, replyId);
+      stepOutputs[waitingNodeId] = {
+        selected_row_id: String(selected?.id || replyId || '').trim(),
+        selected_row_title: String(selected?.title || inboundText || '').trim(),
+        selected_row_description: String(selected?.description || '').trim()
+      };
+    } else if (waitingStep === 'send_reply' && waitingNodeId) {
+      stepOutputs[waitingNodeId] = { message: String(inboundText || '').trim() };
     }
     queue = nextCustomAutomationNodes(automation, waitingNodeId);
     if (!queue.length) {
@@ -5283,13 +5517,7 @@ async function runCustomAutomation(env, {
         const invalidText = String(automation.invalidReplyMessage || '').trim();
         if (invalidText && sendAutomation) {
           await sendNamedAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
-          await upsertAutomationConversationSession(env, {
-            workspaceId,
-            conversationId,
-            automationId: automation.id,
-            waitingNodeId,
-            sessionMinutes
-          });
+          await rememberSession(waitingNodeId);
         }
         return;
       }
@@ -5343,6 +5571,15 @@ async function runCustomAutomation(env, {
         message: cleanError(error)
       });
     }
+    if (trigger.id) {
+      stepOutputs[trigger.id] = incomingAutomationStepOutputs({
+        inbound,
+        inboundText,
+        replyId,
+        contact: mappingContact,
+        channel
+      });
+    }
     queue = nextCustomAutomationNodes(automation, trigger.id);
   }
 
@@ -5361,10 +5598,23 @@ async function runCustomAutomation(env, {
 
     if (type === 'filter' || stepKey === 'filter_values' || stepKey === 'if_condition') {
       const field = String(config.field || 'message').trim().toLowerCase();
-      const haystack = field === 'message' || !field ? inboundText : inboundText;
-      if (!matchAutomationText(config.matchMode ?? config.match_mode, haystack, config.matchText ?? config.match_text)) {
+      const waitingNodeId = String(activeSession?.waiting_node_id || '');
+      const waitingNode = (Array.isArray(automation.nodes) ? automation.nodes : [])
+        .find((node) => String(node?.id || '') === waitingNodeId) || null;
+      const resolvedWaitingNode = waitingNode && String(waitingNode.stepKey || waitingNode.step_key || '') === 'send_interactive_list'
+        ? resolvedInteractiveListNode(waitingNode, runtimeContext)
+        : waitingNode;
+      const haystack = automationFilterHaystack(field, {
+        inbound,
+        inboundText,
+        replyId,
+        waitingNode: resolvedWaitingNode
+      });
+      const needle = renderAutomationMappedField(config, 'matchText', runtimeContext);
+      if (!matchAutomationText(config.matchMode ?? config.match_mode, haystack, needle)) {
         continue;
       }
+      stepOutputs[nodeId] = { matched: haystack, field };
       progressed = true;
       const nextNodes = nextCustomAutomationNodes(automation, nodeId);
       if (!nextNodes.length) {
@@ -5402,9 +5652,10 @@ async function runCustomAutomation(env, {
     }
 
     if (stepKey === 'send_reply' || (type === 'action' && stepKey === 'send_reply')) {
-      const template = String(config.message || '').trim();
+      const template = String(automationMappedConfigValue(config, 'message') || '').trim();
       if (!template) continue;
-      const text = renderAutomationMessage(template, context);
+      const text = renderAutomationMessage(template, runtimeContext);
+      if (text) stepOutputs[nodeId] = { message: text };
       if (!text) continue;
       const created = await createOutboundMessage(env, workspaceId, conversationId, { text }, senderPrincipal, crypto.randomUUID());
       await sendOrQueue(env, created.message.messageId);
@@ -5417,13 +5668,7 @@ async function runCustomAutomation(env, {
       await logAutomationSend(ruleType, created.message.messageId);
       progressed = true;
       if (automationOutboundKeepsSession(automation, nodeId, stepKey)) {
-        await upsertAutomationConversationSession(env, {
-          workspaceId,
-          conversationId,
-          automationId: automation.id,
-          waitingNodeId: nodeId,
-          sessionMinutes
-        });
+        await rememberSession(nodeId);
         pausedForSession = true;
         // Stop sibling router branches once this path is waiting on a customer reply.
         break;
@@ -5455,11 +5700,19 @@ async function runCustomAutomation(env, {
       }
       const renderedConfig = {
         ...config,
-        header: renderAutomationMessage(config.header || '', context),
-        body: renderAutomationMessage(config.body || '', context),
-        footer: renderAutomationMessage(config.footer || '', context),
-        buttonLabel: String(config.buttonLabel || config.button_label || 'Options'),
-        rows: Array.isArray(config.rows) ? config.rows : []
+        header: renderAutomationMappedField(config, 'header', runtimeContext),
+        body: renderAutomationMappedField(config, 'body', runtimeContext),
+        footer: renderAutomationMappedField(config, 'footer', runtimeContext),
+        buttonLabel: renderAutomationMappedField({
+          buttonLabel: config.buttonLabel || config.button_label || 'Options',
+          buttonLabelSource: config.buttonLabelSource || config.button_label_source || ''
+        }, 'buttonLabel', runtimeContext) || 'Options',
+        rows: (Array.isArray(config.rows) ? config.rows : []).map((row) => ({
+          ...row,
+          title: renderAutomationMessage(String(row?.title || ''), runtimeContext) || String(row?.title || ''),
+          description: renderAutomationMessage(String(row?.description || ''), runtimeContext),
+          ifValue: renderAutomationMappedField(row, 'ifValue', runtimeContext)
+        }))
       };
       const created = await createOutboundInteractiveList(
         env,
@@ -5480,13 +5733,7 @@ async function runCustomAutomation(env, {
         await logAutomationSend(ruleType, created.message.messageId);
         progressed = true;
         // Interactive lists always keep a session while waiting for a selection.
-        await upsertAutomationConversationSession(env, {
-          workspaceId,
-          conversationId,
-          automationId: automation.id,
-          waitingNodeId: nodeId,
-          sessionMinutes
-        });
+        await rememberSession(nodeId);
         pausedForSession = true;
         break;
       }
@@ -5494,10 +5741,21 @@ async function runCustomAutomation(env, {
     }
 
     if (stepKey === 'api_request') {
-      const apiUrl = String(config.url || '').trim();
+      const resolvedApi = {
+        ...config,
+        url: renderAutomationMappedField(config, 'url', runtimeContext),
+        headers: renderAutomationMappedField(config, 'headers', runtimeContext),
+        body: renderAutomationMappedField(config, 'body', runtimeContext)
+      };
+      const apiUrl = String(resolvedApi.url || '').trim();
       if (apiUrl) {
         try {
-          await executeCustomAutomationApiRequest(config, context);
+          const apiResult = await executeCustomAutomationApiRequest(resolvedApi, null);
+          stepOutputs[nodeId] = {
+            'response.status': String(apiResult?.status ?? ''),
+            'response.body': String(apiResult?.body || ''),
+            'response.json': String(apiResult?.json || apiResult?.body || '')
+          };
         } catch (error) {
           console.warn('custom_automation_api_request_failed', {
             workspaceId,
@@ -5632,13 +5890,7 @@ async function runCustomAutomation(env, {
       await sendNamedAutomation(`custom-invalid:${String(automation.id || '').slice(0, 64)}`, invalidText);
       const waitingNodeId = String(activeSession?.waiting_node_id || '');
       if (waitingNodeId) {
-        await upsertAutomationConversationSession(env, {
-          workspaceId,
-          conversationId,
-          automationId: automation.id,
-          waitingNodeId,
-          sessionMinutes
-        });
+        await rememberSession(waitingNodeId);
       }
     }
     return;
