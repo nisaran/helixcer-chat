@@ -3461,15 +3461,16 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
   display: flex;
   flex-direction: column;
   gap: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 12px 14px;
   height: 100%;
 }
 #automationRoute.is-builder-open > .route-heading { display: none; }
 #automationRoute.is-builder-open #automationCustomBuilder {
-  flex: 1 1 auto;
-  min-height: 0;
-  height: 100%;
+  flex: 0 0 auto;
+  min-height: 100%;
+  height: auto;
   width: 100%;
   max-width: none;
   margin: 0;
@@ -3613,7 +3614,7 @@ dialog.attachment-preview-dialog { width: min(940px, calc(100vw - 20px)); max-wi
 }
 #automationRoute.is-builder-open .automation-builder-layout {
   min-height: min(54vh, 620px);
-  height: 100%;
+  height: min(54vh, 620px);
   min-width: 0;
   overflow: hidden;
   position: relative;
