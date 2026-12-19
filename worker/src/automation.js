@@ -213,7 +213,44 @@ export function localDayKey(date, timeZone) {
   }).format(date);
 }
 
-export function renderAutomationMessage(template, { contactName = '', company = '', channelName = '' } = {}) {
+const AUTOMATION_STEP_TOKEN = /\{\{\s*([^{}.\s]+)\.([^{}]+?)\s*\}\}/;
+
+export function automationVariableToken(nodeId, fieldKey) {
+  return `{{${String(nodeId || '').trim()}.${String(fieldKey || '').trim()}}}`;
+}
+
+export function automationTextHasStepToken(text) {
+  return AUTOMATION_STEP_TOKEN.test(String(text || ''));
+}
+
+export function automationMappedConfigValue(config, key) {
+  const sourceConfig = config && typeof config === 'object' ? config : {};
+  const snake = String(key || '').replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  const value = String(sourceConfig[key] ?? sourceConfig[snake] ?? '');
+  const source = String(sourceConfig[`${key}Source`] ?? sourceConfig[`${snake}_source`] ?? '').trim();
+  // Older saves kept the captured sample in the field and the variable in Source.
+  if (source && AUTOMATION_STEP_TOKEN.test(source) && !automationTextHasStepToken(value)) return source;
+  return value;
+}
+
+function automationStepOutputValue(stepOutputs, key) {
+  const text = String(key || '').trim();
+  const dot = text.indexOf('.');
+  if (dot <= 0 || dot === text.length - 1) return undefined;
+  const nodeId = text.slice(0, dot);
+  const fieldKey = text.slice(dot + 1).trim();
+  const outputs = stepOutputs && typeof stepOutputs === 'object' ? stepOutputs[nodeId] : null;
+  if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) return undefined;
+  if (!Object.prototype.hasOwnProperty.call(outputs, fieldKey)) return undefined;
+  const value = outputs[fieldKey];
+  return value == null ? '' : String(value);
+}
+
+export function renderAutomationMessage(template, context = {}) {
+  const contactName = context?.contactName || '';
+  const company = context?.company || '';
+  const channelName = context?.channelName || '';
+  const stepOutputs = context?.stepOutputs && typeof context.stepOutputs === 'object' ? context.stepOutputs : {};
   const firstName = String(contactName || '').trim().split(/\s+/)[0] || 'there';
   const map = {
     name: String(contactName || '').trim() || firstName,
@@ -222,10 +259,16 @@ export function renderAutomationMessage(template, { contactName = '', company = 
     company: String(company || '').trim(),
     channel: String(channelName || '').trim()
   };
-  return String(template || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, rawKey) => {
+  const rendered = String(template || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, rawKey) => {
     const key = String(rawKey || '').trim();
-    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : match;
-  }).trim();
+    if (Object.prototype.hasOwnProperty.call(map, key)) return map[key];
+    if (key.includes('.')) {
+      const value = automationStepOutputValue(stepOutputs, key);
+      return value === undefined ? '' : value;
+    }
+    return match;
+  });
+  return context?.trim === false ? rendered : rendered.trim();
 }
 
 export function shouldSendGreeting({ enabled, intervalHours, previousInboundAt, now = Date.now() }) {
@@ -304,7 +347,10 @@ export function interactiveListReplyMatches(node, inboundText, replyId = '') {
   return rows.some((row) => {
     const rowId = String(row?.id || '').trim().toLowerCase();
     const title = String(row?.title || '').trim().toLowerCase();
-    return (id && rowId && id === rowId) || (needle && title && needle === title);
+    const rawTitle = String(row?.rawTitle || '').trim().toLowerCase();
+    return (id && rowId && id === rowId)
+      || (needle && title && needle === title)
+      || (needle && rawTitle && needle === rawTitle);
   });
 }
 

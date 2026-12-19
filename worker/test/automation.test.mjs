@@ -29,6 +29,7 @@ import {
   parseCustomAutomations,
   parseTimeToMinutes,
   renderAutomationMessage,
+  automationMappedConfigValue,
   shouldSendGreeting,
   shouldSendOutOfOffice
 } from '../src/automation.js';
@@ -93,7 +94,7 @@ async function testDatabase() {
     '0024_password_auth.sql', '0025_campaign_jobs.sql', '0026_campaign_upload_chunks.sql',
     '0027_google_reviews_oauth.sql', '0028_campaign_scheduled_at.sql', '0029_workspace_automation.sql',
     '0034_automation_channel_ids.sql', '0060_automation_custom_drafts.sql',
-    '0061_automation_sessions.sql'
+    '0061_automation_sessions.sql', '0063_automation_session_step_outputs.sql'
   ];
   for (const name of migrations) {
     database.exec(await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
@@ -120,6 +121,34 @@ test('renderAutomationMessage replaces supported variables', () => {
     { contactName: 'Ada Lovelace', company: 'Analytical Engines', channelName: 'WhatsApp Support' }
   );
   assert.equal(text, 'Hi Ada Lovelace / Ada at Analytical Engines on WhatsApp Support');
+});
+
+test('renderAutomationMessage resolves previous-step variables', () => {
+  const text = renderAutomationMessage(
+    'Hi {{n_trigger.contact.name}} / {{name}} — {{n_api.response.status}}',
+    {
+      contactName: 'Ada Lovelace',
+      stepOutputs: {
+        n_trigger: { 'contact.name': 'Grace Hopper' },
+        n_api: { 'response.status': '201' }
+      }
+    }
+  );
+  assert.equal(text, 'Hi Grace Hopper / Ada Lovelace — 201');
+});
+
+test('automationMappedConfigValue prefers an older source token over the sample text', () => {
+  assert.equal(
+    automationMappedConfigValue({
+      matchText: 'sample order',
+      matchTextSource: '{{n_trigger.message}}'
+    }, 'matchText'),
+    '{{n_trigger.message}}'
+  );
+  assert.equal(
+    automationMappedConfigValue({ matchText: 'Hello {{n_trigger.message}}' }, 'matchText'),
+    'Hello {{n_trigger.message}}'
+  );
 });
 
 test('renderAutomationMessage keeps multiline greeting templates', () => {
@@ -2159,4 +2188,207 @@ test('runCustomAutomation api_request calls the configured endpoint', async () =
     globalThis.fetch = originalFetch;
     database.close();
   }
+});
+
+test('runCustomAutomation filter and API use live previous-step values', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-map','Map WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-map','Live Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-map','ct-map','wa-map','open','','Live Customer',?1,0,'[]','{}',?1,?1,?2,'')`)
+    .run(now, workspaceId);
+
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: String(init?.body || '') });
+    return new Response('{"ok":true}', { status: 200 });
+  };
+  try {
+    await runCustomAutomation(env, {
+      workspaceId,
+      conversationId: 'cv-map',
+      channel: { channelId: 'wa-map', connectorType: 'whatsapp_cloud', name: 'Map WhatsApp' },
+      inbound: { conversationId: 'cv-map', text: 'Live Customer' },
+      inboundText: 'Live Customer',
+      context: { contactName: 'Live Customer', company: '', channelName: 'Map WhatsApp' },
+      principal: {
+        authType: 'automation',
+        user: { userId: 'automation', email: '', displayName: 'Automation' },
+        workspace: { workspaceId }
+      },
+      automation: {
+        id: 'auto_map_1',
+        name: 'Map bot',
+        enabled: true,
+        channelIds: ['wa-map'],
+        sessionMinutes: 30,
+        nodes: [
+          { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+          {
+            id: 'n_filter',
+            type: 'filter',
+            stepKey: 'filter_values',
+            config: {
+              field: 'message',
+              matchMode: 'exact',
+              matchText: 'Sample Customer',
+              matchTextSource: '{{n_trigger.contact.name}}'
+            }
+          },
+          {
+            id: 'n_api',
+            type: 'action',
+            stepKey: 'api_request',
+            config: {
+              method: 'POST',
+              url: 'https://hooks.example.com/mapped',
+              headers: '',
+              body: '{"text":"{{n_trigger.message}}","name":"{{n_trigger.contact.name}}"}'
+            }
+          }
+        ],
+        edges: [
+          { id: 'e1', from: 'n_trigger', to: 'n_filter' },
+          { id: 'e2', from: 'n_filter', to: 'n_api' }
+        ]
+      },
+      logAutomationSend: async () => {},
+      sendAutomation: async () => null,
+      activeSession: null
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://hooks.example.com/mapped');
+    assert.equal(calls[0].body, '{"text":"Live Customer","name":"Live Customer"}');
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test('runCustomAutomation maps list selection and the original trigger after a wait', async () => {
+  const { database, DB } = await testDatabase();
+  const env = envFor(DB);
+  const workspaceId = 'ws_default';
+  const now = new Date().toISOString();
+  const inboundAt = new Date(Date.now() - 60_000).toISOString();
+  database.prepare(`INSERT INTO channels
+      (channel_id,name,connector_type,enabled,capabilities_json,config_json,secret_key,created_at,updated_at,workspace_id)
+    VALUES ('wa-wait','Wait WhatsApp','whatsapp_cloud',1,'["text"]','{}','SECRET',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contacts
+      (contact_id,display_name,company,tags_json,created_at,updated_at,workspace_id)
+    VALUES ('ct-wait','Wait Customer','','[]',?1,?1,?2)`).run(now, workspaceId);
+  database.prepare(`INSERT INTO contact_identities
+      (identity_id,workspace_id,contact_id,platform,profile_id,username,phone_number,display_name,metadata_json,created_at,updated_at)
+    VALUES ('id-wait',?1,'ct-wait','whatsapp','919999000555','','','','{}',?2,?2)`).run(workspaceId, now);
+  database.prepare(`INSERT INTO channel_identity_bindings
+      (binding_id,workspace_id,identity_id,channel_id,scoped_profile_id,metadata_json,active,
+       first_seen_at,last_seen_at,last_inbound_at,created_at,updated_at)
+    VALUES ('bind-wait',?1,'id-wait','wa-wait','919999000555','{}',1,?2,?2,?3,?2,?2)`)
+    .run(workspaceId, now, inboundAt);
+  database.prepare(`INSERT INTO conversations
+      (conversation_id,contact_id,channel_id,status,assigned_to,subject,last_message_at,unread_count,
+       tags_json,custom_fields_json,created_at,updated_at,workspace_id,identity_id)
+    VALUES ('cv-wait','ct-wait','wa-wait','open','','Wait Customer',?1,0,'[]','{}',?1,?1,?2,'id-wait')`)
+    .run(now, workspaceId);
+  database.prepare(`INSERT INTO messages
+      (message_id,conversation_id,contact_id,channel_id,identity_id,direction,message_type,text,
+       provider_message_id,status,timestamp,payload_json,error,workspace_id)
+    VALUES ('msg-in-wait','cv-wait','ct-wait','wa-wait','id-wait','inbound','text','start',
+      'prov-in','delivered',?1,'{}','',?2)`).run(inboundAt, workspaceId);
+
+  const automation = {
+    id: 'auto_wait_1',
+    name: 'Wait bot',
+    enabled: true,
+    channelIds: ['wa-wait'],
+    sessionMinutes: 30,
+    nodes: [
+      { id: 'n_trigger', type: 'trigger', stepKey: 'incoming_message', config: { matchMode: 'any' } },
+      {
+        id: 'n_list',
+        type: 'action',
+        stepKey: 'send_interactive_list',
+        config: {
+          body: 'Pick for {{n_trigger.contact.name}}',
+          buttonLabel: 'Options',
+          rows: [{ id: 'row_1', title: 'Billing' }, { id: 'row_2', title: 'Sales' }]
+        }
+      },
+      {
+        id: 'n_reply',
+        type: 'action',
+        stepKey: 'send_reply',
+        config: { message: 'You chose {{n_list.selected_row_title}} after {{n_trigger.message}}' }
+      }
+    ],
+    edges: [
+      { id: 'e1', from: 'n_trigger', to: 'n_list' },
+      { id: 'e2', from: 'n_list', to: 'n_reply' }
+    ]
+  };
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-wait',
+    channel: { channelId: 'wa-wait', connectorType: 'whatsapp_cloud', name: 'Wait WhatsApp' },
+    inbound: { conversationId: 'cv-wait', text: 'start order' },
+    inboundText: 'start order',
+    context: { contactName: 'Wait Customer', company: '', channelName: 'Wait WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: null
+  });
+
+  const waiting = database.prepare(
+    `SELECT waiting_node_id, step_outputs FROM automation_sessions WHERE conversation_id='cv-wait'`
+  ).get();
+  assert.equal(waiting?.waiting_node_id, 'n_list');
+  assert.match(String(waiting?.step_outputs || ''), /start order/);
+
+  const listMessage = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-wait' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
+  ).get();
+  assert.match(String(listMessage?.text || ''), /Pick for Wait Customer|List/);
+
+  await runCustomAutomation(env, {
+    workspaceId,
+    conversationId: 'cv-wait',
+    channel: { channelId: 'wa-wait', connectorType: 'whatsapp_cloud', name: 'Wait WhatsApp' },
+    inbound: { conversationId: 'cv-wait', text: 'Sales', listReplyId: 'row_2', listReplyTitle: 'Sales' },
+    inboundText: 'Sales',
+    context: { contactName: 'Wait Customer', company: '', channelName: 'Wait WhatsApp' },
+    principal,
+    automation,
+    logAutomationSend: async () => {},
+    sendAutomation: async () => null,
+    activeSession: {
+      session_id: 'sess-wait',
+      automation_id: 'auto_wait_1',
+      waiting_node_id: waiting.waiting_node_id,
+      step_outputs: waiting.step_outputs
+    }
+  });
+
+  const reply = database.prepare(
+    `SELECT text FROM messages WHERE conversation_id='cv-wait' AND direction='outbound' AND text LIKE 'You chose%' LIMIT 1`
+  ).get();
+  assert.equal(reply?.text, 'You chose Sales after start order');
+  database.close();
 });

@@ -4021,6 +4021,7 @@
         description: String(row?.description || "").trim(),
         ifMode: normalizeAutomationMatchMode(row?.ifMode ?? row?.if_mode),
         ifValue: String(row?.ifValue ?? row?.if_value ?? "").trim(),
+        ifValueSource: String(row?.ifValueSource ?? row?.if_value_source ?? "").trim(),
       }))
       .filter((row) => row.title || row.description || row.ifValue);
     return normalized.length
@@ -4217,6 +4218,43 @@
     return `{{${String(nodeId || "").trim()}.${String(fieldKey || "").trim()}}}`;
   }
 
+  function automationTextHasStepToken(text) {
+    return /\{\{\s*[^{}.\s]+\.[^{}]+\s*\}\}/.test(String(text || ""));
+  }
+
+  function automationMappedFieldValue(value, source) {
+    const text = String(value || "");
+    const token = String(source || "").trim();
+    if (token && /\{\{\s*[^{}.\s]+\.[^{}]+\s*\}\}/.test(token) && !automationTextHasStepToken(text)) {
+      return token;
+    }
+    return text;
+  }
+
+  function automationSampleTokenMap(nodeId, draft = state.automationCustomDraft) {
+    const map = new Map();
+    previousAutomationSampleValues(nodeId, draft).forEach((item) => {
+      if (item?.token) map.set(item.token, String(item.value || ""));
+    });
+    const trigger = (draft?.nodes || []).find((node) => String(node?.stepKey || "") === "incoming_message");
+    const samples = normalizeAutomationSampleOutputs(trigger?.sampleOutputs, "incoming_message");
+    const contactName = String(samples["contact.name"] || "").trim();
+    if (contactName) {
+      map.set("{{name}}", contactName);
+      map.set("{{first_name}}", contactName.split(/\s+/)[0] || contactName);
+      map.set("{{firstName}}", contactName.split(/\s+/)[0] || contactName);
+    }
+    return map;
+  }
+
+  function resolveAutomationMappedSampleText(text, nodeId, draft = state.automationCustomDraft) {
+    const lookup = automationSampleTokenMap(nodeId, draft);
+    return String(text || "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, rawKey) => {
+      const token = `{{${String(rawKey || "").trim()}}}`;
+      return lookup.has(token) ? lookup.get(token) : match;
+    });
+  }
+
   function normalizeAutomationSampleOutputs(raw, stepKey = "") {
     const samples = {};
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -4337,19 +4375,19 @@
     const samples = Array.isArray(sampleValues) ? sampleValues : [];
     const listId = `automationSampleOpts_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const currentSource = String(source || "").trim();
-    const matched = currentSource
-      ? samples.find((item) => item.token === currentSource)
-      : samples.find((item) => item.value === String(value || ""));
+    const displayValue = automationMappedFieldValue(value, currentSource);
+    const matchedToken = samples.find((item) => item.token === displayValue.trim())
+      || (currentSource ? samples.find((item) => item.token === currentSource) : null);
 
     const input = createAutomationTextInput({
-      value: matched ? matched.value : String(value || ""),
+      value: displayValue,
       placeholder: samples.length
-        ? (placeholder || "Search previous samples, or type a new value…")
-        : (placeholder || "Type a new value…"),
-      maxlength,
+        ? (placeholder || "Map a previous step variable, or type a value…")
+        : (placeholder || "Type a value…"),
+      maxlength: maxlength ? Math.max(Number(maxlength) || 0, 500) : maxlength,
       dataset: {
         ...dataset,
-        configSource: matched?.token || "",
+        configSource: matchedToken?.token || (automationTextHasStepToken(displayValue) ? displayValue.trim() : ""),
       },
       multiline,
       rows,
@@ -4376,19 +4414,30 @@
     };
 
     const filteredSamples = () => {
-      const needle = String(input.value || "").trim().toLocaleLowerCase();
+      const raw = String(input.value || "");
+      const needle = automationTextHasStepToken(raw) ? "" : raw.trim().toLocaleLowerCase();
       if (!needle) return samples.slice();
       return samples.filter((item) => (
         String(item.value || "").toLocaleLowerCase().includes(needle)
         || String(item.metaLabel || "").toLocaleLowerCase().includes(needle)
+        || String(item.fieldLabel || "").toLocaleLowerCase().includes(needle)
+        || String(item.token || "").toLocaleLowerCase().includes(needle)
         || String(item.optionLabel || "").toLocaleLowerCase().includes(needle)
       ));
     };
 
     const choose = (item) => {
-      input.value = item.value;
-      input.dataset.configSource = item.token;
+      const token = String(item.token || "");
+      const current = String(input.value || "");
+      const start = Number.isInteger(input.selectionStart) ? input.selectionStart : current.length;
+      const end = Number.isInteger(input.selectionEnd) ? input.selectionEnd : start;
+      const replaceAll = !current.trim() || current.trim() === token || samples.some((sample) => sample.value === current);
+      input.value = replaceAll ? token : `${current.slice(0, start)}${token}${current.slice(end)}`;
+      input.dataset.configSource = input.value.trim() === token ? token : "";
+      const caret = replaceAll ? token.length : start + token.length;
       close();
+      input.focus();
+      if (typeof input.setSelectionRange === "function") input.setSelectionRange(caret, caret);
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     };
@@ -4422,9 +4471,11 @@
         button.tabIndex = -1;
         button.setAttribute("aria-selected", "false");
         button.title = `${item.metaLabel}: ${item.value}`;
-        button.append(document.createTextNode(item.optionLabel || item.value));
+        button.append(document.createTextNode(item.metaLabel || item.fieldLabel || item.token));
         const meta = document.createElement("small");
-        meta.textContent = item.metaLabel;
+        meta.textContent = item.value
+          ? `Sample: ${item.value.length > 80 ? `${item.value.slice(0, 77)}…` : item.value}`
+          : item.token;
         button.append(meta);
         button.addEventListener("mousedown", (event) => event.preventDefault());
         button.addEventListener("click", () => choose(item));
@@ -4436,10 +4487,16 @@
 
     input.addEventListener("focus", () => render({ forceOpen: true }));
     input.addEventListener("input", () => {
-      const current = String(input.value || "");
-      const match = samples.find((item) => item.value === current);
+      const current = String(input.value || "").trim();
+      const match = samples.find((item) => item.token === current);
       if (match) input.dataset.configSource = match.token;
-      else delete input.dataset.configSource;
+      else if (automationTextHasStepToken(current) && current === String(input.dataset.configSource || "")) {
+        input.dataset.configSource = current;
+      } else if (!automationTextHasStepToken(current)) {
+        delete input.dataset.configSource;
+      } else {
+        delete input.dataset.configSource;
+      }
       render({ forceOpen: true });
     });
     input.addEventListener("blur", () => {
@@ -4502,23 +4559,36 @@
     const config = normalizeAutomationNodeConfig(node.stepKey, node.config);
     const stepKey = String(node.stepKey || "");
     const samples = { ...normalizeAutomationSampleOutputs(node.sampleOutputs, stepKey) };
+    const sampleNodeId = String(node.id || "");
     if (stepKey === "send_reply" && config.message) {
-      samples.message = config.message;
+      samples.message = resolveAutomationMappedSampleText(
+        automationMappedFieldValue(config.message, config.messageSource),
+        sampleNodeId,
+      );
     } else if (stepKey === "send_interactive_list") {
       const row = (config.rows || []).find((item) => item.title) || (config.rows || [])[0];
       if (row) {
         samples.selected_row_id = row.id || "row_1";
-        samples.selected_row_title = row.title || "";
-        samples.selected_row_description = row.description || "";
+        samples.selected_row_title = resolveAutomationMappedSampleText(row.title || "", sampleNodeId);
+        samples.selected_row_description = resolveAutomationMappedSampleText(row.description || "", sampleNodeId);
       }
     } else if (stepKey === "filter_values" || stepKey === "if_condition") {
-      if (config.matchText) samples.matched = config.matchText;
+      if (config.matchText || config.matchTextSource) {
+        samples.matched = resolveAutomationMappedSampleText(
+          automationMappedFieldValue(config.matchText, config.matchTextSource),
+          sampleNodeId,
+        );
+      }
       if (config.field) samples.field = config.field;
     } else if (stepKey === "update_contact") {
-      if (config.value) {
-        if (config.field === "tags") samples["contact.tags"] = config.value;
-        else if (config.field === "company") samples["contact.company"] = config.value;
-        else samples["contact.name"] = config.value;
+      if (config.value || config.valueSource) {
+        const resolved = resolveAutomationMappedSampleText(
+          automationMappedFieldValue(config.value, config.valueSource),
+          sampleNodeId,
+        );
+        if (config.field === "tags") samples["contact.tags"] = resolved;
+        else if (config.field === "company") samples["contact.company"] = resolved;
+        else samples["contact.name"] = resolved;
       }
     } else if (stepKey === "assign_chat") {
       samples.assignMode = config.assignMode || "member";
@@ -4613,7 +4683,23 @@
           showToast("URL required", "Enter an API URL before capturing a sample response.", true);
           return;
         }
-        const rawHeaders = String(config.headers || "").trim();
+        const resolvedUrl = resolveAutomationMappedSampleText(
+          automationMappedFieldValue(url, config.urlSource),
+          node.id,
+        ).trim();
+        const resolvedHeaders = resolveAutomationMappedSampleText(
+          automationMappedFieldValue(config.headers, config.headersSource),
+          node.id,
+        );
+        const resolvedBody = resolveAutomationMappedSampleText(
+          automationMappedFieldValue(config.body, config.bodySource),
+          node.id,
+        );
+        if (!resolvedUrl || /\{\{\s*[^{}.\s]+\.[^{}]+\s*\}\}/.test(resolvedUrl)) {
+          showToast("Sample needed", "Capture earlier steps first so mapped API values can be filled in.", true);
+          return;
+        }
+        const rawHeaders = String(resolvedHeaders || "").trim();
         if (rawHeaders) {
           const parsed = JSON.parse(rawHeaders);
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -4625,9 +4711,9 @@
           timeoutMs: 20000,
           body: JSON.stringify({
             method: config.method || "POST",
-            url,
-            headers: config.headers || "",
-            body: config.body || "",
+            url: resolvedUrl,
+            headers: resolvedHeaders || "",
+            body: resolvedBody || "",
           }),
         });
         const body = String(result?.body || "");
@@ -4642,7 +4728,7 @@
           showToast("Nothing to capture", "Fill this step first, then capture a sample response.", true);
           return;
         }
-        showToast("Sample captured", "Downstream steps can pick these actual sample values.");
+        showToast("Sample captured", "Later steps can map these variables. The sample is only a preview.");
       }
 
       node.sampleOutputs = samples;
@@ -4691,7 +4777,7 @@
         ? createAutomationEditableSampleControl({
           value: config[textKey] || "",
           source: config[`${textKey}Source`] || "",
-          placeholder: "Type a value or pick a previous sample…",
+          placeholder: "Map a previous variable, or type a value…",
           maxlength: 500,
           dataset: { configKey: textKey },
           sampleValues,
@@ -4737,8 +4823,8 @@
         "p",
         "field-hint automation-previous-response-hint",
         sampleValues.length
-          ? "Search and select a previous sample, or type a new value in the same field."
-          : "Capture a sample on earlier steps first. Then search/select it here, or type a new value.",
+          ? "Map a previous step variable. The sample is only a preview; the live value is used when the automation runs."
+          : "Capture a sample on earlier steps first. Then map that variable here, or type a fixed value.",
       ));
     }
 
@@ -4870,7 +4956,8 @@
         card.append(createAutomationMappedFieldLabel("Show list if:", ifMode));
         const ifValue = createAutomationEditableSampleControl({
           value: row.ifValue || "",
-          placeholder: "Type a value or pick a previous sample…",
+          source: row.ifValueSource || "",
+          placeholder: "Map a previous variable, or type a value…",
           maxlength: 200,
           dataset: { configKey: "rowIfValue", rowIndex: String(index) },
           sampleValues,
@@ -5099,7 +5186,8 @@
           description: String(descriptionField?.value || "").trim(),
           ifMode: normalizeAutomationMatchMode(ifMode),
           ifValue: String(ifValueField?.value || "").trim(),
-          ifValueSource: String(ifValueField?.dataset?.configSource || "").trim(),
+          ifValueSource: String(ifValueField?.dataset?.configSource || "").trim()
+            || (automationTextHasStepToken(ifValueField?.value) ? String(ifValueField.value || "").trim() : ""),
         });
       }
       next.rows = normalizeInteractiveListRows(rows);
