@@ -313,7 +313,7 @@ import {
   validateWhatsAppTemplateMappingsUpsert
 } from './template-mappings.js';
 
-const API_VERSION = '2026-12-19-close-chat-unassign';
+const API_VERSION = '2026-12-19-automation-unassigned-close';
 const MAX_TEXT_LENGTH = 4096;
 const MAX_TEMPLATE_PREVIEW_LENGTH = 16384;
 const MAX_RAW_PAYLOAD = 64000;
@@ -3721,8 +3721,8 @@ async function inboundMutedByCustomAutomation(env, channel, inbound) {
         customForChannel
       });
     }
-    // A member owns the chat after handoff, so later customer messages should notify.
-    if (!session && await conversationAssignedToActiveMember(env, workspaceId, conversationId)) {
+    // Assigned chats are outside a new automation start, so later customer messages should notify.
+    if (!session && await conversationHasAssignee(env, workspaceId, conversationId)) {
       return false;
     }
     return customAutomationShouldMuteInboundNotification({
@@ -4371,6 +4371,9 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
         });
       }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
+      await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
+      // The expired reply ends this wait. The next customer message can start again.
+      return;
     }
   }
 
@@ -4404,9 +4407,8 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
     if (!alreadyToday) await sendAutomation('ooo', settings.oooMessage);
   }
 
-  // After Assign chat hands the conversation to a member, later customer
-  // messages stay with that member until the chat is closed and unassigned.
-  if (await conversationAssignedToActiveMember(env, workspaceId, conversationId)) return;
+  // Custom automation starts only on an unassigned chat.
+  if (await conversationHasAssignee(env, workspaceId, conversationId)) return;
 
   for (const automation of customForChannel) {
     try {
@@ -4432,6 +4434,13 @@ async function maybeRunAutomationReplies(env, channel, inbound) {
       });
     }
   }
+}
+
+async function conversationHasAssignee(env, workspaceId, conversationId) {
+  const row = await env.DB.prepare(`SELECT assigned_to FROM conversations
+    WHERE conversation_id=?1 AND workspace_id=?2`)
+    .bind(conversationId, workspaceId).first();
+  return Boolean(String(row?.assigned_to || '').trim());
 }
 
 async function conversationAssignedToActiveMember(env, workspaceId, conversationId) {
@@ -4601,6 +4610,54 @@ async function finishAutomationConversationSession(env, {
     }
   }
   await clearAutomationConversationSession(env, workspaceId, conversationId);
+  await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
+}
+
+/**
+ * End an automation wait by closing and unassigning the chat, unless Assign chat
+ * already handed it to an active member. That handoff stays open with the member.
+ */
+async function closeConversationAfterAutomationSession(env, workspaceId, conversationId) {
+  if (await conversationAssignedToActiveMember(env, workspaceId, conversationId)) return null;
+  const principal = {
+    authType: 'automation',
+    user: { userId: 'automation', email: '', displayName: 'Automation' },
+    workspace: { workspaceId }
+  };
+  try {
+    const result = await updateConversation(env, workspaceId, conversationId, { status: 'closed' }, principal);
+    const item = result.item;
+    await broadcast(env, workspaceId, {
+      type: 'conversation.updated',
+      conversationId,
+      conversation: item
+    });
+    if (result.statusEvent) {
+      await broadcast(env, workspaceId, {
+        type: 'message.created',
+        conversationId,
+        messageId: result.statusEvent.messageId,
+        message: result.statusEvent
+      });
+    }
+    if (result.assignmentChanged) {
+      await broadcast(env, workspaceId, {
+        type: 'conversation.assigned',
+        conversationId,
+        conversation: item,
+        assignedTo: item?.assignedTo || '',
+        assignmentSilent: true
+      });
+    }
+    return result;
+  } catch (error) {
+    console.warn('automation_session_close_failed', {
+      workspaceId,
+      conversationId,
+      message: cleanError(error)
+    });
+    return null;
+  }
 }
 
 /**
@@ -4841,6 +4898,7 @@ async function expireAutomationSessions(env) {
         });
       }
       await clearAutomationConversationSession(env, workspaceId, conversationId);
+      await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
       expired += 1;
     } catch (error) {
       console.error('automation_session_expire_failed', {
@@ -4852,6 +4910,7 @@ async function expireAutomationSessions(env) {
       // Still clear so a stuck session does not retry forever.
       try {
         await clearAutomationConversationSession(env, workspaceId, conversationId);
+        await closeConversationAfterAutomationSession(env, workspaceId, conversationId);
       } catch { /* ignore */ }
     }
   }

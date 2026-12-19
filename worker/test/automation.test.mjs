@@ -651,6 +651,11 @@ test('expireAutomationSessions sends expired reply without waiting for inbound',
     `SELECT text FROM messages WHERE conversation_id='cv-expire' AND direction='outbound' ORDER BY timestamp DESC LIMIT 1`
   ).get();
   assert.equal(outbound?.text, 'Session timed out. Please start again.');
+  const expiredChat = database.prepare(
+    `SELECT status, assigned_to FROM conversations WHERE conversation_id='cv-expire'`
+  ).get();
+  assert.equal(expiredChat.status, 'closed');
+  assert.equal(expiredChat.assigned_to, '');
 
   const log = database.prepare(
     `SELECT rule_type FROM automation_send_log WHERE conversation_id='cv-expire' AND rule_type LIKE 'custom-expired:%'`
@@ -854,6 +859,11 @@ test('runCustomAutomation terminal send_reply finalizes without session', async 
     `SELECT session_id FROM automation_sessions WHERE conversation_id='cv-final'`
   ).get();
   assert.equal(session, undefined);
+  const finished = database.prepare(
+    `SELECT status, assigned_to FROM conversations WHERE conversation_id='cv-final'`
+  ).get();
+  assert.equal(finished.status, 'closed');
+  assert.equal(finished.assigned_to, '');
   database.close();
 });
 
@@ -1540,9 +1550,10 @@ test('list reply sends handoff message and assigns the member in the same turn',
   assert.equal(outbound?.text, 'Connecting to an agent');
 
   const row = database.prepare(
-    `SELECT assigned_to FROM conversations WHERE conversation_id='cv-handoff' AND workspace_id=?1`
+    `SELECT status, assigned_to FROM conversations WHERE conversation_id='cv-handoff' AND workspace_id=?1`
   ).get(workspaceId);
   assert.equal(row.assigned_to, 'agent@example.com');
+  assert.equal(row.status, 'open');
 
   const event = database.prepare(
     `SELECT text FROM messages WHERE conversation_id='cv-handoff' AND direction='internal' ORDER BY timestamp DESC LIMIT 1`
@@ -1625,6 +1636,23 @@ test('customer messages stay with the assigned member until the chat is closed',
     `SELECT count(*) AS count FROM messages WHERE conversation_id='cv-hold' AND direction='outbound'`
   ).get();
   assert.equal(outboundWhileAssigned.count, 0);
+
+  database.prepare(`UPDATE conversations SET assigned_to='Test', status='open'
+    WHERE conversation_id='cv-hold'`).run();
+  await maybeRunAutomationReplies(env, {
+    workspaceId,
+    channelId: 'wa-hold',
+    connectorType: 'whatsapp_cloud',
+    name: 'Hold WhatsApp'
+  }, {
+    conversationId: 'cv-hold',
+    messageId: 'msg-hold-assigned-bot',
+    text: 'Hi'
+  });
+  const outboundWhileAutomationAssigned = database.prepare(
+    `SELECT count(*) AS count FROM messages WHERE conversation_id='cv-hold' AND direction='outbound'`
+  ).get();
+  assert.equal(outboundWhileAutomationAssigned.count, 0);
 
   database.prepare(`UPDATE conversations SET assigned_to='', status='open'
     WHERE conversation_id='cv-hold'`).run();
