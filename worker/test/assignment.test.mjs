@@ -349,6 +349,54 @@ test('internal assignment events are excluded from conversation last-message pre
   assert.match(source, /shouldRecordOpenEvent/);
 });
 
+test('closing a chat unassigns it for every workspace and channel', async () => {
+  const { database, env, ownerToken, broadcasts, headersFor } = await fixture();
+  const assigned = await handleRequest(new Request('https://api.chat.helixcer.com/api/conversations/assign-conversation', {
+    method: 'PATCH',
+    headers: headersFor(ownerToken),
+    body: JSON.stringify({ assignedTo: 'agent@example.com' })
+  }), env, { waitUntil() {} });
+  assert.equal(assigned.status, 200);
+  assert.equal((await assigned.json()).item.assignedTo, 'agent@example.com');
+
+  broadcasts.length = 0;
+  const closed = await handleRequest(new Request('https://api.chat.helixcer.com/api/conversations/assign-conversation', {
+    method: 'PATCH',
+    headers: headersFor(ownerToken),
+    body: JSON.stringify({ status: 'closed' })
+  }), env, { waitUntil() {} });
+  assert.equal(closed.status, 200);
+  const closedBody = await closed.json();
+  assert.equal(closedBody.item.status, 'closed');
+  assert.equal(closedBody.item.assignedTo, '');
+  assert.equal(database.prepare(`SELECT assigned_to FROM conversations
+    WHERE conversation_id='assign-conversation'`).get().assigned_to, '');
+  const unassignedBroadcast = broadcasts.find((event) => event.type === 'conversation.assigned');
+  assert.ok(unassignedBroadcast);
+  assert.equal(unassignedBroadcast.assignedTo, '');
+
+  const opened = await handleRequest(new Request('https://api.chat.helixcer.com/api/conversations/assign-conversation', {
+    method: 'PATCH',
+    headers: headersFor(ownerToken),
+    body: JSON.stringify({ status: 'open' })
+  }), env, { waitUntil() {} });
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json()).item.assignedTo, '');
+});
+
+test('marking a chat pending keeps the assignee', async () => {
+  const { database, env, ownerToken, headersFor } = await fixture();
+  database.prepare(`UPDATE conversations SET assigned_to='agent@example.com'
+    WHERE conversation_id='assign-conversation'`).run();
+  const response = await handleRequest(new Request('https://api.chat.helixcer.com/api/conversations/assign-conversation', {
+    method: 'PATCH',
+    headers: headersFor(ownerToken),
+    body: JSON.stringify({ status: 'pending' })
+  }), env, { waitUntil() {} });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).item.assignedTo, 'agent@example.com');
+});
+
 test('closing and reopening a chat inserts timeline events with actor names', async () => {
   const { database, env, ownerToken, broadcasts, headersFor } = await fixture();
   const closed = await handleRequest(new Request('https://api.chat.helixcer.com/api/conversations/assign-conversation', {
